@@ -1,9 +1,6 @@
 name: MBB Train
 
 on:
-  schedule:
-    # June 1 each year, after the title game and hoopR's data lag
-    - cron: "0 14 1 6 *"
   workflow_dispatch:
     inputs:
       first_season:
