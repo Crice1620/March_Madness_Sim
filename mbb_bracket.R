@@ -1,64 +1,98 @@
 
 # mbb_bracket.R
 
+# =========================================================
+# 1. INSTALL PACKAGES
+# =========================================================
 
-# Install/load packages
-
-packages <- c("dplyr", "readr", "tibble", "remotes")
+packages <- c(
+  "dplyr",
+  "readr",
+  "remotes"
+)
 
 for (pkg in packages) {
+
   if (!requireNamespace(pkg, quietly = TRUE)) {
+
     install.packages(
       pkg,
       repos = "https://cloud.r-project.org"
     )
+
   }
+
 }
 
-# Install toRvik from GitHub if missing
-if (!requireNamespace("toRvik", quietly = TRUE)) {
+# Install cbbdata from GitHub if it is not already installed
+if (!requireNamespace("cbbdata", quietly = TRUE)) {
 
-  remotes::install_github(
-    "andreweatherman/toRvik",
+  remotes::install_url(
+    "https://codeload.github.com/andreweatherman/cbbdata/tar.gz/refs/heads/main",
     dependencies = TRUE,
     upgrade = "never"
   )
 
 }
 
-library(toRvik)
 library(dplyr)
 library(readr)
-library(tibble)
 
-# ---------------------------------------------------------
-# DIRECTORIES
-# ---------------------------------------------------------
+# =========================================================
+# 2. SET DIRECTORIES
+# =========================================================
 
 base_dir <- "data/bracketology"
 
-historical_dir <- file.path(base_dir, "historical")
-current_dir <- file.path(base_dir, "current")
-snapshot_dir <- file.path(base_dir, "snapshots")
+historical_dir <- file.path(
+  base_dir,
+  "historical"
+)
 
-dir.create(historical_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(current_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(snapshot_dir, recursive = TRUE, showWarnings = FALSE)
+current_dir <- file.path(
+  base_dir,
+  "current"
+)
+
+snapshot_dir <- file.path(
+  base_dir,
+  "snapshots"
+)
+
+dir.create(
+  historical_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+dir.create(
+  current_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+dir.create(
+  snapshot_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
 
 historical_file <- file.path(
   historical_dir,
   "historical_team_sheets.csv"
 )
 
-# ---------------------------------------------------------
-# CHECK HISTORICAL DATA
-# ---------------------------------------------------------
+# =========================================================
+# 3. LOAD HISTORICAL DATA
+# =========================================================
 
 if (!file.exists(historical_file)) {
+
   stop(
-    "Historical data file is missing. ",
+    "Historical data is missing. ",
     "Run historical_bracketology.R first."
   )
+
 }
 
 historical_data <- read_csv(
@@ -72,97 +106,174 @@ message(
   " rows."
 )
 
-# ---------------------------------------------------------
-# DETERMINE ACTIVE SEASON
-# ---------------------------------------------------------
+# =========================================================
+# 4. DETERMINE ACTIVE SEASON
+# =========================================================
 
 today <- Sys.Date()
 
-calendar_year <- as.integer(format(today, "%Y"))
-calendar_month <- as.integer(format(today, "%m"))
+calendar_year <- as.integer(
+  format(today, "%Y")
+)
 
-# July onward is treated as the next college basketball season.
+calendar_month <- as.integer(
+  format(today, "%m")
+)
+
+# College basketball seasons are labeled by ending year.
+# July onward is treated as the next season.
+
 active_season_year <- if (calendar_month >= 7) {
+
   calendar_year + 1L
+
 } else {
+
   calendar_year
+
 }
 
-run_date <- format(today, "%Y%m%d")
+season_label <- sprintf(
+  "%d-%02d",
+  active_season_year - 1,
+  active_season_year %% 100
+)
 
-message("Updating season: ", active_season_year)
+run_date <- format(
+  today,
+  "%Y%m%d"
+)
 
-# ---------------------------------------------------------
-# DOWNLOAD CURRENT TEAM SHEETS
-# ---------------------------------------------------------
+message("-----------------------------------")
+message("CURRENT SEASON: ", season_label)
+message("-----------------------------------")
 
-current_team_sheets <- toRvik::bart_tourney_sheets(
+# =========================================================
+# 5. CBBDATA LOGIN
+# =========================================================
+
+cbd_user <- Sys.getenv("CBD_USER")
+cbd_password <- Sys.getenv("CBD_PW")
+
+if (cbd_user == "" || cbd_password == "") {
+
+  stop(
+    "Missing CBBData credentials. ",
+    "Check CBD_USER and CBD_PW in GitHub Secrets."
+  )
+
+}
+
+message("Logging into CBBData...")
+
+cbbdata::cbd_login(
+  username = cbd_user,
+  password = cbd_password
+)
+
+message("CBBData login completed.")
+
+# =========================================================
+# 6. DOWNLOAD CURRENT COMMITTEE SHEETS
+# =========================================================
+
+message("Downloading current committee sheets...")
+
+current_team_sheets <- cbbdata::cbd_torvik_ncaa_sheets(
   year = active_season_year
 )
 
-if (is.null(current_team_sheets) ||
-    nrow(current_team_sheets) == 0) {
-  stop("No current team-sheet data was returned.")
+if (
+  is.null(current_team_sheets) ||
+  nrow(current_team_sheets) == 0
+) {
+
+  stop(
+    "No current committee-sheet data was returned."
+  )
+
 }
 
 current_team_sheets <- current_team_sheets %>%
   mutate(
     season_year = as.integer(active_season_year),
-    season = paste0(
-      active_season_year - 1,
-      "-",
-      substr(active_season_year, 3, 4)
-    ),
+    season = season_label,
     snapshot_date = today
   )
 
-# ---------------------------------------------------------
-# DOWNLOAD CURRENT T-RANK RATINGS
-# ---------------------------------------------------------
+message(
+  "Committee sheets downloaded: ",
+  nrow(current_team_sheets),
+  " rows."
+)
 
-current_ratings <- toRvik::bart_ratings(
+# =========================================================
+# 7. DOWNLOAD CURRENT T-RANK RATINGS
+# =========================================================
+
+message("Downloading T-Rank ratings...")
+
+current_ratings <- cbbdata::cbd_torvik_ratings_archive(
   year = active_season_year
 )
 
-if (is.null(current_ratings) ||
-    nrow(current_ratings) == 0) {
-  stop("No current T-Rank ratings were returned.")
+if (
+  is.null(current_ratings) ||
+  nrow(current_ratings) == 0
+) {
+
+  stop(
+    "No T-Rank ratings were returned."
+  )
+
 }
 
 current_ratings <- current_ratings %>%
   mutate(
     season_year = as.integer(active_season_year),
-    season = paste0(
-      active_season_year - 1,
-      "-",
-      substr(active_season_year, 3, 4)
-    ),
+    season = season_label,
     snapshot_date = today
   )
 
-# ---------------------------------------------------------
-# SAVE LATEST CURRENT DATA
-# ---------------------------------------------------------
+message(
+  "T-Rank ratings downloaded: ",
+  nrow(current_ratings),
+  " rows."
+)
+
+# =========================================================
+# 8. SAVE LATEST CURRENT DATA
+# =========================================================
 
 write_csv(
   current_team_sheets,
-  file.path(current_dir, "current_team_sheets.csv")
+  file.path(
+    current_dir,
+    "current_team_sheets.csv"
+  )
 )
 
 write_csv(
   current_ratings,
-  file.path(current_dir, "current_ratings.csv")
+  file.path(
+    current_dir,
+    "current_ratings.csv"
+  )
 )
 
-# ---------------------------------------------------------
-# SAVE DAILY SNAPSHOTS
-# ---------------------------------------------------------
+# =========================================================
+# 9. SAVE DAILY SNAPSHOTS
+# =========================================================
 
 write_csv(
   current_team_sheets,
   file.path(
     snapshot_dir,
-    paste0("team_sheets_", run_date, ".csv")
+    paste0(
+      "team_sheets_",
+      run_date,
+      ".csv"
+    )
   )
 )
 
@@ -170,20 +281,42 @@ write_csv(
   current_ratings,
   file.path(
     snapshot_dir,
-    paste0("ratings_", run_date, ".csv")
+    paste0(
+      "ratings_",
+      run_date,
+      ".csv"
+    )
   )
 )
 
-# ---------------------------------------------------------
-# SUMMARY
-# ---------------------------------------------------------
+# =========================================================
+# 10. FINAL SUMMARY
+# =========================================================
 
-message("--------------------------------------")
+message("")
+message("-----------------------------------")
 message("CURRENT BRACKET DATA UPDATED")
-message("--------------------------------------")
-message("Season: ", active_season_year)
-message("Team sheets: ", nrow(current_team_sheets), " teams")
-message("T-Rank ratings: ", nrow(current_ratings), " teams")
-message("Historical rows available: ", nrow(historical_data))
-message("Date: ", today)
-message("--------------------------------------")
+message("-----------------------------------")
+
+message("Season: ", season_label)
+
+message(
+  "Committee sheet rows: ",
+  nrow(current_team_sheets)
+)
+
+message(
+  "T-Rank rating rows: ",
+  nrow(current_ratings)
+)
+
+message(
+  "Historical rows available: ",
+  nrow(historical_data)
+)
+
+message("Snapshot date: ", today)
+
+message("-----------------------------------")
+message("All files saved successfully.")
+message("-----------------------------------")
