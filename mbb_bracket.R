@@ -1,328 +1,96 @@
-# mbb_bracket.R
+# Shared helpers for NCAA bracketology scripts.
+# Data sources: Bart Torvik daily archive / hoopR Torvik ratings and NCAA API bracket endpoint.
 
-# =========================================================
-# 1. INSTALL PACKAGES
-# =========================================================
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(readr)
+  library(stringr)
+  library(lubridate)
+  library(jsonlite)
+})
 
-# Install required packages
-packages <- c("dplyr", "readr", "remotes")
+BT_ARCHIVE_BASE <- "https://barttorvik.com/timemachine/bundles/"
+NCAA_API_BASE <- "https://ncaa-api.henrygd.me/brackets/basketball-men/d1/"
 
-for (pkg in packages) {
-  if (!requireNamespace(pkg, quietly = TRUE)) {
-    install.packages(pkg, repos = "https://cloud.r-project.org")
+team_aliases <- c(
+  "Ole Miss" = "Mississippi",
+  "UConn" = "Connecticut",
+  "McNeese" = "McNeese St.",
+  "Omaha" = "Nebraska Omaha"
+)
+
+normalize_team <- function(x) {
+  x <- stringr::str_to_lower(as.character(x))
+  stringr::str_replace_all(x, "[^a-z0-9]", "")
+}
+
+clean_colnames <- function(x) {
+  x <- tolower(x)
+  x <- gsub("[^a-z0-9]+", "_", x)
+  x <- gsub("^_|_$", "", x)
+  make.unique(x, sep = "_")
+}
+
+find_col <- function(data, candidates, required = TRUE, label = candidates[[1]]) {
+  nms <- clean_colnames(names(data))
+  names(data) <- nms
+  hit <- candidates[candidates %in% nms]
+  if (length(hit)) return(hit[[1]])
+  if (required) stop("Could not identify ", label, " column. Available columns: ", paste(nms, collapse = ", "))
+  NULL
+}
+
+parse_torvik_date <- function(x) {
+  x <- as.character(x)
+  out <- suppressWarnings(lubridate::ymd(x, quiet = TRUE))
+  missing <- is.na(out)
+  if (any(missing)) out[missing] <- suppressWarnings(lubridate::mdy(x[missing], quiet = TRUE))
+  missing <- is.na(out)
+  if (any(missing)) {
+    digits <- gsub("[^0-9]", "", x[missing])
+    out[missing] <- suppressWarnings(lubridate::ymd(digits, quiet = TRUE))
   }
+  as.Date(out)
 }
 
-# Install CBBData if it is not already installed
-if (!requireNamespace("cbbdata", quietly = TRUE)) {
+read_torvik_daily_archive <- function(year) {
+  url <- paste0(BT_ARCHIVE_BASE, year, "_team_results_daily.zip")
+  zip_path <- tempfile(fileext = ".zip")
+  download.file(url, zip_path, mode = "wb", quiet = TRUE)
+  members <- utils::unzip(zip_path, list = TRUE)$Name
+  csv_member <- members[grepl("\\.csv$", members, ignore.case = TRUE)][1]
+  if (is.na(csv_member)) stop("No CSV found in Torvik archive for ", year)
+  extract_dir <- tempfile("torvik_")
+  dir.create(extract_dir)
+  utils::unzip(zip_path, files = csv_member, exdir = extract_dir)
+  csv_path <- file.path(extract_dir, csv_member)
+  dat <- readr::read_csv(csv_path, show_col_types = FALSE, progress = FALSE)
+  unlink(c(zip_path, extract_dir), recursive = TRUE)
+  names(dat) <- clean_colnames(names(dat))
 
-  cbbdata_url <- paste0(
-    "https://codeload.github.com/andreweatherman/cbbdata/",
-    "tar.gz/refs/heads/main"
-  )
+  team_col <- find_col(dat, c("team", "team_name", "school"), label = "team")
+  date_col <- find_col(dat, c("date", "snapshot_date", "as_of", "day"), label = "snapshot date")
+  rank_col <- find_col(dat, c("rank", "rk", "trank", "current_rank"), label = "rank")
+  barthag_col <- find_col(dat, c("barthag", "bar_thag"), label = "barthag")
+  off_col <- find_col(dat, c("adjoe", "adj_o", "adj_off", "adjusted_offense"), label = "adjusted offense")
+  def_col <- find_col(dat, c("adjde", "adj_d", "adj_def", "adjusted_defense"), label = "adjusted defense")
+  wab_col <- find_col(dat, c("wab", "wins_above_bubble"), required = FALSE, label = "WAB")
 
-  cbbdata_file <- tempfile(fileext = ".tar.gz")
+  out <- dat %>% transmute(
+    team = as.character(.data[[team_col]]),
+    snapshot_date = parse_torvik_date(.data[[date_col]]),
+    rank = suppressWarnings(as.numeric(.data[[rank_col]])),
+    barthag = suppressWarnings(as.numeric(.data[[barthag_col]])),
+    adjoe = suppressWarnings(as.numeric(.data[[off_col]])),
+    adjde = suppressWarnings(as.numeric(.data[[def_col]])),
+    wab = if (is.null(wab_col)) NA_real_ else suppressWarnings(as.numeric(.data[[wab_col]]))
+  ) %>% filter(!is.na(team), !is.na(snapshot_date))
 
-  download.file(
-    url = cbbdata_url,
-    destfile = cbbdata_file,
-    mode = "wb",
-    method = "libcurl"
-  )
-
-  install.packages(
-    cbbdata_file,
-    repos = NULL,
-    type = "source",
-    dependencies = TRUE
-  )
-
-  unlink(cbbdata_file)
+  if (!nrow(out)) stop("Torvik daily archive for ", year, " contained no usable dated team rows.")
+  out
 }
 
-library(dplyr)
-library(readr)
-library(cbbdata)
-
-# =========================================================
-# 2. SET DIRECTORIES
-# =========================================================
-
-base_dir <- "data/bracketology"
-
-historical_dir <- file.path(
-  base_dir,
-  "historical"
-)
-
-current_dir <- file.path(
-  base_dir,
-  "current"
-)
-
-snapshot_dir <- file.path(
-  base_dir,
-  "snapshots"
-)
-
-dir.create(
-  historical_dir,
-  recursive = TRUE,
-  showWarnings = FALSE
-)
-
-dir.create(
-  current_dir,
-  recursive = TRUE,
-  showWarnings = FALSE
-)
-
-dir.create(
-  snapshot_dir,
-  recursive = TRUE,
-  showWarnings = FALSE
-)
-
-historical_file <- file.path(
-  historical_dir,
-  "historical_team_sheets.csv"
-)
-
-# =========================================================
-# 3. LOAD HISTORICAL DATA
-# =========================================================
-
-if (!file.exists(historical_file)) {
-
-  stop(
-    "Historical data is missing. ",
-    "Run historical_bracketology.R first."
-  )
-
-}
-
-historical_data <- read_csv(
-  historical_file,
-  show_col_types = FALSE
-)
-
-message(
-  "Historical data loaded: ",
-  nrow(historical_data),
-  " rows."
-)
-
-# =========================================================
-# 4. DETERMINE ACTIVE SEASON
-# =========================================================
-
-today <- Sys.Date()
-
-calendar_year <- as.integer(
-  format(today, "%Y")
-)
-
-calendar_month <- as.integer(
-  format(today, "%m")
-)
-
-# College basketball seasons are labeled by ending year.
-# July onward is treated as the next season.
-
-active_season_year <- if (calendar_month >= 7) {
-
-  calendar_year + 1L
-
-} else {
-
-  calendar_year
-
-}
-
-season_label <- sprintf(
-  "%d-%02d",
-  active_season_year - 1,
-  active_season_year %% 100
-)
-
-run_date <- format(
-  today,
-  "%Y%m%d"
-)
-
-message("-----------------------------------")
-message("CURRENT SEASON: ", season_label)
-message("-----------------------------------")
-
-# =========================================================
-# 5. CBBDATA LOGIN
-# =========================================================
-
-cbd_user <- Sys.getenv("CBD_USER")
-cbd_password <- Sys.getenv("CBD_PW")
-
-if (cbd_user == "" || cbd_password == "") {
-
-  stop(
-    "Missing CBBData credentials. ",
-    "Check CBD_USER and CBD_PW in GitHub Secrets."
-  )
-
-}
-
-message("Logging into CBBData...")
-
-cbbdata::cbd_login(
-  username = cbd_user,
-  password = cbd_password
-)
-
-message("CBBData login completed.")
-
-# =========================================================
-# 6. DOWNLOAD CURRENT COMMITTEE SHEETS
-# =========================================================
-
-message("Downloading current committee sheets...")
-
-current_team_sheets <- cbbdata::cbd_torvik_ncaa_sheets(
-  year = active_season_year
-)
-
-if (
-  is.null(current_team_sheets) ||
-  nrow(current_team_sheets) == 0
-) {
-
-  stop(
-    "No current committee-sheet data was returned."
-  )
-
-}
-
-current_team_sheets <- current_team_sheets %>%
-  mutate(
-    season_year = as.integer(active_season_year),
-    season = season_label,
-    snapshot_date = today
-  )
-
-message(
-  "Committee sheets downloaded: ",
-  nrow(current_team_sheets),
-  " rows."
-)
-
-# =========================================================
-# 7. DOWNLOAD CURRENT T-RANK RATINGS
-# =========================================================
-
-message("Downloading T-Rank ratings...")
-
-current_ratings <- cbbdata::cbd_torvik_ratings_archive(
-  year = active_season_year
-)
-
-if (
-  is.null(current_ratings) ||
-  nrow(current_ratings) == 0
-) {
-
-  stop(
-    "No T-Rank ratings were returned."
-  )
-
-}
-
-current_ratings <- current_ratings %>%
-  mutate(
-    season_year = as.integer(active_season_year),
-    season = season_label,
-    snapshot_date = today
-  )
-
-message(
-  "T-Rank ratings downloaded: ",
-  nrow(current_ratings),
-  " rows."
-)
-
-# =========================================================
-# 8. SAVE LATEST CURRENT DATA
-# =========================================================
-
-write_csv(
-  current_team_sheets,
-  file.path(
-    current_dir,
-    "current_team_sheets.csv"
-  )
-)
-
-write_csv(
-  current_ratings,
-  file.path(
-    current_dir,
-    "current_ratings.csv"
-  )
-)
-
-# =========================================================
-# 9. SAVE DAILY SNAPSHOTS
-# =========================================================
-
-write_csv(
-  current_team_sheets,
-  file.path(
-    snapshot_dir,
-    paste0(
-      "team_sheets_",
-      run_date,
-      ".csv"
-    )
-  )
-)
-
-write_csv(
-  current_ratings,
-  file.path(
-    snapshot_dir,
-    paste0(
-      "ratings_",
-      run_date,
-      ".csv"
-    )
-  )
-)
-
-# =========================================================
-# 10. FINAL SUMMARY
-# =========================================================
-
-message("")
-message("-----------------------------------")
-message("CURRENT BRACKET DATA UPDATED")
-message("-----------------------------------")
-
-message("Season: ", season_label)
-
-message(
-  "Committee sheet rows: ",
-  nrow(current_team_sheets)
-)
-
-message(
-  "T-Rank rating rows: ",
-  nrow(current_ratings)
-)
-
-message(
-  "Historical rows available: ",
-  nrow(historical_data)
-)
-
-message("Snapshot date: ", today)
-
-message("-----------------------------------")
-message("All files saved successfully.")
-message("-----------------------------------")
+fetch_ncaa_tournament_teams <- function(year) {
+  url <- paste0(NCAA_API_BASE, year)
+  response <- httr::GET(url, httr::timeout(30))
+  httr::stop_for_status(response)
