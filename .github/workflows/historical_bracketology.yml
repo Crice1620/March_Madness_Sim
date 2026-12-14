@@ -1,5 +1,4 @@
-
-name: Historical Bracketology Backfill
+name: Bracketology - Historical Backfill
 
 on:
   workflow_dispatch:
@@ -7,36 +6,42 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: bracketology-historical
+  cancel-in-progress: false
+
 jobs:
-  backfill-history:
+  backfill:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
-        with:
-          r-version: "release"
 
-      - name: Install packages
+      - name: Install R packages
+        shell: bash
         run: |
-          Rscript -e 'install.packages(c("toRvik", "dplyr", "readr", "tibble"), repos = "https://cloud.r-project.org")'
+          Rscript -e 'install.packages(c("remotes", "dplyr", "tidyr", "purrr", "stringr", "lubridate", "jsonlite", "readr", "tibble", "httr", "rvest"), repos = "https://cloud.r-project.org")'
+          Rscript -e 'remotes::install_github("sportsdataverse/hoopR", dependencies = NA, upgrade = "never")'
 
-      - name: Backfill historical seasons
+      - name: Run historical bracketology backfill and model training
         run: Rscript historical_bracketology.R
 
-      - name: Commit historical data
+      - name: Commit historical data and trained model
+        shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add data/bracketology/
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Backfill historical bracketology data"
-            git push
+          git add -A data/bracketology
+          if git diff --cached --quiet; then
+            echo "No historical bracketology files changed."
           else
-            echo "No changes to commit."
+            git commit -m "Update historical bracketology data and model"
+            git push
           fi
