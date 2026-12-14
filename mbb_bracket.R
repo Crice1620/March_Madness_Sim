@@ -1,42 +1,48 @@
-
 # mbb_bracket.R
 
 # =========================================================
 # 1. INSTALL PACKAGES
 # =========================================================
 
-packages <- c(
-  "dplyr",
-  "readr",
-  "remotes"
-)
+# Install required packages
+packages <- c("dplyr", "readr", "remotes")
 
 for (pkg in packages) {
-
   if (!requireNamespace(pkg, quietly = TRUE)) {
-
-    install.packages(
-      pkg,
-      repos = "https://cloud.r-project.org"
-    )
-
+    install.packages(pkg, repos = "https://cloud.r-project.org")
   }
-
 }
 
-# Install cbbdata from GitHub if it is not already installed
+# Install CBBData if it is not already installed
 if (!requireNamespace("cbbdata", quietly = TRUE)) {
 
-  remotes::install_url(
-    "https://codeload.github.com/andreweatherman/cbbdata/tar.gz/refs/heads/main",
-    dependencies = TRUE,
-    upgrade = "never"
+  cbbdata_url <- paste0(
+    "https://codeload.github.com/andreweatherman/cbbdata/",
+    "tar.gz/refs/heads/main"
   )
 
+  cbbdata_file <- tempfile(fileext = ".tar.gz")
+
+  download.file(
+    url = cbbdata_url,
+    destfile = cbbdata_file,
+    mode = "wb",
+    method = "libcurl"
+  )
+
+  install.packages(
+    cbbdata_file,
+    repos = NULL,
+    type = "source",
+    dependencies = TRUE
+  )
+
+  unlink(cbbdata_file)
 }
 
 library(dplyr)
 library(readr)
+library(cbbdata)
 
 # =========================================================
 # 2. SET DIRECTORIES
