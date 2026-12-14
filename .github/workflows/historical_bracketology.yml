@@ -1,0 +1,42 @@
+
+name: Historical Bracketology Backfill
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backfill-history:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "release"
+
+      - name: Install packages
+        run: |
+          Rscript -e 'install.packages(c("toRvik", "dplyr", "readr", "tibble"), repos = "https://cloud.r-project.org")'
+
+      - name: Backfill historical seasons
+        run: Rscript historical_bracketology.R
+
+      - name: Commit historical data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add data/bracketology/
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Backfill historical bracketology data"
+            git push
+          else
+            echo "No changes to commit."
+          fi
