@@ -1,18 +1,36 @@
 
 # historical_bracketology.R
 
+
 # Install/load packages
-packages <- c("toRvik", "dplyr", "readr", "tibble")
+
+packages <- c("dplyr", "readr", "tibble", "remotes")
 
 for (pkg in packages) {
   if (!requireNamespace(pkg, quietly = TRUE)) {
-    install.packages(pkg, repos = "https://cloud.r-project.org")
+    install.packages(
+      pkg,
+      repos = "https://cloud.r-project.org"
+    )
   }
 }
 
+# Install toRvik from GitHub if missing
+if (!requireNamespace("toRvik", quietly = TRUE)) {
+
+  remotes::install_github(
+    "andreweatherman/toRvik",
+    dependencies = TRUE,
+    upgrade = "never"
+  )
+
+}
+
+library(toRvik)
 library(dplyr)
 library(readr)
 library(tibble)
+
 
 # ---------------------------------------------------------
 # DIRECTORIES
