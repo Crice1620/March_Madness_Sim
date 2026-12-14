@@ -1,5 +1,5 @@
 
-name: Daily MBB Bracketology
+name: Daily MBB Bracketology Data
 
 on:
   workflow_dispatch:
@@ -8,11 +8,11 @@ permissions:
   contents: write
 
 jobs:
-  update-bracket:
+  update-current-data:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Set up R
@@ -22,24 +22,12 @@ jobs:
 
       - name: Install packages
         run: |
-          Rscript -e 'install.packages(c(
-            "toRvik",
-            "dplyr",
-            "tidyr",
-            "readr",
-            "purrr",
-            "tibble",
-            "stringr",
-            "lubridate",
-            "xgboost",
-            "ranger",
-            "ordinal"
-          ))'
+          Rscript -e 'install.packages(c("toRvik", "dplyr", "readr"), repos = "https://cloud.r-project.org")'
 
-      - name: Run MBB Bracketology
+      - name: Update current bracket data
         run: Rscript mbb_bracket.R
 
-      - name: Commit bracketology CSVs
+      - name: Commit updated data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -47,6 +35,8 @@ jobs:
           git add data/bracketology/
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update daily bracketology"
+            git commit -m "Update current bracketology data"
             git push
+          else
+            echo "No changes to commit."
           fi
