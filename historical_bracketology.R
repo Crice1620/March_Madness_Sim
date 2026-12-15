@@ -2,6 +2,20 @@
 # Retrieves ONLY each season's Selection Sunday snapshot from the public DuckDB archive.
 # Season years are ending years (2019 = 2018-19). 2020 is intentionally excluded.
 
+# Install any required packages that are missing in the execution environment.
+required_packages <- c("dplyr", "readr", "stringr", "jsonlite", "DBI", "duckdb", "httr")
+missing_packages <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_packages)) {
+  message("Installing missing R packages: ", paste(missing_packages, collapse = ", "))
+  options(repos = c(CRAN = "https://cloud.r-project.org"))
+  install.packages(missing_packages, dependencies = TRUE)
+}
+
+still_missing <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(still_missing)) {
+  stop("Could not install required R packages: ", paste(still_missing, collapse = ", "), call. = FALSE)
+}
+
 suppressPackageStartupMessages({
   library(dplyr)
   library(readr)
