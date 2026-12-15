@@ -3,7 +3,7 @@
 # Season years are ending years (2019 = 2018-19). 2020 is intentionally excluded.
 
 # Install any required packages that are missing in the execution environment.
-required_packages <- c("dplyr", "readr", "stringr", "jsonlite", "DBI", "duckdb", "httr")
+required_packages <- c("dplyr", "readr", "stringr", "jsonlite", "httr")
 missing_packages <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing_packages)) {
   message("Installing missing R packages: ", paste(missing_packages, collapse = ", "))
@@ -21,8 +21,6 @@ suppressPackageStartupMessages({
   library(readr)
   library(stringr)
   library(jsonlite)
-  library(DBI)
-  library(duckdb)
   library(httr)
 })
 
@@ -55,17 +53,58 @@ clean_colnames <- function(x) {
   make.unique(x, sep = "_")
 }
 
+# Use DuckDB's precompiled CLI instead of compiling the duckdb R package.
+# The hosted Linux environment can download this binary quickly.
+DUCKDB_VERSION <- "2.0.1"
+
+find_duckdb_cli <- function() {
+  cached <- Sys.getenv("DUCKDB_CLI", unset = "")
+  if (nzchar(cached) && file.exists(cached)) return(cached)
+
+  install_dir <- file.path(tempdir(), paste0("duckdb-cli-", DUCKDB_VERSION))
+  binary <- file.path(install_dir, "duckdb")
+  if (file.exists(binary)) return(binary)
+  dir.create(install_dir, recursive = TRUE, showWarnings = FALSE)
+
+  archive <- file.path(install_dir, "duckdb-cli-linux-amd64.tar.gz")
+  url <- paste0("https://github.com/duckdb/duckdb/releases/download/v", DUCKDB_VERSION,
+                "/duckdb-cli-linux-amd64.tar.gz")
+  utils::download.file(url, archive, mode = "wb", quiet = FALSE)
+  utils::untar(archive, exdir = install_dir)
+
+  candidates <- list.files(install_dir, pattern = "^duckdb$", recursive = TRUE,
+                           full.names = TRUE)
+  if (!length(candidates)) stop("Could not find the DuckDB CLI executable after extraction.")
+  binary <- candidates[[1]]
+  Sys.chmod(binary, mode = "0755")
+  binary
+}
+
 connect_torvik_db <- function() {
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
-  tryCatch({
-    DBI::dbExecute(con, "INSTALL httpfs")
-    DBI::dbExecute(con, "LOAD httpfs")
-    DBI::dbExecute(con, paste0("ATTACH '", NCAAM_DB_URL, "' AS ncaam (READ_ONLY)"))
-  }, error = function(e) {
-    DBI::dbDisconnect(con, shutdown = TRUE)
-    stop("Could not connect to the public college basketball DuckDB archive: ", conditionMessage(e), call. = FALSE)
-  })
-  con
+  list(binary = find_duckdb_cli())
+}
+
+duckdb_query <- function(con, sql) {
+  output_csv <- tempfile(fileext = ".csv")
+  output_sql <- gsub("'", "''", normalizePath(output_csv, winslash = "/", mustWork = FALSE))
+  full_sql <- paste(
+    "INSTALL httpfs;",
+    "LOAD httpfs;",
+    paste0("ATTACH '", NCAAM_DB_URL, "' AS ncaam (READ_ONLY);"),
+    paste0("COPY (", sql, ") TO '", output_sql, "' (HEADER, DELIMITER ',');"),
+    sep = "\n"
+  )
+  result <- system2(con$binary, args = c("-c", shQuote(full_sql)),
+                    stdout = TRUE, stderr = TRUE)
+  status <- attr(result, "status")
+  if (!is.null(status) && status != 0L) {
+    stop("DuckDB query failed: ", paste(result, collapse = "\n"), call. = FALSE)
+  }
+  if (!file.exists(output_csv)) {
+    stop("DuckDB did not create its query output. Output: ", paste(result, collapse = "\n"))
+  }
+  on.exit(unlink(output_csv), add = TRUE)
+  readr::read_csv(output_csv, show_col_types = FALSE, progress = FALSE)
 }
 
 get_torvik_snapshot <- function(con, year, cutoff_date) {
@@ -76,7 +115,7 @@ get_torvik_snapshot <- function(con, year, cutoff_date) {
     "AND date = (SELECT MAX(date) FROM ncaam.torvik_ratings_daily ",
     "WHERE season = ", as.integer(year), " AND date <= DATE '", cutoff_sql, "')"
   )
-  dat <- DBI::dbGetQuery(con, sql)
+  dat <- duckdb_query(con, sql)
   if (!nrow(dat)) stop("No Torvik daily snapshot found for season ", year,
                        " on or before ", cutoff_sql, ".")
   names(dat) <- clean_colnames(names(dat))
@@ -178,7 +217,7 @@ for (yr in completed_years) {
           " | tournament teams matched: ", sum(snapshot$selected))
 }
 
-DBI::dbDisconnect(con, shutdown = TRUE)
+invisible(NULL)
 
 # Rebuild the combined training file from the per-season Selection Sunday files.
 season_files <- file.path(historical_dir, paste0("torvik_", completed_years, ".csv"))
