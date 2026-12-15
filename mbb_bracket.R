@@ -2,6 +2,20 @@
 # Pulls the newest available Torvik daily snapshot from the public DuckDB archive.
 # Replaces data/bracketology/daily/torvik_today.csv each time this script runs.
 
+# Install any required packages that are missing in the execution environment.
+required_packages <- c("dplyr", "readr", "stringr", "jsonlite", "DBI", "duckdb")
+missing_packages <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_packages)) {
+  message("Installing missing R packages: ", paste(missing_packages, collapse = ", "))
+  options(repos = c(CRAN = "https://cloud.r-project.org"))
+  install.packages(missing_packages, dependencies = TRUE)
+}
+
+still_missing <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(still_missing)) {
+  stop("Could not install required R packages: ", paste(still_missing, collapse = ", "), call. = FALSE)
+}
+
 suppressPackageStartupMessages({
   library(dplyr)
   library(readr)
