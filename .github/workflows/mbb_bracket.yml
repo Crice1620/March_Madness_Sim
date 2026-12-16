@@ -26,13 +26,13 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          packages: any::hoopR, any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet
+          packages: any::hoopR, any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet, any::httr, any::igraph
           cache-version: 1
 
       # Train the selection model if it's missing or was built by an older version of the script.
       - name: Train selection model if needed
         run: |
-          if ! grep -q wab_rank data/bracketology/model/selection_model.json 2>/dev/null; then
+          if ! grep -q q4l data/bracketology/model/selection_model.json 2>/dev/null; then
             Rscript historical_bracketology.R
           fi
 
