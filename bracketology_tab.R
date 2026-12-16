@@ -58,7 +58,7 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       m <- need_data()$meta
       p("Season ", m$season, " \u2022 ", m$status, " \u2022 through games on ", m$as_of, " \u2022 ",
         m$field_size, " teams (", m$automatic_qualifiers, " automatic, ", m$at_large, " at-large). ",
-        m$ratings_source, ". Automatic bids go to each conference leader.", style = "color:#666;font-size:13px")
+        m$ratings_source, "; quadrants: ", m$quads_source %||% "n/a", ". Automatic bids go to each conference leader.", style = "color:#666;font-size:13px")
     })
 
     row_ui <- function(r, extra = NULL) div(class = paste("bk-row", extra),
