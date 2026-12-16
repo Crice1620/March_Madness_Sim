@@ -11,6 +11,14 @@
 
 suppressPackageStartupMessages({ library(dplyr); library(readr); library(jsonlite); library(glmnet); library(httr) })
 source("mbb_bracket_lib.R")
+missing_fns <- setdiff(c("historical_auto_bids", "match_names", "build_team_sheets"), ls())
+if (length(missing_fns)) stop("mbb_bracket_lib.R in the repo is out of date (missing: ", paste(missing_fns, collapse = ", "), "). Replace it with the latest version.")
+
+# Fail early and clearly if mbb_bracket_lib.R in the repo is an older copy than these scripts expect.
+.need <- c("historical_auto_bids", "match_names", "net_fetch", "build_team_sheets", "tournament_field", "predict_selection")
+.missing <- .need[!vapply(.need, exists, logical(1))]
+if (length(.missing)) stop("mbb_bracket_lib.R in the repo is out of date (missing: ", paste(.missing, collapse = ", "),
+                           "). Replace it with the latest mbb_bracket_lib.R and run again.")
 `%||%` <- function(a, b) if (!is.null(a) && length(a) > 0) a else b
 
 out_dir <- "data/bracketology"; hist_dir <- file.path(out_dir, "historical"); model_dir <- file.path(out_dir, "model")
@@ -75,6 +83,7 @@ sel_rows <- lapply(names(info), function(k) {
   x <- info[[k]]; if (is.null(x$field) || is.null(x$aq)) return(NULL)
   x$sheet %>% filter(net_rank <= 100, !team_id %in% x$aq) %>% mutate(season = as.integer(k), selected = as.integer(team_id %in% x$field))
 })
+if (!length(Filter(Negate(is.null), sel_rows))) stop("No season produced a field plus inferred auto bids; check the messages above.")
 train <- bind_rows(sel_rows) %>% filter(if_all(all_of(MODEL_FEATURES), ~ is.finite(.x)))
 if (length(unique(train$season)) < 5) stop("Only ", length(unique(train$season)), " usable seasons for the selection model; need at least 5.")
 fold_sel <- match(train$season, sort(unique(train$season)))              # leave-one-season-out
