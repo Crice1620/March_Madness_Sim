@@ -1,248 +1,146 @@
-# Daily NCAA bracketology projection.
-# Pulls the newest available Torvik daily snapshot from the public DuckDB archive.
-# Replaces data/bracketology/daily/torvik_today.csv each time this script runs.
+# mbb_bracket.R  --  daily bracketology projection (mbb_bracket.yml)
+# Inputs : data/mbb/<season>/games.csv.gz, data/mbb_app/teams.csv, data/bracketology/model/selection_model.json
+# Outputs: data/bracketology/bracketology_teams.csv   (the 76-team field with seed/region/opening-round game)
+#          data/bracketology/bracketology_bubble.csv  (last four in, first four out, next four out)
+#          data/bracketology/bracketology_sheet.csv   (team sheet for every team)
+#          data/bracketology/bracketology_meta.json
 
-# Install any required packages that are missing in the execution environment.
-required_packages <- c("dplyr", "readr", "stringr", "jsonlite", "DBI", "duckdb")
-missing_packages <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
-if (length(missing_packages)) {
-  message("Installing missing R packages: ", paste(missing_packages, collapse = ", "))
-  options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing_packages, dependencies = TRUE)
+suppressPackageStartupMessages({ library(dplyr); library(readr); library(jsonlite) })
+source("mbb_bracket_lib.R")
+cfg <- BRACKET_CFG
+out_dir <- "data/bracketology"; dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+
+model_path <- file.path(out_dir, "model", "selection_model.json")
+if (!file.exists(model_path)) stop("Selection model not found. Run historical_bracketology.R first.")
+model <- fromJSON(model_path, simplifyVector = FALSE)
+if (!all(names(model$coefficients) %in% MODEL_FEATURES)) stop("Selection model is out of date. Run the 'Bracketology - Train Selection Model' workflow.")
+
+cur_year <- as.integer(format(Sys.Date(), "%Y")); cur_month <- as.integer(format(Sys.Date(), "%m"))
+season <- if (cur_month >= 11) cur_year + 1L else cur_year
+games_path <- file.path("data/mbb", season, "games.csv.gz")
+if (!file.exists(games_path)) { season <- season - 1L; games_path <- file.path("data/mbb", season, "games.csv.gz") }
+if (!file.exists(games_path)) stop("No games file found for ", season)
+season_label <- sprintf("%d-%02d", season - 1L, season %% 100L)
+
+# The bracket freezes at Selection Sunday. Torvik's numbers are only valid until the tournament starts
+# (Tuesday), so from then on we keep the last bracket instead of overwriting it with post-tournament ratings.
+ss <- selection_sunday(season)
+cutoff <- min(Sys.Date(), ss)
+status <- if (Sys.Date() > ss) "Final (as of Selection Sunday)" else "Projected"
+meta_path <- file.path(out_dir, "bracketology_meta.json")
+if (Sys.Date() >= ss + 2 && file.exists(meta_path) && file.exists(file.path(out_dir, "bracketology_teams.csv")) &&
+    identical(as.integer(fromJSON(meta_path)$season_year), as.integer(season))) {
+  message("Selection Sunday has passed; keeping the final ", season_label, " bracket.")
+  quit(save = "no", status = 0)
 }
+use_torvik <- Sys.Date() < ss + 2
 
-still_missing <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
-if (length(still_missing)) {
-  stop("Could not install required R packages: ", paste(still_missing, collapse = ", "), call. = FALSE)
+teams <- read_csv("data/mbb_app/teams.csv", show_col_types = FALSE,
+                  col_types = cols(team_id = col_character(), .default = col_guess()))
+games <- read_games(games_path)
+
+# --- Ratings: official Bart Torvik numbers (T-Rank, AdjOE/AdjDE, Barthag, WAB) when we can get them --------
+ext <- NULL; ratings_source <- "Computed from game results (Torvik not used)"
+if (use_torvik) {
+  tc <- read_csv(file.path("data/mbb", season, "team_current.csv.gz"), show_col_types = FALSE,
+                 col_types = cols(team_id = col_character(), .default = col_guess()))
+  own_net <- tc %>% transmute(team_id, net = adj_net_pre)
+  tv <- tryCatch(torvik_fetch(season), error = function(e) { message("Torvik fetch failed: ", conditionMessage(e)); NULL })
+  if (!is.null(tv)) {
+    mp <- tryCatch(torvik_to_ext(tv, teams, own_net, file.path(out_dir, "torvik_team_map.csv")),
+                   error = function(e) { message("Torvik matching failed: ", conditionMessage(e)); NULL })
+    if (!is.null(mp)) {
+      message("Torvik: matched ", nrow(mp$ext), " of ", mp$n_torvik, " teams to ESPN ids.")
+      if (nrow(mp$unmatched)) {
+        message("Unmatched Torvik teams (add to data/bracketology/torvik_team_map.csv as torvik_team,team_id): ",
+                paste(head(mp$unmatched$torvik_team, 40), collapse = " | "))
+        write_csv(mp$unmatched, file.path(out_dir, "torvik_unmatched.csv"))
+      }
+      if (nrow(mp$ext) >= 0.9 * mp$n_torvik) {
+        ext <- mp$ext; ratings_source <- sprintf("Bart Torvik (%d of %d teams matched)", nrow(mp$ext), mp$n_torvik)
+      } else message("Too few Torvik teams matched; using computed ratings instead.")
+    }
+  }
 }
+message("Ratings source: ", ratings_source)
 
-suppressPackageStartupMessages({
-  library(dplyr)
-  library(readr)
-  library(stringr)
-  library(jsonlite)
-  library(DBI)
-  library(duckdb)
-})
+sheet <- build_team_sheets(games, cutoff, conf_map = teams %>% select(team_id, conference), ext = ext) %>%
+  inner_join(teams, by = "team_id")
+sheet$selection_probability <- pmin(0.999, pmax(0.001, predict_selection(sheet, model)))
 
-NCAAM_DB_URL <- "https://basketball-data.billmill.org/ncaam/ncaam.duckdb"
-team_aliases <- c(
-  "Ole Miss" = "Mississippi",
-  "UConn" = "Connecticut",
-  "McNeese" = "McNeese St.",
-  "Omaha" = "Nebraska Omaha"
-)
+# --- Automatic bids: the conference leader (conference win %, ties broken by rating) ---------------
+aq <- sheet %>% filter(!is.na(conference)) %>%
+  group_by(conference) %>%
+  arrange(desc(coalesce(conf_wp, 0)), desc(conf_w), desc(net), .by_group = TRUE) %>%
+  slice_head(n = 1) %>% ungroup() %>% mutate(bid_type = "Automatic")
 
-normalize_team <- function(x) {
-  x <- as.character(x)
-  stringr::str_replace_all(stringr::str_to_lower(x), "[^a-z0-9]", "")
-}
-
-apply_team_aliases <- function(x) {
-  x <- as.character(x)
-  hit <- x %in% names(team_aliases)
-  x[hit] <- unname(team_aliases[x[hit]])
-  x
-}
-
-clean_colnames <- function(x) {
-  x <- tolower(x)
-  x <- gsub("[^a-z0-9]+", "_", x)
-  x <- gsub("^_|_$", "", x)
-  make.unique(x, sep = "_")
-}
-
-`%||%` <- function(x, y) if (is.null(x) || length(x) == 0) y else x
-
-connect_torvik_db <- function() {
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
-  tryCatch({
-    DBI::dbExecute(con, "INSTALL httpfs")
-    DBI::dbExecute(con, "LOAD httpfs")
-    DBI::dbExecute(con, paste0("ATTACH '", NCAAM_DB_URL, "' AS ncaam (READ_ONLY)"))
-  }, error = function(e) {
-    DBI::dbDisconnect(con, shutdown = TRUE)
-    stop("Could not connect to the public college basketball DuckDB archive: ", conditionMessage(e), call. = FALSE)
-  })
-  con
-}
-
-get_latest_torvik_snapshot <- function(con, year) {
-  sql <- paste0(
-    "SELECT * FROM ncaam.torvik_ratings_daily ",
-    "WHERE season = ", as.integer(year), " ",
-    "AND date = (SELECT MAX(date) FROM ncaam.torvik_ratings_daily WHERE season = ", as.integer(year), ")"
-  )
-  dat <- DBI::dbGetQuery(con, sql)
-  if (!nrow(dat)) stop("No daily Torvik snapshot is available for season ", year, ".")
-  names(dat) <- clean_colnames(names(dat))
-  required <- c("team", "date", "conf", "barthag", "adj_oe", "adj_de", "wab")
-  missing <- setdiff(required, names(dat))
-  if (length(missing)) stop("Torvik archive is missing expected columns: ", paste(missing, collapse = ", "))
-
-  out <- dat %>% transmute(
-    snapshot_date = as.Date(date),
-    team = as.character(team),
-    conf = as.character(conf),
-    wins = suppressWarnings(as.numeric(wins)),
-    losses = suppressWarnings(as.numeric(losses)),
-    conf_wins = suppressWarnings(as.numeric(conf_wins)),
-    conf_losses = suppressWarnings(as.numeric(conf_losses)),
-    rank = NA_real_,
-    barthag = suppressWarnings(as.numeric(barthag)),
-    adjoe = suppressWarnings(as.numeric(adj_oe)),
-    adjde = suppressWarnings(as.numeric(adj_de)),
-    wab = suppressWarnings(as.numeric(wab)),
-    conf_win_pct = suppressWarnings(as.numeric(conf_win_pct)),
-    proj_conf_wins = suppressWarnings(as.numeric(proj_conf_wins)),
-    proj_conf_losses = suppressWarnings(as.numeric(proj_conf_losses))
-  ) %>%
-    arrange(desc(barthag), team) %>%
-    mutate(rank = as.numeric(base::rank(-barthag, ties.method = "min"))) %>%
-    distinct(team, .keep_all = TRUE)
-
-  if (nrow(out) < 300) stop("Only ", nrow(out), " teams returned in the latest Torvik snapshot; expected a full Division I field.")
-  out
-}
-
-# Load the annually trained selection model.
-base_dir <- "data/bracketology"
-daily_dir <- file.path(base_dir, "daily")
-model_dir <- file.path(base_dir, "model")
-dir.create(daily_dir, recursive = TRUE, showWarnings = FALSE)
-
-model_file <- file.path(model_dir, "selection_model.rds")
-meta_file <- file.path(model_dir, "selection_model_meta.json")
-training_file <- file.path(base_dir, "historical", "historical_selection_data.csv")
-if (!file.exists(model_file)) stop("Selection model not found. Run historical_bracketology.R first.")
-if (!file.exists(training_file)) stop("Historical training CSV not found. Run historical_bracketology.R first.")
-selection_model <- readRDS(model_file)
-model_meta <- if (file.exists(meta_file)) jsonlite::read_json(meta_file, simplifyVector = TRUE) else list()
-training <- readr::read_csv(training_file, show_col_types = FALSE)
-
-# College basketball seasons are labeled by ending year.
-today <- Sys.Date()
-year_now <- as.integer(format(today, "%Y"))
-month_now <- as.integer(format(today, "%m"))
-season_year <- if (month_now >= 7L) year_now + 1L else year_now
-season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
-
-con <- connect_torvik_db()
-ratings <- tryCatch(get_latest_torvik_snapshot(con, season_year), finally = DBI::dbDisconnect(con, shutdown = TRUE))
-snapshot_date <- unique(ratings$snapshot_date)
-if (length(snapshot_date) != 1L) stop("Latest Torvik query returned multiple snapshot dates.")
-
-# Save only the most recent snapshot; overwrite yesterday's file.
-today_file <- file.path(daily_dir, "torvik_today.csv")
-readr::write_csv(ratings, today_file)
-message("Saved latest Torvik snapshot: ", today_file, " (", snapshot_date, ")")
-
-feature_columns <- c("rank", "barthag", "adjoe", "adjde", "wab")
-for (v in feature_columns) {
-  med <- stats::median(suppressWarnings(as.numeric(training[[v]])), na.rm = TRUE)
-  if (!is.finite(med)) med <- 0
-  ratings[[v]] <- suppressWarnings(as.numeric(ratings[[v]]))
-  ratings[[v]][is.na(ratings[[v]])] <- med
-}
-ratings$selection_probability <- pmin(0.999, pmax(0.001,
-  as.numeric(stats::predict(selection_model, newdata = ratings, type = "response"))))
-ratings <- ratings %>% arrange(desc(selection_probability), rank)
-ratings$team_key <- normalize_team(apply_team_aliases(ratings$team))
-
-# Identify one projected automatic qualifier per conference.
-# Use current conference win percentage where available; otherwise current conference record.
-ratings$aq_metric <- suppressWarnings(as.numeric(ratings$conf_win_pct))
-missing_aq <- is.na(ratings$aq_metric) & !is.na(ratings$conf_wins) & !is.na(ratings$conf_losses)
-ratings$aq_metric[missing_aq] <- ratings$conf_wins[missing_aq] /
-  pmax(1, ratings$conf_wins[missing_aq] + ratings$conf_losses[missing_aq])
-missing_aq <- is.na(ratings$aq_metric) & !is.na(ratings$proj_conf_wins) & !is.na(ratings$proj_conf_losses)
-ratings$aq_metric[missing_aq] <- ratings$proj_conf_wins[missing_aq] /
-  pmax(1, ratings$proj_conf_wins[missing_aq] + ratings$proj_conf_losses[missing_aq])
-
-conf_leaders <- ratings %>%
-  filter(!is.na(conf), conf != "") %>%
-  group_by(conf) %>%
-  arrange(desc(aq_metric), desc(selection_probability), rank, .by_group = TRUE) %>%
-  slice_head(n = 1) %>%
-  ungroup()
-if (nrow(conf_leaders) < 30) {
-  stop("Only ", nrow(conf_leaders), " conference leaders identified. Check conference fields in the Torvik snapshot.")
-}
-if (nrow(conf_leaders) > 32) {
-  conf_leaders <- conf_leaders %>% arrange(desc(aq_metric), desc(selection_probability)) %>% slice_head(n = 32)
-}
-conf_leaders <- conf_leaders %>% mutate(bid_type = "Automatic")
-
-aq_keys <- conf_leaders$team_key
-at_large <- ratings %>% filter(!team_key %in% aq_keys) %>%
-  arrange(desc(selection_probability)) %>% slice_head(n = 44) %>%
+# --- At-large bids: best remaining teams by selection probability ---------------------------------
+n_at_large <- cfg$field_size - nrow(aq)
+at_large <- sheet %>% filter(!team_id %in% aq$team_id) %>%
+  arrange(desc(selection_probability), net_rank) %>% slice_head(n = n_at_large) %>%
   mutate(bid_type = "At-Large")
+field <- bind_rows(aq, at_large) %>% arrange(seed_score, net_rank)
+if (nrow(field) != cfg$field_size) stop("Field has ", nrow(field), " teams, expected ", cfg$field_size)
 
-field <- bind_rows(conf_leaders, at_large) %>%
-  arrange(desc(selection_probability), rank) %>%
-  distinct(team_key, .keep_all = TRUE)
-if (nrow(field) != 76) {
-  stop("Expected a 76-team field but generated ", nrow(field), " teams (",
-       nrow(conf_leaders), " automatic and ", nrow(at_large), " at-large).")
-}
-
-opening_aq <- field %>% filter(bid_type == "Automatic") %>% arrange(selection_probability) %>% slice_head(n = 12)
-opening_at <- field %>% filter(bid_type == "At-Large") %>% arrange(selection_probability) %>% slice_head(n = 12)
-opening_keys <- c(opening_aq$team_key, opening_at$team_key)
-field <- field %>% mutate(opening_round = team_key %in% opening_keys)
-
-assign_opening_groups <- function(df, prefix) {
-  df <- df %>% arrange(selection_probability)
-  df$opening_round_group <- paste0(prefix, " ", ceiling(seq_len(nrow(df)) / 2))
+# --- Opening round: lowest-ranked automatic + at-large teams, paired into games ---------------------
+n_open <- cfg$opening_per_type
+pair_games <- function(df, label) {
+  df <- df %>% arrange(seed_score) %>% slice_tail(n = n_open) %>%      # worst n_open by seed score
+    arrange(seed_score) %>% mutate(game_key = paste(label, ceiling(row_number() / 2)))
   df
 }
-opening_groups <- bind_rows(
-  assign_opening_groups(opening_aq, "AQ Game"),
-  assign_opening_groups(opening_at, "At-Large Game")
-) %>% select(team_key, opening_round_group)
+open_df <- bind_rows(pair_games(field %>% filter(bid_type == "Automatic"), "AQ"),
+                     pair_games(field %>% filter(bid_type == "At-Large"), "AL"))
+games_tbl <- open_df %>% group_by(game_key) %>%
+  summarise(strength = mean(seed_score), .groups = "drop") %>%
+  arrange(strength) %>% mutate(k = row_number(),
+    seed = 14L + (k - 1L) %/% 4L,
+    j = (k - 1L) %% 4L + 1L,
+    region = cfg$regions[if_else(seed == 15L, 5L - j, j)],       # snake the regions on each line
+    opening_round_group = paste("Opening Round Game", k))
+open_df <- open_df %>% left_join(games_tbl %>% select(game_key, seed, region, opening_round_group), by = "game_key") %>%
+  mutate(opening_round = TRUE) %>% select(-game_key)
 
-regions <- c("South", "Midwest", "East", "West")
-bye <- field %>% filter(!opening_round) %>% arrange(desc(selection_probability)) %>%
-  mutate(region = regions[(row_number() - 1L) %% 4L + 1L]) %>%
-  group_by(region) %>% arrange(desc(selection_probability), .by_group = TRUE) %>%
-  mutate(seed = row_number()) %>% ungroup()
-opening <- field %>% filter(opening_round) %>%
-  left_join(opening_groups, by = "team_key") %>%
-  mutate(region = regions[(row_number() - 1L) %% 4L + 1L],
-         seed = 14L + ((row_number() - 1L) %% 3L))
+# --- Everyone else gets a bye: S-curve across the four regions ----------------------------------------
+byes <- field %>% filter(!team_id %in% open_df$team_id) %>% arrange(seed_score, net_rank) %>%
+  mutate(i = row_number(), seed = (i - 1L) %/% 4L + 1L, p = (i - 1L) %% 4L + 1L,
+         region = cfg$regions[if_else(seed %% 2L == 1L, p, 5L - p)],
+         opening_round = FALSE, opening_round_group = NA_character_) %>% select(-i, -p)
 
-bracket <- bind_rows(bye, opening) %>%
-  mutate(
-    season_year = season_year,
-    season = season_label,
-    selection_probability = as.numeric(selection_probability),
-    opening_round = as.logical(opening_round),
-    logo = NA_character_
-  ) %>%
-  select(team, seed, region, bid_type, opening_round, opening_round_group,
-         selection_probability, rank, barthag, adjoe, adjde, wab, logo, season_year, season) %>%
-  arrange(factor(region, levels = regions), seed, desc(selection_probability))
+fmt <- function(w, l) paste0(w, "-", l)
+decorate <- function(d) d %>% mutate(
+  record = fmt(w, l), conf_record = fmt(conf_w, conf_l),
+  q1 = fmt(q1_w, q1_l), q2 = fmt(q2_w, q2_l), q3 = fmt(q3_w, q3_l), q4 = fmt(q4_w, q4_l))
 
-bubble <- ratings %>% filter(!team_key %in% field$team_key) %>%
-  arrange(desc(selection_probability)) %>% slice_head(n = 8) %>%
-  mutate(status = if_else(row_number() <= 4, "First Four Out", "Next Four Out")) %>%
-  transmute(team, status, selection_probability = as.numeric(selection_probability), rank, barthag, conf)
+bracket <- bind_rows(byes, open_df) %>% decorate() %>%
+  transmute(team_id, team = team_name, abbrev = team_abbrev, conference, logo, seed, region, bid_type,
+            opening_round, opening_round_group, selection_probability, seed_score, net_rank, wab, sos_net,
+            record, conf_record, q1, q2, q3, q4, season_year = season, season = season_label) %>%
+  arrange(factor(region, levels = cfg$regions), seed, desc(selection_probability))
 
-readr::write_csv(bracket, file.path(base_dir, "bracketology_teams.csv"))
-readr::write_csv(bubble, file.path(base_dir, "bracketology_bubble.csv"))
-jsonlite::write_json(list(
-  season = season_label,
-  season_year = season_year,
-  updated_at = format(Sys.time(), tz = "America/Chicago", usetz = TRUE),
-  torvik_snapshot_date = as.character(snapshot_date),
-  source = "llimllib/nba_data public DuckDB archive (Bart Torvik daily ratings)",
-  model_type = "logistic regression",
-  model_trained_at = model_meta$trained_at %||% NA_character_,
-  field_size = nrow(bracket),
-  automatic_qualifiers = nrow(conf_leaders),
-  at_large = nrow(at_large)
-), file.path(base_dir, "bracketology_meta.json"), auto_unbox = TRUE, pretty = TRUE, na = "null")
+# --- Bubble ---------------------------------------------------------------------------------------------
+last_in <- at_large %>% arrange(selection_probability) %>% slice_head(n = 4) %>% mutate(status = "Last Four In")
+outside <- sheet %>% filter(!team_id %in% field$team_id) %>% arrange(desc(selection_probability), net_rank) %>%
+  slice_head(n = 8) %>% mutate(status = c(rep("First Four Out", 4), rep("Next Four Out", 4)))
+bubble <- bind_rows(last_in, outside) %>% decorate() %>%
+  transmute(team_id, team = team_name, abbrev = team_abbrev, conference, logo, status,
+            selection_probability, net_rank, wab, record, q1, q2, q3, q4)
 
-message("Daily bracketology saved for ", season_label, ".")
-message("Torvik snapshot date: ", snapshot_date)
-message("Field: ", nrow(bracket), " | Opening Round: ", sum(bracket$opening_round), " | Bubble: ", nrow(bubble))
+team_sheet <- sheet %>% decorate() %>% arrange(net_rank) %>%
+  transmute(team_id, team = team_name, abbrev = team_abbrev, conference, logo, net_rank, net, off, def, barthag,
+            rating_source = src, wab, wab_rank, sos_net, record, conf_record, q1, q2, q3, q4, selection_probability,
+            in_field = team_id %in% field$team_id)
+
+write_csv(bracket, file.path(out_dir, "bracketology_teams.csv"))
+write_csv(bubble, file.path(out_dir, "bracketology_bubble.csv"))
+write_csv(team_sheet %>% mutate(across(where(is.double), ~ round(.x, 4))), file.path(out_dir, "bracketology_sheet.csv"))
+write_json(list(
+  season = season_label, season_year = season, status = status, as_of = as.character(cutoff),
+  ratings_source = ratings_source,
+  updated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
+  field_size = nrow(bracket), automatic_qualifiers = nrow(aq), at_large = nrow(at_large),
+  opening_round_games = nrow(games_tbl),
+  model_trained_at = tryCatch(fromJSON(file.path(out_dir, "model", "selection_model_meta.json"))$trained_at, error = function(e) NA)),
+  meta_path, auto_unbox = TRUE, pretty = TRUE, na = "null")   # written last
+message("Bracketology ", season_label, " (", status, ", as of ", cutoff, "): ", nrow(bracket), " teams, ",
+        nrow(aq), " AQ, ", nrow(at_large), " at-large, ", nrow(games_tbl), " opening-round games.")
