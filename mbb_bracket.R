@@ -7,6 +7,14 @@
 
 suppressPackageStartupMessages({ library(dplyr); library(readr); library(jsonlite) })
 source("mbb_bracket_lib.R")
+missing_fns <- setdiff(c("match_names", "net_fetch", "torvik_fetch", "build_team_sheets"), ls())
+if (length(missing_fns)) stop("mbb_bracket_lib.R in the repo is out of date (missing: ", paste(missing_fns, collapse = ", "), "). Replace it with the latest version.")
+
+# Fail early and clearly if mbb_bracket_lib.R in the repo is an older copy than these scripts expect.
+.need <- c("historical_auto_bids", "match_names", "net_fetch", "build_team_sheets", "tournament_field", "predict_selection")
+.missing <- .need[!vapply(.need, exists, logical(1))]
+if (length(.missing)) stop("mbb_bracket_lib.R in the repo is out of date (missing: ", paste(.missing, collapse = ", "),
+                           "). Replace it with the latest mbb_bracket_lib.R and run again.")
 cfg <- BRACKET_CFG
 out_dir <- "data/bracketology"; dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 
