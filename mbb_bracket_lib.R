@@ -15,10 +15,10 @@ BRACKET_CFG <- list(
   regions           = c("South", "Midwest", "East", "West")
 )
 
-# Rank-based on purpose: a rating rank and a WAB rank mean the same thing whether they come from Bart Torvik
-# or from your own games, so the model trained on history works with either source (86% held-out hit rate,
-# same as a 7-feature version).
-MODEL_FEATURES <- c("net_rank", "wab_rank")
+# Resume features shared by BOTH models (who gets in at-large, and what seed everyone gets): rating rank, WAB
+# rank, the full Q1-Q4 records (wins AND losses), schedule strength and win %. Quad counts are scaled toward a
+# 31-game season (square-root damped) so mid-season resumes are comparable to Selection Sunday ones.
+MODEL_FEATURES <- c("net_rank", "wab_rank", "q1w", "q1l", "q2w", "q2l", "q3w", "q3l", "q4w", "q4l", "sos_net", "win_pct")
 
 # Selection Sunday = the Sunday between Mar 11 and Mar 17 (true for every year 2008-2026)
 selection_sunday <- function(season) {
@@ -52,12 +52,31 @@ tournament_field <- function(games, season) {
   field
 }
 
+# Conferences inferred from who plays whom twice before March (home-and-home), clustered with Louvain. Used only to
+# label past automatic bids (the winner of each conference's last conference game on/before Selection Sunday is the
+# tournament champion). Needs the igraph package.
+historical_auto_bids <- function(games, season, field) {
+  g <- games %>% mutate(d = as.Date(game_date)) %>% filter(!is.na(home_score))
+  early <- g %>% filter(d < as.Date(sprintf("%d-03-01", season)))
+  pr <- early %>% transmute(a = pmin(home_id, away_id), b = pmax(home_id, away_id)) %>% count(a, b) %>% filter(n >= 2)
+  gr <- igraph::graph_from_data_frame(pr %>% transmute(from = a, to = b, weight = n), directed = FALSE)
+  set.seed(1); cl <- igraph::cluster_louvain(gr, resolution = 1.3)
+  comp <- tibble(team_id = igraph::V(gr)$name, comp = as.character(igraph::membership(cl)))
+  comp <- comp %>% filter(as.integer(table(comp)[comp]) >= 4)
+  champs <- g %>% filter(d <= selection_sunday(season)) %>%
+    left_join(rename(comp, hc = comp), by = c("home_id" = "team_id")) %>%
+    left_join(rename(comp, ac = comp), by = c("away_id" = "team_id")) %>%
+    filter(!is.na(hc), hc == ac) %>% arrange(hc, d, game_id) %>% group_by(hc) %>% slice_tail(n = 1) %>% ungroup() %>%
+    mutate(w = if_else(home_score > away_score, home_id, away_id))
+  intersect(champs$w, field)       # an inferred champion that isn't in the real field was an inference miss
+}
+
 # One row per team: the "team sheet" as of `cutoff` (games on or before that date).
 #  - ratings = each team's latest pre-game rating from games.csv.gz
 #  - quadrants use NET-style location cutoffs, with YOUR rating rank standing in for NET
 #  - wab = wins above a bubble-rated team, using a normal win-prob on rating difference
 #  - conf_map (team_id, conference) is optional; when given, conference record is added
-build_team_sheets <- function(games, cutoff, conf_map = NULL, ext = NULL, cfg = BRACKET_CFG) {
+build_team_sheets <- function(games, cutoff, conf_map = NULL, ext = NULL, quad_ranks = NULL, cfg = BRACKET_CFG) {
   g <- games %>% mutate(d = as.Date(game_date)) %>%
     filter(d <= cutoff, !is.na(home_score), !is.na(away_score))
   if (!nrow(g)) stop("No completed games on or before ", cutoff)
@@ -91,10 +110,17 @@ build_team_sheets <- function(games, cutoff, conf_map = NULL, ext = NULL, cfg = 
                                          1L + vapply(own_net, function(x) sum(ext$net > x, na.rm = TRUE), 1L)))
     latest$src[hit] <- "torvik"
   }
+  # Quadrants are defined on the NCAA NET. When the official NET rank is supplied (team_id, quad_rank) we use it
+  # as the opponent rank; otherwise the rating rank above stands in for it.
+  latest$quad_rank <- latest$net_rank
+  if (!is.null(quad_ranks)) {
+    m2 <- match(latest$team_id, quad_ranks$team_id)
+    latest$quad_rank <- as.integer(ifelse(is.na(m2), latest$net_rank, quad_ranks$quad_rank[m2]))
+  }
   bubble_net <- sort(latest$net, decreasing = TRUE)[min(cfg$bubble_rank, nrow(latest))]
 
   long <- long %>%
-    left_join(latest %>% select(opp_id = team_id, opp_net = net, opp_rank = net_rank), by = "opp_id") %>%
+    left_join(latest %>% select(opp_id = team_id, opp_net = net, opp_rank = quad_rank), by = "opp_id") %>%
     mutate(
       opp_rank = coalesce(opp_rank, 999L),
       opp_net  = coalesce(opp_net, min(latest$net)),
@@ -126,14 +152,17 @@ build_team_sheets <- function(games, cutoff, conf_map = NULL, ext = NULL, cfg = 
       win_pct = w / gp,
       conf_wp = if_else(conf_w + conf_l > 0, conf_w / (conf_w + conf_l), NA_real_),
       wab_rank = as.integer(rank(-wab, ties.method = "min")),
-      seed_score = 0.5 * net_rank + 0.5 * wab_rank)   # lower = better (blend of rating + resume)
+      scale = pmin(3, sqrt(31 / gp)),                 # damped so early-season resumes aren't overstated
+      q1w = q1_w * scale, q1l = q1_l * scale, q2w = q2_w * scale, q2l = q2_l * scale,
+      q3w = q3_w * scale, q3l = q3_l * scale, q4w = q4_w * scale, q4l = q4_l * scale,
+      seed_score = 0.5 * net_rank + 0.5 * wab_rank)   # simple fallback ordering if no seed model exists
   sheet
 }
 
-predict_selection <- function(sheet, model) {
+predict_selection <- function(sheet, model, link = FALSE) {
   coefs <- unlist(model$coefficients)
-  x <- as.matrix(sheet[, names(coefs)])
-  as.numeric(plogis(model$intercept + x %*% coefs))
+  z <- as.numeric(model$intercept + as.matrix(sheet[, names(coefs)]) %*% coefs)
+  if (link) z else plogis(z)      # link = TRUE returns the raw prediction (used for the predicted seed)
 }
 
 # =============================================================================
@@ -186,40 +215,64 @@ torvik_fetch <- function(season) {
   out
 }
 
-# Match Torvik teams to ESPN ids: manual overrides -> exact name -> fuzzy name confirmed by rating.
-torvik_to_ext <- function(tv, teams, own_net, override_path = NULL) {
-  tv <- tv %>% mutate(key = nkey(if_else(torvik_team %in% names(TORVIK_ALIASES), unname(TORVIK_ALIASES[torvik_team]), torvik_team)))
+# Match a table of outside team names to ESPN ids. `src` needs `name` and `val`; `own_val` is the same quantity from
+# our own data (team_id, val) and is used to break ties and to confirm fuzzy matches within `tol`.
+# Order: manual overrides -> exact name (fewest mascot words dropped wins) -> fuzzy name confirmed by `val`.
+match_names <- function(src, teams, own_val = NULL, tol = Inf, aliases = TORVIK_ALIASES, override_path = NULL, override_col = "torvik_team") {
+  src <- src %>% mutate(key = nkey(if_else(name %in% names(aliases), unname(aliases[name]), name)), team_id = NA_character_)
   var <- do.call(rbind, lapply(seq_len(nrow(teams)), function(i) {
     w <- strsplit(teams$team_name[i], "\\s+")[[1]]; n <- length(w)
-    if (n < 2) return(data.frame(team_id = teams$team_id[i], vkey = nkey(teams$team_name[i])))
-    data.frame(team_id = teams$team_id[i], vkey = vapply(seq_len(min(3, n - 1)), function(k) nkey(paste(w[seq_len(n - k)], collapse = " ")), ""))
+    if (n < 2) return(data.frame(team_id = teams$team_id[i], vkey = nkey(teams$team_name[i]), k = 0L))
+    ks <- seq_len(min(3, n - 1))
+    data.frame(team_id = teams$team_id[i], vkey = vapply(ks, function(k) nkey(paste(w[seq_len(n - k)], collapse = " ")), ""), k = ks)
   }))
-  tv$team_id <- NA_character_
   if (!is.null(override_path) && file.exists(override_path)) {
     ov <- readr::read_csv(override_path, show_col_types = FALSE, col_types = readr::cols(.default = readr::col_character()))
-    tv$team_id[match(ov$torvik_team, tv$torvik_team)] <- ov$team_id
+    src$team_id[match(ov[[override_col]], src$name)] <- ov$team_id
   }
-  net_of <- function(id) own_net$net[match(id, own_net$team_id)]
-  for (i in which(is.na(tv$team_id))) {
-    cand <- unique(var$team_id[var$vkey == tv$key[i]])
-    if (length(cand) > 1) cand <- cand[which.min(abs(net_of(cand) - tv$net[i]))]
-    if (length(cand) == 1) tv$team_id[i] <- cand
+  val_of <- function(id) if (is.null(own_val)) rep(0, length(id)) else own_val$val[match(id, own_val$team_id)]
+  for (i in which(is.na(src$team_id))) {
+    hit <- var[var$vkey == src$key[i], ]
+    if (!nrow(hit)) next
+    cand <- unique(hit$team_id[hit$k == min(hit$k)])          # "Michigan" = Wolverines, not Michigan State
+    if (length(cand) > 1) cand <- cand[which.min(abs(val_of(cand) - src$val[i]))]
+    if (length(cand) == 1) src$team_id[i] <- cand
   }
-  # one ESPN team per Torvik team: keep the closest rating if two Torvik names claim the same id
-  dup <- suppressWarnings(tv %>% filter(!is.na(team_id)) %>% group_by(team_id) %>% filter(n() > 1) %>%
-    mutate(d = abs(net_of(team_id) - net)) %>% filter(d != min(d)) %>% pull(torvik_team))
-  tv$team_id[tv$torvik_team %in% dup] <- NA_character_
-  # fuzzy pass for the rest (edit distance on names AND a close rating, so it can't pair the wrong schools)
-  free <- setdiff(teams$team_id, tv$team_id)
-  for (i in which(is.na(tv$team_id))) {
+  dup <- suppressWarnings(src %>% filter(!is.na(team_id)) %>% group_by(team_id) %>% filter(n() > 1) %>%
+    mutate(d = abs(val_of(team_id) - val)) %>% filter(d != min(d)) %>% pull(name))
+  src$team_id[src$name %in% dup] <- NA_character_
+  free <- setdiff(teams$team_id, src$team_id)
+  for (i in which(is.na(src$team_id))) {
     v <- var[var$team_id %in% free, ]
     if (!nrow(v)) break
-    dist <- as.numeric(adist(tv$key[i], v$vkey)); best <- tapply(dist, v$team_id, min)
-    ok <- names(best)[best <= max(2, ceiling(0.15 * nchar(tv$key[i])))]
-    ok <- ok[abs(net_of(ok) - tv$net[i]) <= 4]
-    if (length(ok)) { pick <- ok[which.min(best[ok])]; tv$team_id[i] <- pick; free <- setdiff(free, pick) }
+    dist <- as.numeric(adist(src$key[i], v$vkey)); best <- tapply(dist, v$team_id, min)
+    ok <- names(best)[best <= max(2, ceiling(0.15 * nchar(src$key[i])))]
+    ok <- ok[abs(val_of(ok) - src$val[i]) <= tol]
+    if (length(ok)) { pick <- ok[which.min(best[ok])]; src$team_id[i] <- pick; free <- setdiff(free, pick) }
   }
+  src
+}
+
+torvik_to_ext <- function(tv, teams, own_net, override_path = NULL) {
+  m <- match_names(tv %>% transmute(name = torvik_team, val = net), teams, own_net %>% transmute(team_id, val = net),
+                   tol = 4, override_path = override_path)
+  tv$team_id <- m$team_id
   list(ext = tv %>% filter(!is.na(team_id)) %>% select(team_id, net, off, def, trank, wab, barthag),
-       unmatched = tv %>% filter(is.na(team_id)) %>% select(torvik_team, trank, net),
-       n_torvik = nrow(tv))
+       unmatched = tv %>% filter(is.na(team_id)) %>% select(torvik_team, trank, net), n_torvik = nrow(tv))
+}
+
+# Official NCAA NET ranks (ncaa.com, via hoopR) -> ESPN ids. Returns data.frame(team_id, quad_rank).
+net_fetch <- function(teams, own_rank, override_path = NULL) {
+  if (!requireNamespace("hoopR", quietly = TRUE)) stop("hoopR is not installed")
+  d <- as.data.frame(hoopR::ncaa_mbb_NET_rankings())
+  if (!nrow(d)) stop("ncaa_mbb_NET_rankings() returned no rows")
+  names(d) <- gsub("^_|_$", "", gsub("[^a-z0-9]+", "_", tolower(names(d))))
+  nc <- c("team", "school", "name")[c("team", "school", "name") %in% names(d)][1]
+  rc <- c("rank", "net", "net_rank")[c("rank", "net", "net_rank") %in% names(d)][1]
+  if (is.na(nc) || is.na(rc)) stop("NET table columns not recognised: ", paste(names(d), collapse = ", "))
+  src <- tibble::tibble(name = as.character(d[[nc]]), val = suppressWarnings(as.numeric(d[[rc]]))) %>% filter(!is.na(name), is.finite(val))
+  m <- match_names(src, teams, own_rank %>% transmute(team_id, val = rank), tol = 80, aliases = TORVIK_ALIASES,
+                   override_path = override_path, override_col = "ncaa_team")
+  list(ranks = m %>% filter(!is.na(team_id)) %>% transmute(team_id, quad_rank = as.integer(val)),
+       unmatched = m %>% filter(is.na(team_id)) %>% select(name, val), n = nrow(src))
 }
