@@ -13,7 +13,7 @@ out_dir <- "data/bracketology"; dir.create(out_dir, recursive = TRUE, showWarnin
 model_path <- file.path(out_dir, "model", "selection_model.json")
 if (!file.exists(model_path)) stop("Selection model not found. Run historical_bracketology.R first.")
 model <- fromJSON(model_path, simplifyVector = FALSE)
-if (!all(names(model$coefficients) %in% MODEL_FEATURES)) stop("Selection model is out of date. Run the 'Bracketology - Train Selection Model' workflow.")
+if (!all(names(model$coefficients) %in% MODEL_FEATURES)) stop("Selection model is out of date. Run the 'Bracketology - Train Models' workflow.")
 
 cur_year <- as.integer(format(Sys.Date(), "%Y")); cur_month <- as.integer(format(Sys.Date(), "%m"))
 season <- if (cur_month >= 11) cur_year + 1L else cur_year
@@ -64,9 +64,39 @@ if (use_torvik) {
 }
 message("Ratings source: ", ratings_source)
 
-sheet <- build_team_sheets(games, cutoff, conf_map = teams %>% select(team_id, conference), ext = ext) %>%
+# Quadrants are defined on the official NCAA NET, so pull it from ncaa.com (via hoopR) when we can.
+quad_ranks <- NULL; quads_source <- "rating rank standing in for NET"
+if (use_torvik) {
+  own_rank <- if (exists("own_net")) own_net %>% transmute(team_id, rank = as.numeric(rank(-net, ties.method = "min"))) else NULL
+  nt <- tryCatch(net_fetch(teams, own_rank, file.path(out_dir, "ncaa_team_map.csv")),
+                 error = function(e) { message("NET fetch failed: ", conditionMessage(e)); NULL })
+  if (!is.null(nt)) {
+    message("NET: matched ", nrow(nt$ranks), " of ", nt$n, " teams.")
+    if (nrow(nt$unmatched)) {
+      message("Unmatched NET teams (add to data/bracketology/ncaa_team_map.csv as ncaa_team,team_id): ", paste(head(nt$unmatched$name, 40), collapse = " | "))
+      write_csv(nt$unmatched, file.path(out_dir, "ncaa_unmatched.csv"))
+    }
+    if (nrow(nt$ranks) >= 0.9 * nt$n) { quad_ranks <- nt$ranks; quads_source <- "official NCAA NET" }
+  }
+}
+message("Quadrants based on: ", quads_source)
+
+sheet <- build_team_sheets(games, cutoff, conf_map = teams %>% select(team_id, conference), ext = ext, quad_ranks = quad_ranks) %>%
   inner_join(teams, by = "team_id")
-sheet$selection_probability <- pmin(0.999, pmax(0.001, predict_selection(sheet, model)))
+# Both models always use the full resume (rank, WAB, Q1-Q4 records, SOS, win %), so the bracket moves as results come in.
+model_link <- function(m, what) {
+  if (is.null(m) || !all(names(m$coefficients) %in% names(sheet)))
+    stop(what, " model is missing or out of date. Run the 'Bracketology - Train Models' workflow.")
+  predict_selection(sheet, m, link = TRUE)
+}
+read_model <- function(f) { p <- file.path(out_dir, "model", f); if (file.exists(p)) fromJSON(p, simplifyVector = FALSE) else NULL }
+# P(an at-large team makes the field): trained on non-auto-bid teams only, applied to teams that did not win a bid below.
+sheet$selection_probability <- pmin(0.999, pmax(0.001, plogis(model_link(model, "Selection"))))
+# Predicted seed for EVERY team, auto bids included (trained on all seeded teams), used after the 76 are chosen.
+seed_m <- read_model("seed_model.json")
+if (!is.null(seed_m) && all(names(seed_m$coefficients) %in% names(sheet))) {
+  sheet$seed_score <- predict_selection(sheet, seed_m, link = TRUE)
+} else { message("No usable seed model yet; seeding with a rank blend."); sheet$seed_score <- sheet$seed_score }
 
 # --- Automatic bids: the conference leader (conference win %, ties broken by rating) ---------------
 aq <- sheet %>% filter(!is.na(conference)) %>%
@@ -114,7 +144,7 @@ decorate <- function(d) d %>% mutate(
 
 bracket <- bind_rows(byes, open_df) %>% decorate() %>%
   transmute(team_id, team = team_name, abbrev = team_abbrev, conference, logo, seed, region, bid_type,
-            opening_round, opening_round_group, selection_probability, seed_score, net_rank, wab, sos_net,
+            opening_round, opening_round_group, selection_probability, predicted_seed = round(seed_score, 2), net_rank, wab, sos_net,
             record, conf_record, q1, q2, q3, q4, season_year = season, season = season_label) %>%
   arrange(factor(region, levels = cfg$regions), seed, desc(selection_probability))
 
@@ -136,7 +166,7 @@ write_csv(bubble, file.path(out_dir, "bracketology_bubble.csv"))
 write_csv(team_sheet %>% mutate(across(where(is.double), ~ round(.x, 4))), file.path(out_dir, "bracketology_sheet.csv"))
 write_json(list(
   season = season_label, season_year = season, status = status, as_of = as.character(cutoff),
-  ratings_source = ratings_source,
+  ratings_source = ratings_source, quads_source = quads_source,
   updated_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
   field_size = nrow(bracket), automatic_qualifiers = nrow(aq), at_large = nrow(at_large),
   opening_round_games = nrow(games_tbl),
