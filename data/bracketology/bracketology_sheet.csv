@@ -1,0 +1,367 @@
+team_id,team,abbrev,conference,logo,net_rank,net,off,def,barthag,rating_source,wab,wab_rank,sos_net,record,conf_record,q1,q2,q3,q4,selection_probability,in_field
+356,Illinois Fighting Illini,ILL,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/356.png,1,32.184,129.116,96.933,NA,computed,2.4228,9,3.3538,10-1,2-0,3-1,0-0,2-0,5-0,0.9533,TRUE
+248,Houston Cougars,HOU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/248.png,2,27.911,121,93.088,NA,computed,2.8482,5,5.5577,11-1,1-0,2-1,4-0,0-0,5-0,0.9589,TRUE
+328,Utah State Aggies,USU,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/328.png,3,26.391,123.449,97.058,NA,computed,1.6927,20,-0.9069,10-1,0-0,3-0,0-1,0-0,7-0,0.9278,TRUE
+238,Vanderbilt Commodores,VAN,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/238.png,4,25.253,119.836,94.583,NA,computed,2.7125,7,-1.1734,11-0,0-0,2-0,3-0,1-0,5-0,0.9542,TRUE
+269,Marquette Golden Eagles,MARQ,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/269.png,5,24.966,116.998,92.031,NA,computed,-0.7586,94,1.1433,8-4,0-0,0-3,1-1,1-0,6-0,0.4154,FALSE
+251,Texas Longhorns,TEX,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/251.png,6,24.634,118.328,93.694,NA,computed,2.9775,4,0.0953,11-0,0-0,3-0,2-0,0-0,6-0,0.9574,TRUE
+2305,Kansas Jayhawks,KU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2305.png,7,23.006,117.099,94.092,NA,computed,1.958,17,8.1036,9-2,1-1,2-2,1-0,3-0,3-0,0.9304,TRUE
+2390,Miami Hurricanes,MIA,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2390.png,8,22.87,116.679,93.809,NA,computed,0.1983,53,0.5985,9-3,0-0,0-3,2-0,1-0,6-0,0.7656,TRUE
+84,Indiana Hoosiers,IU,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/84.png,9,22.862,121.672,98.81,NA,computed,3.1122,3,1.8805,12-0,2-0,1-0,5-0,1-0,5-0,0.9567,TRUE
+145,Ole Miss Rebels,MISS,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/145.png,10,22.542,113.525,90.983,NA,computed,1.4319,25,-1.6825,10-1,0-0,2-1,0-0,2-0,6-0,0.9026,TRUE
+2599,St. John's Red Storm,SJU,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2599.png,11,22.322,117.848,95.526,NA,computed,1.2606,27,4.2493,10-2,0-0,1-0,3-2,2-0,4-0,0.8938,TRUE
+26,UCLA Bruins,UCLA,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/26.png,12,21.868,118.88,97.012,NA,computed,2.1949,12,2.4675,10-1,2-0,2-0,3-1,1-0,4-0,0.9364,TRUE
+245,Texas A&M Aggies,TA&M,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/245.png,13,21.736,116.749,95.014,NA,computed,2.4494,8,1.0935,10-1,0-0,4-1,0-0,1-0,5-0,0.944,TRUE
+197,Oklahoma State Cowboys,OKST,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/197.png,14,20.949,118.676,97.728,NA,computed,0.112,57,3.2819,8-3,0-0,0-2,3-1,0-0,5-0,0.7141,TRUE
+277,West Virginia Mountaineers,WVU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/277.png,15,20.916,117.312,96.395,NA,computed,1.434,24,3.2034,9-2,0-1,2-2,2-0,0-0,5-0,0.8975,TRUE
+258,Virginia Cavaliers,UVA,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/258.png,16,20.762,117.787,97.025,NA,computed,2.046,15,2.3023,11-1,0-0,2-0,2-0,1-1,6-0,0.924,TRUE
+150,Duke Blue Devils,DUKE,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/150.png,17,20.536,113.222,92.687,NA,computed,1.4528,22,5.0095,9-2,0-0,2-2,1-0,1-0,5-0,0.9011,TRUE
+2641,Texas Tech Red Raiders,TTU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2641.png,18,20.049,110.168,90.119,NA,computed,0.9662,32,0.6099,9-2,0-0,1-1,2-1,0-0,6-0,0.8586,TRUE
+30,USC Trojans,USC,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/30.png,19,19.755,114.368,94.613,NA,computed,3.2092,2,3.8138,11-1,2-0,3-1,3-0,1-0,4-0,0.9499,TRUE
+2,Auburn Tigers,AUB,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2.png,20,19.695,116.663,96.968,NA,computed,-0.3584,77,0.9949,8-3,0-0,0-1,1-2,1-0,6-0,0.5073,FALSE
+99,LSU Tigers,LSU,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/99.png,21,19.311,116.022,96.711,NA,computed,3.2527,1,2.9267,11-0,0-0,3-0,2-0,1-0,5-0,0.95,TRUE
+158,Nebraska Cornhuskers,NEB,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/158.png,22,19.17,117.59,98.421,NA,computed,2.1744,13,2.0407,10-1,1-1,1-0,4-1,1-0,4-0,0.9214,TRUE
+252,BYU Cougars,BYU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/252.png,23,18.885,119.196,100.311,NA,computed,1.1448,30,2.8422,10-2,0-0,0-2,2-0,3-0,5-0,0.8565,TRUE
+2628,TCU Horned Frogs,TCU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2628.png,24,18.838,118.363,99.525,NA,computed,1.1512,29,1.3118,9-2,1-0,3-1,0-1,1-0,5-0,0.8588,TRUE
+305,DePaul Blue Demons,DEP,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/305.png,25,18.227,111.431,93.204,NA,computed,-0.2624,72,0.678,8-3,0-0,0-3,1-0,2-0,5-0,0.5317,FALSE
+2132,Cincinnati Bearcats,CIN,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2132.png,26,18.163,117.071,98.909,NA,computed,1.4599,21,1.1843,10-1,0-0,0-0,4-1,0-0,6-0,0.8886,TRUE
+45,George Washington Revolutionaries,GW,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/45.png,27,18.118,114.615,96.497,NA,computed,-0.5695,85,-5.3327,9-2,0-0,1-0,0-0,1-2,7-0,0.3982,TRUE
+2567,SMU Mustangs,SMU,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2567.png,28,18.028,115.734,97.706,NA,computed,1.174,28,2.0177,10-2,0-0,2-2,0-0,1-0,7-0,0.8542,TRUE
+41,UConn Huskies,CONN,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/41.png,29,17.964,117.114,99.15,NA,computed,0.5986,36,3.1025,8-3,0-0,1-3,2-0,0-0,5-0,0.8085,TRUE
+2250,Gonzaga Bulldogs,GONZ,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2250.png,30,17.374,117.262,99.889,NA,computed,-0.6095,87,6.2762,6-4,0-0,1-2,1-2,1-0,3-0,0.3665,FALSE
+2272,High Point Panthers,HPU,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2272.png,31,17.351,113.476,96.125,NA,computed,2.1236,14,-3.2152,12-0,0-0,1-0,1-0,3-0,7-0,0.9048,TRUE
+204,Oregon State Beavers,ORST,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/204.png,32,17.176,120.093,102.918,NA,computed,1.7475,19,-3.6917,12-0,0-0,0-0,3-0,2-0,7-0,0.8849,TRUE
+152,NC State Wolfpack,NCSU,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/152.png,33,17.155,120.256,103.101,NA,computed,-0.1429,67,2.1074,9-3,0-1,1-1,1-2,1-0,6-0,0.5418,TRUE
+221,Pittsburgh Panthers,PITT,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/221.png,34,17.028,114.124,97.096,NA,computed,2.7425,6,4.4437,11-1,0-0,2-1,3-0,1-0,5-0,0.9244,TRUE
+239,Baylor Bears,BAY,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/239.png,35,16.981,114.438,97.457,NA,computed,-0.23,71,0.1522,7-3,0-1,0-3,1-0,1-0,5-0,0.4938,FALSE
+57,Florida Gators,FLA,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/57.png,36,16.91,118.933,102.024,NA,computed,2.3102,11,8.4187,9-2,0-0,3-2,1-0,1-0,4-0,0.9065,TRUE
+66,Iowa State Cyclones,ISU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/66.png,37,16.69,110.654,93.964,NA,computed,0.0342,61,0.0386,8-3,0-0,1-2,1-0,1-1,5-0,0.5801,TRUE
+52,Florida State Seminoles,FSU,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/52.png,38,16.662,119.603,102.941,NA,computed,-0.6326,89,-0.5086,8-3,0-0,0-2,0-1,1-0,7-0,0.315,FALSE
+142,Missouri Tigers,MIZ,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/142.png,39,16.648,117.081,100.433,NA,computed,-0.8083,96,-0.5145,7-4,0-0,1-2,0-2,0-0,6-0,0.2562,FALSE
+2294,Iowa Hawkeyes,IOWA,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2294.png,40,16.53,120.573,104.043,NA,computed,-0.8517,98,1.4239,7-4,1-1,1-1,1-3,0-0,5-0,0.2383,FALSE
+127,Michigan State Spartans,MSU,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/127.png,41,16.486,115.669,99.183,NA,computed,1.9943,16,2.4895,10-1,2-0,1-1,3-0,1-0,5-0,0.8791,TRUE
+12,Arizona Wildcats,ARIZ,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/12.png,42,16.454,117.176,100.722,NA,computed,2.3517,10,8.1385,9-2,0-0,3-2,1-0,2-0,3-0,0.8999,TRUE
+2550,Seton Hall Pirates,HALL,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2550.png,43,15.467,108.586,93.12,NA,computed,1.8043,18,-0.0952,11-1,0-0,2-0,1-1,2-0,6-0,0.8663,TRUE
+154,Wake Forest Demon Deacons,WAKE,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/154.png,44,15.462,116.009,100.547,NA,computed,-0.1141,65,-1.2219,9-3,0-0,0-2,1-0,1-1,7-0,0.5089,FALSE
+2244,George Mason Patriots,GMU,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2244.png,45,15.396,111.211,95.815,NA,computed,-0.3648,78,-3.8727,9-2,0-0,0-1,0-0,2-0,7-1,0.381,FALSE
+326,Texas State Bobcats,TXST,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/326.png,46,15.257,115.495,100.238,NA,computed,1.3254,26,-3.448,12-1,0-0,0-1,0-0,5-0,7-0,0.818,TRUE
+2633,Tennessee Volunteers,TENN,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2633.png,47,15.215,111.466,96.251,NA,computed,0.6288,35,7.1092,8-3,0-0,1-1,3-2,1-0,3-0,0.757,TRUE
+2752,Xavier Musketeers,XAV,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2752.png,48,15.088,111.842,96.754,NA,computed,0.2796,49,1.2037,9-3,0-0,1-2,1-1,0-0,7-0,0.6404,TRUE
+135,Minnesota Golden Gophers,MINN,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/135.png,49,14.44,115.163,100.723,NA,computed,0.1851,54,6.9424,7-4,0-2,2-3,0-1,2-0,3-0,0.5902,TRUE
+2579,South Carolina Gamecocks,SC,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2579.png,50,14.363,112.694,98.331,NA,computed,0.4068,46,-0.692,9-2,0-0,1-1,1-0,2-1,5-0,0.6581,TRUE
+2608,Saint Mary's Gaels,SMC,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2608.png,51,14.281,119.364,105.083,NA,computed,0.0199,62,6.6489,8-4,0-0,1-2,1-2,1-0,5-0,0.5045,TRUE
+87,Notre Dame Fighting Irish,ND,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/87.png,52,14.274,117.263,102.989,NA,computed,0.6748,34,2.4948,10-3,0-0,1-3,3-0,0-0,6-0,0.7465,TRUE
+344,Mississippi State Bulldogs,MSST,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/344.png,53,14.071,114.644,100.573,NA,computed,-0.2997,74,3.7145,8-4,0-0,1-3,1-1,2-0,4-0,0.3815,FALSE
+259,Virginia Tech Hokies,VT,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/259.png,54,14.04,116.646,102.605,NA,computed,0.4201,45,3.0552,9-3,0-0,1-3,0-0,4-0,4-0,0.6496,TRUE
+93,Murray State Racers,MUR,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/93.png,55,13.839,111.795,97.956,NA,computed,0.9389,33,-6.7935,11-1,0-0,0-1,2-0,1-0,8-0,0.7429,TRUE
+2724,Wichita State Shockers,WICH,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2724.png,56,13.766,114.01,100.244,NA,computed,0.5052,40,2.4819,8-2,0-0,0-1,2-0,2-1,4-0,0.684,TRUE
+97,Louisville Cardinals,LOU,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/97.png,57,13.744,117.491,103.748,NA,computed,0.4275,44,8.6314,7-4,0-0,3-1,1-3,1-0,2-0,0.6453,TRUE
+164,Rutgers Scarlet Knights,RUTG,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/164.png,58,13.613,116.888,103.274,NA,computed,-0.8174,97,4.8631,6-4,1-1,0-2,0-2,2-0,4-0,0.1875,FALSE
+21,San Diego State Aztecs,SDSU,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/21.png,59,13.455,113.939,100.484,NA,computed,0.5118,38,2.5551,8-2,0-0,0-2,2-0,2-0,4-0,0.6883,TRUE
+183,Syracuse Orange,SYR,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/183.png,60,13.188,113.68,100.492,NA,computed,0.3659,47,-0.1745,8-2,0-0,0-2,1-0,0-0,7-0,0.6049,TRUE
+139,Saint Louis Billikens,SLU,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/139.png,61,13.148,116.638,103.49,NA,computed,-0.5636,83,0.2906,8-4,0-0,2-1,1-3,0-0,5-0,0.2723,FALSE
+46,Georgetown Hoyas,GTWN,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/46.png,62,12.989,119.159,106.17,NA,computed,-0.3677,79,-0.3709,8-3,0-0,0-2,1-1,1-0,6-0,0.3,FALSE
+9,Arizona State Sun Devils,ASU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/9.png,63,12.855,114.242,101.388,NA,computed,-0.5154,82,-0.9153,8-3,0-0,0-3,1-0,0-0,7-0,0.2724,FALSE
+8,Arkansas Razorbacks,ARK,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/8.png,64,12.768,115.564,102.796,NA,computed,-0.1773,69,-2.7636,8-3,0-0,1-3,0-0,1-0,6-0,0.3777,FALSE
+2540,UC Santa Barbara Gauchos,UCSB,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2540.png,65,12.628,113.415,100.787,NA,computed,0.2508,50,-3.8734,7-1,1-1,0-0,1-0,1-1,5-0,0.5535,TRUE
+103,Boston College Eagles,BC,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/103.png,66,12.603,112.829,100.226,NA,computed,-0.2954,73,-1.487,9-3,0-0,0-2,1-1,2-0,6-0,0.3336,FALSE
+2670,VCU Rams,VCU,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2670.png,67,12.537,117.731,105.193,NA,computed,0.2122,52,-2.8904,9-2,0-0,0-0,1-2,3-0,5-0,0.5249,FALSE
+153,North Carolina Tar Heels,UNC,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/153.png,68,12.499,112.026,99.527,NA,computed,0.4806,41,7.215,8-3,1-0,2-1,0-1,3-1,3-0,0.6236,TRUE
+227,Rhode Island Rams,URI,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/227.png,69,12.466,114.817,102.351,NA,computed,-0.712,92,-5.2655,8-2,0-0,0-0,0-0,3-2,5-0,0.1851,FALSE
+2166,Davidson Wildcats,DAV,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2166.png,70,12.189,110.281,98.091,NA,computed,-0.3058,75,-3.3414,10-2,0-0,0-0,1-0,2-1,7-1,0.3004,FALSE
+2440,Nevada Wolf Pack,NEV,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2440.png,71,12.138,111.574,99.436,NA,computed,0.2332,51,1.6573,8-2,0-0,0-1,2-0,2-1,4-0,0.5155,TRUE
+2116,UCF Knights,UCF,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2116.png,72,11.929,117.287,105.359,NA,computed,-0.697,91,4.7394,7-4,0-0,0-2,1-2,0-0,6-0,0.1823,FALSE
+2253,Grand Canyon Lopes,GCU,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2253.png,73,11.907,113.146,101.239,NA,computed,1.4522,23,-1.5415,10-1,0-0,0-1,3-0,1-0,6-0,0.7511,TRUE
+194,Ohio State Buckeyes,OSU,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/194.png,74,11.869,116.53,104.661,NA,computed,-1.0089,101,5.4567,7-5,1-1,1-4,0-0,2-1,4-0,0.1273,FALSE
+2483,Oregon Ducks,ORE,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2483.png,75,11.762,117.373,105.611,NA,computed,-1.3267,116,6.1107,5-5,1-2,0-5,1-0,0-0,4-0,0.0743,FALSE
+2751,Wyoming Cowboys,WYO,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2751.png,76,11.682,114.012,102.33,NA,computed,-0.9873,100,-1.9645,8-3,0-0,0-1,0-1,2-1,6-0,0.1274,FALSE
+2507,Providence Friars,PROV,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2507.png,77,11.599,108.281,96.682,NA,computed,-0.3965,81,4.4306,8-4,1-0,0-4,1-0,2-0,5-0,0.2297,TRUE
+61,Georgia Bulldogs,UGA,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/61.png,78,11.522,113.838,102.316,NA,computed,0.1627,55,2.786,8-3,0-0,1-2,2-1,0-0,5-0,0.4438,FALSE
+333,Alabama Crimson Tide,ALA,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/333.png,79,11.331,116.51,105.179,NA,computed,0.5622,37,10.2504,7-4,0-0,1-4,1-0,3-0,2-0,0.6107,TRUE
+2086,Butler Bulldogs,BTLR,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2086.png,80,11.174,112.452,101.278,NA,computed,-2.0195,148,2.4276,6-5,0-1,0-2,0-3,0-0,6-0,0.0208,FALSE
+2750,Wright State Raiders,WRST,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2750.png,81,11.148,115.585,104.437,NA,computed,-1.2164,109,-1.1448,6-3,1-1,0-0,0-1,4-1,2-1,0.0857,FALSE
+167,New Mexico Lobos,UNM,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/167.png,82,11.136,115.234,104.098,NA,computed,0.3457,48,-0.1582,8-2,0-0,1-1,1-1,0-0,6-0,0.4921,FALSE
+156,Creighton Bluejays,CREI,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/156.png,83,10.723,112.035,101.313,NA,computed,1.0167,31,6.2048,9-3,0-0,4-1,1-1,0-1,4-0,0.6469,TRUE
+96,Kentucky Wildcats,UK,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/96.png,84,10.31,114.519,104.209,NA,computed,0.462,42,5.8971,8-3,0-0,1-2,1-1,1-0,5-0,0.5404,FALSE
+2547,Seattle U Redhawks,SEA,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2547.png,85,10.046,108.319,98.273,NA,computed,-1.4047,118,-4.05,8-3,0-0,0-0,1-0,1-2,6-1,0.0578,FALSE
+179,St. Bonaventure Bonnies,SBU,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/179.png,86,9.785,112.784,102.999,NA,computed,-1.1008,104,-1.257,8-3,0-0,0-0,1-1,3-1,4-1,0.0937,FALSE
+130,Michigan Wolverines,MICH,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/130.png,87,9.552,113.677,104.125,NA,computed,-0.6443,90,6.4508,7-5,1-1,1-3,1-2,3-0,2-0,0.1483,FALSE
+213,Penn State Nittany Lions,PSU,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/213.png,88,9.479,112.811,103.333,NA,computed,-0.8882,99,2.6718,7-4,0-2,0-3,1-0,1-1,5-0,0.1077,FALSE
+201,Oklahoma Sooners,OU,Southeastern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/201.png,89,9.473,109.501,100.028,NA,computed,-1.3933,117,0.0207,7-4,0-0,1-1,1-2,0-0,5-1,0.0558,FALSE
+58,South Florida Bulls,USF,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/58.png,90,9.11,113.827,104.717,NA,computed,-0.3346,76,-1.0819,8-3,0-0,0-2,2-0,0-1,6-0,0.2202,FALSE
+25,California Golden Bears,CAL,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/25.png,91,9.05,112.118,103.068,NA,computed,0.0787,59,2.8679,8-3,0-0,1-3,0-0,2-0,5-0,0.3481,FALSE
+38,Colorado Buffaloes,COLO,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/38.png,92,8.968,109.517,100.549,NA,computed,-2.3011,164,3.5709,6-5,0-0,0-0,1-3,3-0,2-2,0.009,FALSE
+24,Stanford Cardinal,STAN,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/24.png,93,8.916,108.502,99.586,NA,computed,-1.3157,114,0.2623,8-4,0-0,0-1,0-3,3-0,5-0,0.058,FALSE
+202,Tulsa Golden Hurricane,TLSA,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/202.png,94,8.847,110.021,101.175,NA,computed,-1.1323,106,-2.4808,7-3,0-0,0-1,0-1,1-1,6-0,0.076,FALSE
+256,James Madison Dukes,JMU,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/256.png,95,8.413,113.221,104.808,NA,computed,-1.7611,136,-4.5433,7-4,0-0,0-0,1-1,3-2,3-1,0.0247,FALSE
+120,Maryland Terrapins,MD,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/120.png,96,8.179,113.313,105.134,NA,computed,-2.3094,167,2.1408,6-6,1-2,1-3,0-3,0-0,5-0,0.0075,FALSE
+275,Wisconsin Badgers,WIS,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/275.png,97,8.012,109.167,101.155,NA,computed,-1.8884,141,4.296,6-5,1-1,0-2,0-2,1-1,5-0,0.0197,FALSE
+2509,Purdue Boilermakers,PUR,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2509.png,98,7.86,111.582,103.722,NA,computed,-2.083,152,5.9937,6-6,1-1,0-3,2-2,0-0,4-1,0.0127,FALSE
+2541,Santa Clara Broncos,SCU,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2541.png,99,7.814,111.117,103.303,NA,computed,-1.6437,132,3.2732,8-5,0-0,0-1,1-3,4-1,3-0,0.0267,FALSE
+222,Villanova Wildcats,VILL,Big East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/222.png,100,7.511,109.051,101.54,NA,computed,0.1324,56,1.1472,8-3,0-0,0-2,1-1,3-0,4-0,0.3356,FALSE
+301,San Diego Toreros,USD,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/301.png,101,7.35,109.791,102.44,NA,computed,-0.6224,88,-0.503,8-3,0-0,0-1,0-2,2-0,6-0,0.126,FALSE
+235,Memphis Tigers,MEM,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/235.png,102,7.177,113.633,106.456,NA,computed,0.4513,43,9.8863,7-4,0-0,2-2,3-1,0-1,2-0,0.4454,FALSE
+2635,Tennessee Tech Golden Eagles,TNTC,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2635.png,103,7.045,114.158,107.113,NA,computed,-0.1033,64,1.5893,7-3,1-0,0-3,0-0,2-0,5-0,0.2595,TRUE
+68,Boise State Broncos,BOIS,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/68.png,104,6.575,112.622,106.047,NA,computed,-0.739,93,0.2575,7-3,0-0,0-2,0-0,3-0,4-1,0.1009,FALSE
+2350,Loyola Chicago Ramblers,LUC,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2350.png,105,6.421,106.47,100.049,NA,computed,-1.7563,135,0.2851,6-4,0-0,0-0,1-2,2-1,3-1,0.0213,FALSE
+2168,Dayton Flyers,DAY,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2168.png,106,6.277,110.77,104.492,NA,computed,-3.3513,230,1.0644,6-6,0-0,0-2,0-0,2-3,4-1,0.001,FALSE
+295,Old Dominion Monarchs,ODU,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/295.png,107,6.062,108.912,102.85,NA,computed,-0.3933,80,0.2406,7-3,0-0,0-3,0-0,2-0,5-0,0.149,FALSE
+2429,Charlotte 49ers,CLT,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2429.png,108,5.977,110.117,104.14,NA,computed,0.0876,58,-0.2288,9-2,0-0,1-1,0-0,2-0,6-1,0.2865,FALSE
+350,UNC Wilmington Seahawks,UNCW,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/350.png,109,5.778,114.541,108.763,NA,computed,0.5109,39,-3.1933,9-1,0-0,0-0,0-0,5-0,4-1,0.4506,TRUE
+300,UC Irvine Anteaters,UCI,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/300.png,110,5.413,105.765,100.352,NA,computed,-1.1577,108,1.0583,5-3,2-0,0-0,1-1,1-2,3-0,0.0531,TRUE
+2377,McNeese Cowboys,MCN,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2377.png,111,5.224,111.09,105.866,NA,computed,0.0573,60,-0.242,7-2,2-0,0-1,1-1,2-0,4-0,0.2599,TRUE
+228,Clemson Tigers,CLEM,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/228.png,112,5.15,109.924,104.775,NA,computed,-2.3214,169,4.2255,6-6,0-0,1-3,0-1,0-2,5-0,0.0051,FALSE
+264,Washington Huskies,WASH,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/264.png,113,5.125,109.473,104.347,NA,computed,-1.9052,142,1.2081,6-5,0-2,0-3,0-1,1-1,5-0,0.0141,FALSE
+2184,Duquesne Dukes,DUQ,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2184.png,114,5.027,110.487,105.46,NA,computed,-2.3026,166,-3.4839,7-4,0-0,0-1,0-1,1-0,6-2,0.0055,FALSE
+193,Miami (OH) RedHawks,M-OH,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/193.png,115,4.693,111.872,107.179,NA,computed,-0.1446,68,-0.1956,6-2,1-1,0-1,1-0,2-1,3-0,0.1928,FALSE
+2561,Siena Saints,SIE,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2561.png,116,4.655,114.291,109.636,NA,computed,-0.0423,63,-1.2363,10-3,2-0,0-2,1-0,2-0,7-1,0.2214,TRUE
+98,Western Kentucky Hilltoppers,WKU,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/98.png,117,3.942,106.826,102.884,NA,computed,-0.7993,95,6.7298,5-4,0-0,1-1,0-2,2-1,2-0,0.075,TRUE
+2638,UTEP Miners,UTEP,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2638.png,118,3.919,107.372,103.454,NA,computed,-1.8114,138,-7.3299,6-3,0-0,0-0,0-1,2-0,4-2,0.0149,FALSE
+2226,Florida Atlantic Owls,FAU,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2226.png,119,3.903,112.248,108.345,NA,computed,-1.6293,130,2.4714,5-4,0-0,0-0,0-4,2-0,3-0,0.0198,FALSE
+23,San José State Spartans,SJSU,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/23.png,120,3.854,112.015,108.161,NA,computed,-2.2621000000000002,161,-3.1841,7-4,0-0,0-0,0-1,2-2,5-1,0.006,FALSE
+2439,UNLV Rebels,UNLV,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2439.png,121,3.688,109.774,106.086,NA,computed,-1.6314,131,4.4842,6-5,0-0,0-3,0-1,2-1,4-0,0.0184,FALSE
+2630,UT Martin Skyhawks,UTM,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2630.png,122,3.687,108.812,105.124,NA,computed,-2.8031,193,-1.5854,5-5,0-0,0-1,0-0,3-2,2-2,0.0017,FALSE
+59,Georgia Tech Yellow Jackets,GT,Atlantic Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/59.png,123,3.6,109.07,105.47,NA,computed,-2.6066,178,-2.2553,7-5,0-0,0-2,0-1,0-1,7-1,0.0029,FALSE
+2006,Akron Zips,AKR,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2006.png,124,3.584,106.063,102.478,NA,computed,-1.8324,139,-2.7634,4-3,1-0,0-0,0-1,1-1,3-1,0.0128,FALSE
+279,Pacific Tigers,PAC,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/279.png,125,3.512,106.835,103.323,NA,computed,-2.9861,208,-3.1281,6-5,0-0,0-1,0-1,1-1,5-2,0.001,FALSE
+2619,Stony Brook Seawolves,STBK,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2619.png,126,3.344,107.553,104.21,NA,computed,-1.4524,120,-5.8621,6-3,0-0,0-1,0-0,0-2,6-0,0.0254,FALSE
+79,Southern Illinois Salukis,SIU,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/79.png,127,3.24,111.321,108.081,NA,computed,-3.5024,242,-2.5645,5-5,0-0,0-0,0-0,2-3,3-2,0.001,FALSE
+231,Furman Paladins,FUR,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/231.png,128,3.171,109.303,106.132,NA,computed,-0.5688,84,-4.7196,8-2,1-0,0-0,0-0,3-2,5-0,0.0914,FALSE
+249,North Texas Mean Green,UNT,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/249.png,129,3.138,105.702,102.564,NA,computed,-2.0164,146,-0.4138,6-4,0-0,0-1,0-0,2-3,4-0,0.0089,FALSE
+2230,Fordham Rams,FOR,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2230.png,130,3.131,107.236,104.105,NA,computed,-0.1194,66,-3.4751,9-2,0-0,0-1,0-0,2-1,7-0,0.1625,FALSE
+2448,North Carolina A&T Aggies,NCAT,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2448.png,131,3.082,105.782,102.7,NA,computed,-2.6389,182,-4.7074,4-4,0-0,0-0,0-1,0-3,4-0,0.0022,FALSE
+36,Colorado State Rams,CSU,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/36.png,132,3.042,109.594,106.552,NA,computed,-1.2371,110,2.5382,8-4,0-0,0-1,0-2,2-1,6-0,0.033,FALSE
+257,Richmond Spiders,RICH,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/257.png,133,2.953,112.345,109.392,NA,computed,-1.407,119,1.0281,7-4,0-0,0-1,0-2,4-1,3-0,0.0231,FALSE
+338,Kennesaw State Owls,KENN,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/338.png,134,2.822,104.114,101.292,NA,computed,-1.5618,128,-5.7764,6-3,0-0,0-0,0-1,1-2,5-0,0.0162,FALSE
+2711,Western Michigan Broncos,WMU,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2711.png,135,2.716,107.693,104.977,NA,computed,-1.5239,125,-4.1912,6-3,2-2,0-0,0-1,0-2,6-0,0.0178,FALSE
+2617,Stephen F. Austin Lumberjacks,SFA,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2617.png,136,2.626,109.987,107.361,NA,computed,-1.114,105,-0.6744,6-3,1-0,0-1,0-0,3-2,3-0,0.037,FALSE
+2239,Cal State Fullerton Titans,CSUF,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2239.png,137,2.305,110.2,107.895,NA,computed,-1.3264,115,0.7326,5-4,1-1,0-3,0-0,1-0,4-1,0.025,FALSE
+77,Northwestern Wildcats,NU,Big Ten Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/77.png,138,2.298,107.316,105.019,NA,computed,-2.7741,192,6.367,5-6,0-2,0-2,0-2,2-2,3-0,0.0013,FALSE
+171,Columbia Lions,COLU,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/171.png,139,2.115,107.562,105.447,NA,computed,-2.1228,154,-4.6388,7-4,0-0,0-1,0-0,2-1,5-2,0.0054,TRUE
+119,Towson Tigers,TOW,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/119.png,140,2.015,103.983,101.968,NA,computed,-2.1267,155,-3.5946,6-4,0-0,0-0,0-1,3-3,3-0,0.0051,FALSE
+2032,Arkansas State Red Wolves,ARST,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2032.png,141,2.006,109.798,107.792,NA,computed,-1.2679,111,-5.5924,8-3,0-0,0-0,0-1,2-2,6-0,0.027,FALSE
+242,Rice Owls,RICE,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/242.png,142,1.947,109.035,107.088,NA,computed,-1.0472,102,-1.3644,7-3,0-0,0-0,0-1,4-1,3-1,0.037,FALSE
+2515,Radford Highlanders,RAD,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2515.png,143,1.937,107.467,105.529,NA,computed,-3.8581,255,-2.392,4-7,0-0,0-2,0-1,2-4,2-0,0.001,FALSE
+236,Chattanooga Mocs,UTC,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/236.png,144,1.883,112.174,110.291,NA,computed,-2.2056,158,-0.4838,4-4,0-0,0-1,0-1,1-1,3-1,0.0042,FALSE
+2320,Lamar Cardinals,LAM,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2320.png,145,1.851,109.753,107.902,NA,computed,-3.4922,240,-5.6594,4-5,1-1,0-1,0-0,0-3,4-1,0.001,FALSE
+278,Fresno State Bulldogs,FRES,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/278.png,146,1.823,113.139,111.316,NA,computed,-2.3095,168,-4.2264,7-4,0-0,0-0,0-2,1-0,6-2,0.0028,FALSE
+232,Charleston Cougars,COFC,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/232.png,147,1.808,110.295,108.487,NA,computed,-2.8295,196,1.4169,4-5,0-0,0-0,0-2,2-3,2-0,0.001,FALSE
+113,Massachusetts Minutemen,MASS,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/113.png,148,1.791,102.784,100.994,NA,computed,-2.7658,191,1.0739,5-5,1-2,0-1,0-1,3-2,2-1,0.0011,FALSE
+2335,Liberty Flames,LIB,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/2335.png,149,1.706,110.818,109.111,NA,computed,-1.6505,133,3.6464,4-4,0-0,0-1,1-1,2-2,1-0,0.0101,FALSE
+276,Marshall Thundering Herd,MRSH,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/276.png,150,1.655,103.62,101.965,NA,computed,-3.1628,221,-1.9878,5-5,0-0,0-2,0-0,0-1,5-2,0.001,FALSE
+2603,Saint Joseph's Hawks,JOES,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2603.png,151,1.551,103.977,102.425,NA,computed,-0.5935,86,-2.9414,7-2,0-0,0-0,1-1,0-1,6-0,0.0567,FALSE
+82,UIC Flames,UIC,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/82.png,152,1.53,107.061,105.53,NA,computed,-1.5089,124,-5.2024,7-3,2-0,0-1,0-0,0-2,7-0,0.0134,TRUE
+163,Princeton Tigers,PRIN,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/163.png,153,1.415,107.009,105.594,NA,computed,-2.5937,177,-1.3115,6-5,0-0,0-1,0-2,3-1,3-1,0.0017,FALSE
+2729,William & Mary Tribe,W&M,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2729.png,154,1.379,111.381,110.001,NA,computed,-2.3022,165,1.1137,4-5,0-0,0-1,0-3,0-1,4-0,0.0027,FALSE
+5,UAB Blazers,UAB,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/5.png,155,1.322,110.486,109.163,NA,computed,-3.5857,244,-0.8987,5-6,0-0,1-0,0-2,1-1,3-3,0.001,FALSE
+2900,St. Thomas Tommies,STMN,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/2900.png,156,1.277,112.756,111.479,NA,computed,-4.7484,296,-4.6606,7-7,0-0,0-1,0-1,1-2,6-3,0.001,TRUE
+2348,Louisiana Tech Bulldogs,LT,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2348.png,157,1.104,105.158,104.055,NA,computed,-1.559,127,-0.2239,6-4,0-0,0-2,0-1,1-0,5-1,0.0109,FALSE
+3084,Utah Valley Wolverines,UVU,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/3084.png,158,1.07,107.738,106.668,NA,computed,-1.9606,143,-0.2433,5-4,1-1,1-0,0-1,2-3,2-0,0.0058,FALSE
+2181,Drake Bulldogs,DRKE,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2181.png,159,1.014,108.289,107.276,NA,computed,-3.0228,211,-3.4617,6-5,1-0,0-1,0-0,2-2,4-2,0.001,FALSE
+2210,Elon Phoenix,ELON,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2210.png,160,0.937,107.996,107.059,NA,computed,-2.5405,174,5.1458,4-6,0-0,0-3,0-2,2-1,2-0,0.0017,FALSE
+2717,Western Carolina Catamounts,WCU,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2717.png,161,0.903,109.612,108.709,NA,computed,-2.8376,197,-0.375,3-6,1-0,0-3,0-2,0-0,3-1,0.001,FALSE
+2539,San Francisco Dons,SF,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2539.png,162,0.883,104.546,103.663,NA,computed,-2.0345,150,-0.8959,7-4,0-0,0-1,0-1,2-1,5-1,0.0041,FALSE
+2492,Pepperdine Waves,PEPP,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2492.png,163,0.758,109.584,108.826,NA,computed,-2.4598,172,-3.4522,6-4,0-0,0-0,0-1,0-3,6-0,0.0017,FALSE
+2277,Houston Christian Huskies,HCU,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2277.png,164,0.699,109.242,108.543,NA,computed,-2.0056,145,-7.8544,5-3,0-2,0-0,0-1,0-0,5-2,0.0048,FALSE
+2026,App State Mountaineers,APP,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2026.png,165,0.69,106.156,105.466,NA,computed,-1.0828,103,4.1232,6-4,0-0,0-1,1-2,2-0,3-1,0.0233,FALSE
+104,Boston University Terriers,BU,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/104.png,166,0.617,108.733,108.116,NA,computed,-2.0334,149,-2.8958,7-4,0-0,0-0,0-1,3-3,4-0,0.004,TRUE
+2571,South Dakota State Jackrabbits,SDST,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/2571.png,167,0.475,110.076,109.601,NA,computed,-2.7624,190,-5.0981,6-4,0-0,0-0,0-0,2-1,4-3,0.001,FALSE
+254,Utah Utes,UTAH,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/254.png,168,0.42,105.198,104.778,NA,computed,-3.3301,228,-0.7477,5-5,0-0,0-1,0-0,2-2,3-2,0.001,FALSE
+2351,Loyola Marymount Lions,LMU,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2351.png,169,0.199,106.851,106.653,NA,computed,-5.0245,310,-3.25,5-7,0-0,0-1,0-0,1-2,4-4,0.001,FALSE
+151,East Carolina Pirates,ECU,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/151.png,170,0.141,104.049,103.908,NA,computed,-5.3198,319,-1.0278,4-7,0-0,0-0,0-0,2-5,2-2,0.001,FALSE
+2057,Belmont Bruins,BEL,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2057.png,171,0.091,104.827,104.736,NA,computed,-2.0179,147,-0.2746,6-4,0-0,0-0,0-2,3-1,3-1,0.0039,FALSE
+48,Delaware Blue Hens,DEL,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/48.png,172,0.012,104.776,104.764,NA,computed,-1.2776,112,2.2807,6-4,0-0,0-1,1-2,2-1,3-0,0.0146,FALSE
+2535,Samford Bulldogs,SAM,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2535.png,173,-0.116,111.315,111.431,NA,computed,-1.9964,144,-0.1527,4-4,0-1,0-0,1-2,1-1,2-1,0.0042,FALSE
+2934,Cal State Bakersfield Roadrunners,CSUB,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2934.png,174,-0.291,105.298,105.589,NA,computed,-2.8485,198,-5.0353,4-4,1-1,0-0,1-0,0-2,3-2,0.001,FALSE
+2674,Valparaiso Beacons,VAL,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2674.png,175,-0.376,107.516,107.892,NA,computed,-2.2163,159,-2.6627,5-4,0-1,0-0,1-1,0-2,4-1,0.0023,FALSE
+219,Pennsylvania Quakers,PENN,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/219.png,176,-0.385,109.537,109.922,NA,computed,-1.8794,140,-1.3574,6-4,0-0,0-1,0-0,3-2,3-1,0.0046,FALSE
+172,Cornell Big Red,COR,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/172.png,177,-0.509,108.631,109.14,NA,computed,-2.1565,156,-3.7409,5-4,0-0,0-1,0-1,0-2,5-0,0.0025,FALSE
+2459,Northern Illinois Huskies,NIU,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2459.png,178,-0.513,113.151,113.663,NA,computed,-1.5068,123,-4.2317,7-4,2-0,0-1,1-1,2-0,4-2,0.0085,TRUE
+2309,Kent State Golden Flashes,KENT,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2309.png,179,-0.651,105.904,106.555,NA,computed,-1.1434,107,-1.4712,6-3,4-0,0-0,1-1,2-1,3-1,0.0154,TRUE
+2306,Kansas State Wildcats,KSU,Big 12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2306.png,180,-0.682,105.479,106.161,NA,computed,-2.8183,194,4.7334,5-6,0-0,0-2,1-2,1-0,3-2,0.001,FALSE
+2287,Illinois State Redbirds,ILST,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2287.png,181,-0.7,108.787,109.488,NA,computed,-2.912,203,-3.67,5-5,0-0,0-1,1-2,0-0,4-2,0.001,FALSE
+2349,UMass Lowell River Hawks,UML,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2349.png,182,-0.709,104.519,105.229,NA,computed,-2.9739,207,-1.5056,6-6,0-0,0-3,0-0,2-2,4-1,0.001,TRUE
+2678,VMI Keydets,VMI,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2678.png,183,-0.926,105.768,106.694,NA,computed,-3.4091,232,-9.1418,5-5,1-1,0-1,0-1,0-1,5-2,0.001,FALSE
+195,Ohio Bobcats,OHIO,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/195.png,184,-0.942,108.206,109.148,NA,computed,-1.553,126,-1.7395,5-3,1-1,0-0,0-1,2-1,3-1,0.0068,FALSE
+147,Montana State Bobcats,MTST,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/147.png,185,-1.054,107.356,108.41,NA,computed,-2.6684,185,4.047,3-6,0-1,0-4,0-1,0-0,3-1,0.001,FALSE
+339,Evansville Purple Aces,EVAN,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/339.png,186,-1.354,106.697,108.051,NA,computed,-2.9551,205,-1.3465,5-5,0-1,0-1,0-1,1-3,4-0,0.001,FALSE
+2229,Florida International Panthers,FIU,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/2229.png,187,-1.426,107.06,108.486,NA,computed,-2.358,170,-2.9018,5-4,0-0,0-1,0-0,1-3,4-0,0.0012,FALSE
+2247,Georgia State Panthers,GAST,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2247.png,188,-1.509,108.621,110.13,NA,computed,-5.4541,323,-5.5625,4-7,1-0,0-0,0-1,0-2,4-4,0.001,TRUE
+2534,Sam Houston Bearkats,SHSU,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/2534.png,189,-1.602,106.154,107.756,NA,computed,-2.1835,157,5.6,4-6,0-0,0-2,1-2,0-2,3-0,0.0019,FALSE
+62,Hawai'i Rainbow Warriors,HAW,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/62.png,190,-1.702,101.798,103.5,NA,computed,-1.6199,129,-2.3366,5-3,0-0,0-0,0-1,2-1,3-1,0.0054,FALSE
+2643,The Citadel Bulldogs,CIT,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2643.png,191,-1.842,105.515,107.357,NA,computed,-3.502,241,-4.9811,4-6,0-1,0-1,0-3,0-2,4-0,0.001,FALSE
+2344,Longwood Lancers,LONG,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2344.png,192,-1.889,107.877,109.767,NA,computed,-2.6156,180,-2.0555,5-5,0-0,0-1,1-1,0-2,4-1,0.001,FALSE
+2199,Eastern Michigan Eagles,EMU,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2199.png,193,-1.932,105.526,107.458,NA,computed,-2.0981,153,-2.6484,6-4,2-2,0-1,0-0,2-2,4-1,0.002,FALSE
+2501,Portland Pilots,PORT,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2501.png,194,-2.073,104.65,106.724,NA,computed,-3.9377,263,-1.7216,4-6,0-0,0-0,1-1,3-1,0-4,0.001,FALSE
+218,Temple Owls,TEM,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/218.png,195,-2.172,110.357,112.529,NA,computed,-3.9691,266,0.8239,4-6,0-0,0-0,1-0,1-6,2-0,0.001,FALSE
+198,Oral Roberts Golden Eagles,ORU,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/198.png,196,-2.326,106.688,109.015,NA,computed,-1.7792,137,1.8469,4-4,0-0,0-1,0-2,1-1,3-0,0.0036,FALSE
+47,Howard Bison,HOW,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/47.png,197,-2.337,101.983,104.32,NA,computed,-3.9179,260,-4.1219,5-6,0-0,1-0,0-0,0-6,4-0,0.001,TRUE
+265,Washington State Cougars,WSU,Pac-12 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/265.png,198,-2.543,107.835,110.378,NA,computed,-4.3187,277,3.6374,4-8,0-0,0-3,0-3,2-0,2-2,0.001,FALSE
+2084,Buffalo Bulls,BUF,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2084.png,199,-2.553,105.664,108.217,NA,computed,-2.7353,188,1.359,3-5,1-1,0-1,0-2,1-2,2-0,0.001,FALSE
+2502,Portland State Vikings,PRST,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2502.png,200,-2.577,106.141,108.717,NA,computed,-1.5015,122,1.2602,5-4,2-0,0-1,1-2,2-1,2-0,0.0059,TRUE
+2142,Colgate Raiders,COLG,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/2142.png,201,-2.694,106.03,108.724,NA,computed,-3.1216,219,1.3688,4-6,0-0,0-2,0-1,1-3,3-0,0.001,FALSE
+6,South Alabama Jaguars,USA,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/6.png,202,-2.776,109.821,112.597,NA,computed,-2.5633,176,-1.5311,6-5,0-0,0-2,0-1,2-1,4-1,0.001,FALSE
+2393,Middle Tennessee Blue Raiders,MTSU,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/2393.png,203,-2.828,105.856,108.683,NA,computed,-2.2845,162,2.4138,5-5,0-0,0-2,0-0,1-3,4-0,0.0012,FALSE
+2649,Toledo Rockets,TOL,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2649.png,204,-2.838,103.437,106.275,NA,computed,-3.3117,226,-0.7092,5-6,2-2,0-1,0-1,2-3,3-1,0.001,FALSE
+2193,East Tennessee State Buccaneers,ETSU,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2193.png,205,-2.974,105.61,108.584,NA,computed,-2.6741,186,-5.5462,7-5,1-0,0-2,0-0,1-1,6-2,0.001,FALSE
+2655,Tulane Green Wave,TULN,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2655.png,206,-3.164,106.474,109.639,NA,computed,-3.9595,265,-2.3248,5-6,0-0,0-0,1-2,1-2,3-2,0.001,FALSE
+2771,Merrimack Warriors,MRMK,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2771.png,207,-3.169,104.976,108.145,NA,computed,-5.2637,317,-0.3192,4-8,1-1,0-2,0-1,1-1,3-4,0.001,FALSE
+2634,Tennessee State Tigers,TNST,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2634.png,208,-3.209,101.901,105.11,NA,computed,-1.4716,121,1.964,3-4,1-0,0-2,0-2,0-0,3-0,0.0052,TRUE
+250,UT Arlington Mavericks,UTA,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/250.png,209,-3.432,105.872,109.304,NA,computed,-2.9254,204,-0.74,4-5,0-0,0-1,0-1,1-2,3-1,0.001,TRUE
+140,Kansas City Roos,KC,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/140.png,210,-3.494,108.5,111.994,NA,computed,-4.997,307,-5.8792,5-7,0-0,0-1,0-1,2-1,3-4,0.001,FALSE
+302,UC Davis Aggies,UCD,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/302.png,211,-3.548,104.096,107.645,NA,computed,-3.1451,220,-8.6296,6-4,0-0,0-0,0-0,0-1,6-3,0.001,FALSE
+2110,Central Arkansas Bears,CARK,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2110.png,212,-3.553,103.186,106.739,NA,computed,-0.2196,70,6.4532,5-4,0-0,0-4,1-0,0-0,4-0,0.0337,FALSE
+292,UT Rio Grande Valley Vaqueros,RGV,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/292.png,213,-3.595,105.73,109.325,NA,computed,-2.657,184,-1.1266,4-5,2-0,0-1,0-3,0-1,4-0,0.001,FALSE
+43,Yale Bulldogs,YALE,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/43.png,214,-3.704,105.045,108.749,NA,computed,-2.8837,201,2.6644,5-6,0-0,0-2,1-1,1-3,3-0,0.001,FALSE
+2329,Lehigh Mountain Hawks,LEH,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/2329.png,215,-3.71,104.462,108.172,NA,computed,-3.3411,229,-1.7103,4-5,0-0,0-1,0-1,0-1,4-2,0.001,FALSE
+189,Bowling Green Falcons,BGSU,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/189.png,216,-3.772,110.753,114.525,NA,computed,-2.0675,151,-1.6451,5-4,1-1,0-1,0-0,2-2,3-1,0.0014,FALSE
+526,Florida Gulf Coast Eagles,FGCU,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/526.png,217,-3.897,108.13,112.026,NA,computed,-4.3672,280,-1.1194,3-7,0-0,0-1,0-2,1-3,2-1,0.001,TRUE
+2097,Campbell Fighting Camels,CAM,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2097.png,218,-4.122,110.507,114.629,NA,computed,-3.2577,224,0.597,5-7,0-0,0-3,0-2,1-2,4-0,0.001,FALSE
+322,Lafayette Leopards,LAF,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/322.png,219,-4.192,103.852,108.044,NA,computed,-4.7217,293,-1.6617,3-7,0-0,0-1,0-2,0-1,3-3,0.001,FALSE
+44,American University Eagles,AMER,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/44.png,220,-4.227,106.659,110.885,NA,computed,-2.5331,173,1.3633,6-6,0-0,0-3,0-2,3-0,3-1,0.001,FALSE
+314,Iona Gaels,IONA,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/314.png,221,-4.449,100.504,104.954,NA,computed,-4.7176,292,-4.0182,6-7,2-0,0-1,0-2,0-1,6-3,0.001,FALSE
+159,Dartmouth Big Green,DART,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/159.png,222,-4.525,104.897,109.422,NA,computed,-3.4488,235,-5.0154,3-5,0-0,0-1,0-0,0-2,3-2,0.001,FALSE
+2653,Troy Trojans,TROY,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2653.png,223,-4.742,106.661,111.403,NA,computed,-3.4694,237,2.5541,4-6,0-0,0-2,0-0,1-4,3-0,0.001,FALSE
+70,Idaho Vandals,IDHO,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/70.png,224,-4.756,106.819,111.575,NA,computed,-5.1271,314,-2.6373,2-7,0-2,0-1,0-1,0-3,2-2,0.001,FALSE
+2463,Cal State Northridge Matadors,CSUN,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2463.png,225,-4.788,104.434,109.222,NA,computed,-3.1179,218,-2.45,4-5,2-0,0-1,0-0,1-3,3-1,0.001,FALSE
+2127,Charleston Southern Buccaneers,CHSO,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2127.png,226,-4.859,104.943,109.802,NA,computed,-3.6858,248,-1.8061,4-6,0-0,0-1,0-2,1-0,3-3,0.001,FALSE
+357,Texas A&M-Corpus Christi Islanders,AMCC,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/357.png,227,-5,103.772,108.772,NA,computed,-2.867,200,2.01,3-6,2-0,0-3,0-1,0-2,3-0,0.001,FALSE
+2739,Green Bay Phoenix,GB,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2739.png,228,-5.046,105.188,110.234,NA,computed,-3.3278,227,0.5553,4-6,1-1,0-2,0-0,3-0,1-4,0.001,FALSE
+27,UC Riverside Highlanders,UCR,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/27.png,229,-5.115,98.881,103.996,NA,computed,-3.8274,254,1.4303,2-6,0-2,0-0,1-3,0-1,1-2,0.001,FALSE
+225,Brown Bears,BRWN,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/225.png,230,-5.133,102.123,107.256,NA,computed,-6.1402,342,-5.5609,3-8,0-0,0-1,0-1,1-0,2-6,0.001,FALSE
+2275,Hofstra Pride,HOF,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2275.png,231,-5.223,104.702,109.925,NA,computed,-4.5733,285,3.3577,3-8,0-0,0-3,0-1,1-1,2-3,0.001,FALSE
+111,Northeastern Huskies,NE,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/111.png,232,-5.265,105.754,111.019,NA,computed,-3.5981,245,0.7613,5-7,0-0,0-2,0-2,1-2,4-1,0.001,FALSE
+2000,Abilene Christian Wildcats,ACU,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2000.png,233,-5.39,106.477,111.867,NA,computed,-3.2342,223,1.2181,3-5,0-0,0-0,0-1,2-2,1-2,0.001,FALSE
+2182,Drexel Dragons,DREX,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2182.png,234,-5.441,102.648,108.089,NA,computed,-3.3064,225,-0.7496,5-6,0-0,0-2,0-1,1-1,4-2,0.001,FALSE
+108,Harvard Crimson,HARV,Ivy League,https://a.espncdn.com/i/teamlogos/ncaa/500/108.png,235,-5.559,103.88,109.439,NA,computed,-5.3549,320,2.4312,1-8,0-0,0-2,0-1,0-3,1-2,0.001,FALSE
+282,Indiana State Sycamores,INST,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/282.png,236,-5.674,101.681,107.355,NA,computed,-5.1104,312,-1.7539,3-7,0-1,0-1,0-0,1-3,2-3,0.001,FALSE
+299,Long Beach State Beach,LBSU,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/299.png,237,-5.678,106.875,112.552,NA,computed,-3.9712,267,1.5175,4-7,2-0,0-1,0-1,3-5,1-0,0.001,FALSE
+2325,La Salle Explorers,LAS,Atlantic 10 Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2325.png,238,-5.727,106.679,112.406,NA,computed,-2.7578,189,-3.1422,6-5,0-0,0-1,0-2,1-0,5-2,0.001,FALSE
+2217,Fairfield Stags,FAIR,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2217.png,239,-5.756,101.512,107.268,NA,computed,-2.4267,171,-7.4094,7-4,1-1,0-0,0-2,0-1,7-1,0.001,FALSE
+2066,Binghamton Bearcats,BING,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2066.png,240,-5.767,103.823,109.59,NA,computed,-3.469,236,-7.6106,5-5,0-0,0-0,0-1,1-2,4-2,0.001,FALSE
+2046,Austin Peay Governors,APSU,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2046.png,241,-5.777,100.031,105.809,NA,computed,-4.3865,281,4.3379,1-7,0-0,0-1,0-4,0-1,1-1,0.001,FALSE
+2623,Missouri State Bears,MOST,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/2623.png,242,-5.828,102.108,107.936,NA,computed,-2.8275,195,-0.293,2-4,0-0,0-0,0-0,1-3,1-1,0.001,FALSE
+2627,Tarleton State Texans,TAR,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2627.png,243,-5.909,100.671,106.58,NA,computed,-1.6971,134,-2.4909,4-4,0-0,0-2,0-1,1-0,3-1,0.0016,FALSE
+2005,Air Force Falcons,AF,Mountain West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2005.png,244,-6.011,108.58,114.591,NA,computed,-3.3694,231,-4.1259,5-5,0-0,0-0,0-2,1-0,4-3,0.001,FALSE
+2382,Mercer Bears,MER,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2382.png,245,-6.042,104.74,110.782,NA,computed,-3.0286,212,3.834,4-7,1-0,0-4,0-2,1-0,3-1,0.001,FALSE
+55,Jacksonville State Gamecocks,JXST,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/55.png,246,-6.054,105.916,111.97,NA,computed,-3.6759,247,0.2474,5-6,0-0,0-1,0-0,2-3,3-2,0.001,FALSE
+2117,Central Michigan Chippewas,CMU,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2117.png,247,-6.131,106.266,112.397,NA,computed,-4.2567,275,0.7411,3-7,0-4,0-2,0-2,0-1,3-2,0.001,FALSE
+2172,Denver Pioneers,DEN,West Coast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2172.png,248,-6.206,102.417,108.624,NA,computed,-6.0078,337,-0.9782,3-9,0-0,0-1,0-1,1-4,2-3,0.001,FALSE
+2169,Delaware State Hornets,DSU,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2169.png,249,-6.242,103.114,109.356,NA,computed,-5.5041,325,-1.9827,3-8,0-0,0-2,0-1,0-2,3-3,0.001,FALSE
+2368,Marist Red Foxes,MRST,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2368.png,250,-6.326,98.877,105.202,NA,computed,-4.4319,282,-4.1912,3-6,0-2,0-1,0-0,0-3,3-2,0.001,FALSE
+166,New Mexico State Aggies,NMSU,Conference USA,https://a.espncdn.com/i/teamlogos/ncaa/500/166.png,251,-6.422,101.6,108.022,NA,computed,-4.7464,295,4.2992,2-8,0-0,0-2,0-3,1-2,1-1,0.001,FALSE
+2010,Alabama A&M Bulldogs,AAMU,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2010.png,252,-6.456,103.328,109.784,NA,computed,-2.6237,181,0.5975,3-5,0-0,0-2,0-1,1-0,2-2,0.001,TRUE
+85,IU Indianapolis Jaguars,IUIN,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/85.png,253,-6.492,104.979,111.471,NA,computed,-3.7874,251,-4.3669,5-6,2-0,0-0,0-3,1-2,4-1,0.001,FALSE
+290,Georgia Southern Eagles,GASO,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/290.png,254,-6.608,102.871,109.479,NA,computed,-5.8863,332,-3.6046,4-8,0-0,0-1,0-1,1-1,3-5,0.001,FALSE
+233,South Dakota Coyotes,SDAK,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/233.png,255,-6.71,104.499,111.208,NA,computed,-5.9493,336,-5.5398,4-8,0-0,0-1,0-0,0-3,4-4,0.001,FALSE
+28,UC San Diego Tritons,UCSD,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/28.png,256,-6.879,108.558,115.438,NA,computed,-3.4795,238,2.5831,3-6,0-2,0-1,0-2,1-2,2-1,0.001,FALSE
+2050,Ball State Cardinals,BALL,Mid-American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2050.png,257,-7.004,101.184,108.188,NA,computed,-3.7721,250,1.531,2-6,1-1,0-2,0-1,0-0,2-3,0.001,FALSE
+2572,Southern Miss Golden Eagles,USM,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2572.png,258,-7.006,103.428,110.434,NA,computed,-4.0526,270,0.1296,4-7,0-0,0-3,0-1,1-0,3-3,0.001,FALSE
+309,Louisiana Ragin' Cajuns,UL,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/309.png,259,-7.055,99.427,106.482,NA,computed,-4.9743,305,2.4569,1-7,0-0,0-1,0-0,1-4,0-2,0.001,FALSE
+2754,Youngstown State Penguins,YSU,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2754.png,260,-7.073,101.345,108.418,NA,computed,-2.2959,163,1.9165,5-6,2-0,0-4,1-0,1-1,3-1,0.001,FALSE
+160,New Hampshire Wildcats,UNH,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/160.png,261,-7.25,94.399,101.649,NA,computed,-4.0755,271,-2.5623,5-7,0-0,0-3,0-0,1-1,4-3,0.001,FALSE
+2856,California Baptist Lancers,CBU,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2856.png,262,-7.265,104.57,111.835,NA,computed,-3.8125,253,-4.6314,5-6,2-0,0-1,0-0,3-3,2-2,0.001,FALSE
+2427,UNC Asheville Bulldogs,UNCA,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2427.png,263,-7.299,105.851,113.151,NA,computed,-4.4748,284,0.3382,3-7,0-0,0-1,0-2,0-3,3-1,0.001,FALSE
+324,Coastal Carolina Chanticleers,CCU,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/324.png,264,-7.47,99.304,106.774,NA,computed,-3.5032,243,-5.06,5-6,0-0,0-2,0-1,1-0,4-3,0.001,FALSE
+2430,UNC Greensboro Spartans,UNCG,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2430.png,265,-8.075,104.473,112.548,NA,computed,-4.7335,294,2.5892,2-8,0-2,0-3,0-0,0-5,2-0,0.001,FALSE
+2755,Grambling Tigers,GRAM,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2755.png,266,-8.122,101.465,109.587,NA,computed,-2.8519,199,-1.7381,4-5,0-0,0-1,0-1,1-1,3-2,0.001,FALSE
+2453,North Alabama Lions,UNA,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2453.png,267,-8.14,105.267,113.407,NA,computed,-3.0634,213,5.199,2-6,0-0,0-2,0-2,1-1,1-1,0.001,FALSE
+261,Vermont Catamounts,UVM,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/261.png,268,-8.168,109.335,117.503,NA,computed,-7.4158,362,-1.8448,3-10,0-0,0-1,0-1,2-4,1-4,0.001,FALSE
+2198,Eastern Kentucky Colonels,EKU,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2198.png,269,-8.171,101.977,110.147,NA,computed,-3.8124,252,2.2564,2-6,0-0,0-1,0-2,1-2,1-1,0.001,FALSE
+2454,North Florida Ospreys,UNF,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2454.png,270,-8.216,100.464,108.68,NA,computed,-2.5513,175,1.246,4-5,0-0,0-2,0-0,1-0,3-3,0.001,FALSE
+2511,Queens University Royals,QUC,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2511.png,271,-8.241,109.718,117.959,NA,computed,-2.2311,160,3.4682,6-7,0-0,0-5,0-1,1-0,5-1,0.001,FALSE
+2065,Bethune-Cookman Wildcats,BCU,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2065.png,272,-8.362,105.655,114.017,NA,computed,-4.6966,291,9.5064,0-9,0-0,0-4,0-2,0-3,0-0,0.001,FALSE
+2529,Sacred Heart Pioneers,SHU,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2529.png,273,-8.37,108.248,116.618,NA,computed,-5.261,316,-5.1002,3-7,1-1,0-1,0-1,0-0,3-5,0.001,FALSE
+2803,Bryant Bulldogs,BRY,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2803.png,274,-8.381,98.285,106.666,NA,computed,-5.0306,311,1.3667,3-8,0-0,0-1,0-3,2-0,1-4,0.001,FALSE
+2466,Northwestern State Demons,NWST,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2466.png,275,-8.394,100.714,109.108,NA,computed,-2.6979,187,4.2904,3-6,1-0,0-4,1-0,1-0,1-2,0.001,FALSE
+2514,Quinnipiac Bobcats,QUIN,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2514.png,276,-8.401,102.322,110.723,NA,computed,-5.3555,321,-4.1589,3-7,0-2,0-1,0-0,0-3,3-3,0.001,FALSE
+71,Bradley Braves,BRAD,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/71.png,277,-8.477,95.771,104.249,NA,computed,-4.9017,301,-0.7384,2-7,0-0,1-1,0-2,0-1,1-3,0.001,FALSE
+155,North Dakota Fighting Hawks,UND,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/155.png,278,-8.577,102.987,111.564,NA,computed,-3.9551,264,-5.5518,5-6,0-0,0-1,1-1,1-1,3-3,0.001,FALSE
+2413,Morehead State Eagles,MORE,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2413.png,279,-8.638,106.043,114.681,NA,computed,-5.0046,309,-6.93,4-7,0-0,0-1,0-1,0-3,4-2,0.001,FALSE
+2569,South Carolina State Bulldogs,SCST,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2569.png,280,-8.751,96.94,105.691,NA,computed,-4.9379,303,-3.0331,3-7,0-0,0-1,0-1,0-3,3-2,0.001,FALSE
+2636,UTSA Roadrunners,UTSA,American Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2636.png,281,-8.796,101.875,110.671,NA,computed,-4.4361,283,-1.3557,4-7,0-0,0-1,1-2,0-1,3-3,0.001,FALSE
+16,Sacramento State Hornets,SAC,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/16.png,282,-9.003,99.202,108.204,NA,computed,-5.1438,315,1.037,0-7,0-2,0-0,0-2,0-2,0-3,0.001,FALSE
+2870,Purdue Fort Wayne Mastodons,PFW,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2870.png,283,-9.205,103.884,113.089,NA,computed,-4.321,278,-6.8399,4-6,0-2,0-1,0-1,0-2,4-2,0.001,FALSE
+288,Lipscomb Bisons,LIP,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/288.png,284,-9.368,103.052,112.42,NA,computed,-4.7504,297,1.1333,3-8,0-0,0-3,0-1,1-0,2-4,0.001,FALSE
+2565,SIU Edwardsville Cougars,SIUE,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2565.png,285,-9.425,99.424,108.849,NA,computed,-3.9192,261,-1.1697,3-6,0-0,0-2,0-0,0-1,3-3,0.001,FALSE
+2031,Little Rock Trojans,LR,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2031.png,286,-9.559,108.122,117.681,NA,computed,-4.9423,304,-2.8265,3-7,0-0,0-1,0-1,0-2,3-3,0.001,FALSE
+2747,Wofford Terriers,WOF,Southern Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2747.png,287,-9.833,105.864,115.697,NA,computed,-4.9215,302,-7.6796,4-7,0-1,0-2,0-0,1-1,3-4,0.001,FALSE
+270,Milwaukee Panthers,MILW,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/270.png,288,-9.86,105.311,115.172,NA,computed,-6.3569,350,6.5981,1-11,0-2,0-4,0-1,1-5,0-1,0.001,FALSE
+13,Cal Poly Mustangs,CP,Big West Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/13.png,289,-9.892,101.947,111.84,NA,computed,-4.0805,272,1.8596,2-7,0-2,0-3,0-1,1-2,1-1,0.001,FALSE
+2460,Northern Iowa Panthers,UNI,Missouri Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2460.png,290,-9.905,104.606,114.511,NA,computed,-3.9368,262,0.9862,3-7,0-0,0-2,0-3,0-1,3-1,0.001,FALSE
+311,Maine Black Bears,ME,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/311.png,291,-10.048,98.151,108.199,NA,computed,-5.9482,335,-1.0797,4-9,0-0,0-2,0-1,1-2,3-4,0.001,FALSE
+2506,Presbyterian Blue Hose,PRES,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2506.png,292,-10.056,105.806,115.862,NA,computed,-4.1265,274,2.14,3-7,0-0,0-1,0-3,0-2,3-1,0.001,FALSE
+304,Idaho State Bengals,IDST,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/304.png,293,-10.18,105.173,115.353,NA,computed,-4.0961,273,2.7398,2-7,1-1,0-1,0-3,0-1,2-2,0.001,FALSE
+2441,New Haven Chargers,NHVN,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2441.png,294,-10.43,96.493,106.923,NA,computed,-3.9022,258,-2.1721,3-6,0-0,0-2,0-1,0-1,3-2,0.001,TRUE
+88,Southern Indiana Screaming Eagles,USI,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/88.png,295,-10.458,98.838,109.296,NA,computed,-5.802,330,-0.775,1-8,0-0,0-1,0-0,1-4,0-3,0.001,FALSE
+2363,Manhattan Jaspers,MAN,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2363.png,296,-10.468,101.386,111.854,NA,computed,-4.986,306,-5.9953,4-7,0-2,0-1,0-1,0-2,4-3,0.001,FALSE
+91,Bellarmine Knights,BELL,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/91.png,297,-10.65,103.048,113.698,NA,computed,-2.6538,183,0.3927,5-6,0-0,0-2,0-2,0-1,5-1,0.001,FALSE
+2908,South Carolina Upstate Spartans,UPST,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2908.png,298,-10.67,98.072,108.742,NA,computed,-6.1662,343,-4.8117,3-8,0-0,0-1,0-0,0-3,3-4,0.001,FALSE
+2449,North Dakota State Bison,NDSU,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/2449.png,299,-10.694,108.012,118.706,NA,computed,-7.7713,364,1.2388,2-11,0-0,0-1,0-1,1-7,1-2,0.001,FALSE
+2697,West Florida Argonauts,UWF,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2697.png,300,-10.731,102.855,113.586,NA,computed,-6.089,340,-2.935,1-8,0-0,0-1,0-1,0-2,1-4,0.001,FALSE
+349,Army Black Knights,ARMY,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/349.png,301,-10.843,99.554,110.397,NA,computed,-5.1266,313,-5.2793,4-7,0-0,0-1,0-0,1-2,3-4,0.001,FALSE
+161,Fairleigh Dickinson Knights,FDU,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/161.png,302,-10.907,101.582,112.489,NA,computed,-1.297,113,1.3401,5-4,0-0,0-1,0-3,1-0,4-0,0.0012,FALSE
+94,Northern Kentucky Norse,NKU,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/94.png,303,-10.935,100.209,111.144,NA,computed,-3.762,249,-3.7897,5-6,2-0,0-2,0-0,1-1,4-3,0.001,FALSE
+2415,Morgan State Bears,MORG,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2415.png,304,-11.045,98.215,109.26,NA,computed,-6.1841,345,-9.501,3-8,0-0,0-1,0-2,0-0,3-5,0.001,FALSE
+2115,Central Connecticut Blue Devils,CCSU,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2115.png,305,-11.191,99.683,110.874,NA,computed,-3.9124,259,-4.1568,4-6,0-0,0-2,0-0,1-2,3-2,0.001,FALSE
+149,Montana Grizzlies,MONT,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/149.png,306,-11.219,98.388,109.607,NA,computed,-3.109,217,1.6251,3-6,1-0,0-3,0-0,0-2,3-1,0.001,FALSE
+2710,Western Illinois Leathernecks,WIU,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2710.png,307,-11.332,98.556,109.888,NA,computed,-7.7269,363,-0.1098,1-11,0-1,0-3,0-0,0-3,1-5,0.001,FALSE
+2464,Northern Arizona Lumberjacks,NAU,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2464.png,308,-11.404,107.229,118.633,NA,computed,-3.4412,233,2.3915,2-6,1-1,0-1,0-3,1-0,1-2,0.001,FALSE
+2447,Nicholls Colonels,NICH,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2447.png,309,-11.478,98.513,109.991,NA,computed,-6.2701,348,1.8665,1-9,0-2,0-2,0-0,1-3,0-4,0.001,FALSE
+2837,East Texas A&M Lions,ETAM,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2837.png,310,-11.551,101.213,112.764,NA,computed,-3.6498,246,2.7245,3-7,0-2,0-1,1-1,2-4,0-1,0.001,FALSE
+2405,Monmouth Hawks,MONM,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2405.png,311,-11.566,96.604,108.17,NA,computed,-6.8076,356,4.4366,1-11,0-0,0-4,0-1,0-4,1-2,0.001,FALSE
+3101,Utah Tech Trailblazers,UTU,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/3101.png,312,-11.642,103.029,114.672,NA,computed,-3.1002,216,2.5503,3-6,2-0,0-1,0-4,0-0,3-1,0.001,FALSE
+2545,SE Louisiana Lions,SELA,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2545.png,313,-11.694,102.913,114.607,NA,computed,-2.607,179,3.7403,5-7,2-0,0-4,0-2,0-1,5-0,0.001,FALSE
+2437,Omaha Mavericks,OMA,Summit League,https://a.espncdn.com/i/teamlogos/ncaa/500/2437.png,314,-11.866,100.107,111.973,NA,computed,-3.8978,257,2.815,3-7,0-0,0-3,0-0,0-2,3-2,0.001,FALSE
+2378,UMBC Retrievers,UMBC,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2378.png,315,-12.13,95.07,107.2,NA,computed,-4.5828,286,-0.7721,4-8,0-0,0-4,0-0,0-1,4-3,0.001,FALSE
+315,Niagara Purple Eagles,NIA,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/315.png,316,-12.248,99.595,111.843,NA,computed,-3.8618,256,-4.3349,4-6,2-0,0-2,0-0,0-2,4-2,0.001,FALSE
+399,UAlbany Great Danes,UALB,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/399.png,317,-12.47,98.845,111.315,NA,computed,-6.9967,358,-5.2198,3-9,0-0,0-1,0-1,0-2,3-5,0.001,FALSE
+2737,Winthrop Eagles,WIN,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2737.png,318,-12.527,107.377,119.904,NA,computed,-6.706,354,1.2603,1-10,0-0,0-2,0-2,0-1,1-5,0.001,FALSE
+331,Eastern Washington Eagles,EWU,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/331.png,319,-12.584,98.871,111.456,NA,computed,-4.343,279,3.5799,2-8,0-2,0-2,0-3,2-2,0-1,0.001,FALSE
+116,Mount St. Mary's Mountaineers,MSM,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/116.png,320,-12.626,96.963,109.59,NA,computed,-5.6578,328,-3.7887,3-8,1-1,0-2,0-1,0-1,3-4,0.001,FALSE
+325,Cleveland State Vikings,CLE,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/325.png,321,-12.684,103.087,115.771,NA,computed,-3.013,210,-0.769,3-5,1-1,0-2,0-0,0-1,3-2,0.001,FALSE
+2330,Le Moyne Dolphins,LEM,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2330.png,322,-12.96,98.468,111.428,NA,computed,-5.9069,333,0.1689,2-9,0-0,0-2,0-2,0-3,2-2,0.001,FALSE
+2698,West Georgia Wolves,WGA,United Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2698.png,323,-12.966,97.674,110.64,NA,computed,-4.2642,276,2.9575,1-7,0-0,0-2,0-2,0-1,1-2,0.001,FALSE
+294,Jacksonville Dolphins,JAX,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/294.png,323,-12.966,102.836,115.801,NA,computed,-4.6655,288,6.0334,1-8,0-0,0-3,0-2,0-0,1-3,0.001,FALSE
+2546,Southeast Missouri State Redhawks,SEMO,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2546.png,325,-13.131,103.949,117.08,NA,computed,-5.0011,308,1.7405,2-8,0-0,0-3,0-1,0-3,2-1,0.001,FALSE
+2433,UL Monroe Warhawks,ULM,Sun Belt Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2433.png,326,-13.328,101.511,114.839,NA,computed,-6.1775,344,8.9941,0-11,0-1,0-6,0-0,0-2,0-3,0.001,FALSE
+2458,Northern Colorado Bears,UNCO,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2458.png,327,-13.394,98.666,112.061,NA,computed,-3.4448,234,-0.112,3-6,2-0,0-2,0-2,0-1,3-1,0.001,FALSE
+112358,Long Island University Sharks,LIU,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/112358.png,328,-13.43,97.714,111.145,NA,computed,-6.2256,346,4.4488,2-10,0-0,0-3,0-2,2-3,0-2,0.001,FALSE
+2692,Weber State Wildcats,WEB,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2692.png,329,-13.467,101.885,115.352,NA,computed,-4.6586,287,2.382,3-8,1-1,0-3,0-0,0-3,3-2,0.001,FALSE
+2130,Chicago State Cougars,CHST,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2130.png,330,-13.689,99.991,113.68,NA,computed,-4.7687,299,2.2345,4-9,0-0,0-3,0-1,0-4,4-1,0.001,FALSE
+284,Stonehill Skyhawks,STO,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/284.png,331,-13.932,96.404,110.336,NA,computed,-3.0773,214,2.3958,3-6,0-0,0-2,0-2,1-1,2-1,0.001,FALSE
+2083,Bucknell Bison,BUCK,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/2083.png,332,-14.05,100.729,114.779,NA,computed,-5.9401,334,2.3246000000000002,3-9,0-0,0-1,0-1,2-6,1-1,0.001,FALSE
+2241,Gardner-Webb Runnin' Bulldogs,GWEB,Big South Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2241.png,333,-14.158,100.234,114.392,NA,computed,-5.6107,326,3.1978,1-9,0-0,0-4,0-0,0-2,1-3,0.001,FALSE
+2612,Saint Peter's Peacocks,SPU,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2612.png,334,-14.507,92.11,106.618,NA,computed,-4.763,298,-0.8852,2-7,2-0,0-2,0-0,0-3,2-2,0.001,FALSE
+2504,Prairie View A&M Panthers,PV,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2504.png,335,-14.673,97.645,112.317,NA,computed,-4.0496,269,9.731,0-8,0-0,0-4,0-1,0-3,0-0,0.001,FALSE
+2385,Mercyhurst Lakers,MERC,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2385.png,336,-14.916,96.714,111.63,NA,computed,-2.9943,209,2.011,4-7,0-0,0-4,0-2,0-0,4-1,0.001,FALSE
+2261,Hampton Pirates,HAMP,Coastal Athletic Association,https://a.espncdn.com/i/teamlogos/ncaa/500/2261.png,337,-15.019,97.248,112.267,NA,computed,-6.1111,341,0.5439,1-9,0-0,0-2,0-2,0-4,1-1,0.001,FALSE
+253,Southern Utah Thunderbirds,SUU,Big Sky Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/253.png,338,-15.163,100.672,115.835,NA,computed,-6.5056,353,3.7681,0-10,0-2,0-3,0-2,0-2,0-3,0.001,FALSE
+2443,LSU New Orleans Privateers,NOLA,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2443.png,339,-15.258,98.126,113.384,NA,computed,-5.4373,322,0.9542,1-8,0-2,0-3,0-0,0-0,1-5,0.001,FALSE
+2428,North Carolina Central Eagles,NCCU,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2428.png,340,-15.309,98.212,113.521,NA,computed,-6.7476,355,-0.1806,1-11,0-0,0-4,0-1,0-4,1-2,0.001,FALSE
+2426,Navy Midshipmen,NAVY,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/2426.png,341,-15.405,96.251,111.656,NA,computed,-3.9755,268,-5.6582,5-6,0-0,0-2,0-0,0-1,5-3,0.001,FALSE
+2815,Lindenwood Lions,LIN,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2815.png,342,-15.667,95.547,111.213,NA,computed,-4.8274,300,-0.4035,1-7,0-0,0-2,0-1,0-0,1-4,0.001,FALSE
+107,Holy Cross Crusaders,HC,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/107.png,343,-16.382,94.143,110.525,NA,computed,-7.1855,359,-3.0986,1-9,0-0,0-1,0-1,1-2,0-5,0.001,FALSE
+2154,Coppin State Eagles,COPP,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2154.png,344,-16.453,93.622,110.075,NA,computed,-5.6701,329,4.6139,1-10,0-0,0-5,0-2,0-1,1-2,0.001,FALSE
+2916,Incarnate Word Cardinals,UIW,Southland Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2916.png,345,-16.546,95.272,111.818,NA,computed,-6.3709,351,5.8224,0-11,0-2,0-5,0-2,0-2,0-2,0.001,FALSE
+2450,Norfolk State Spartans,NORF,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2450.png,346,-17.062,97.857,114.919,NA,computed,-6.8716,357,0.2349,1-10,0-0,0-1,0-3,0-5,1-1,0.001,FALSE
+2523,Robert Morris Colonials,RMU,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2523.png,347,-17.456,93.169,110.625,NA,computed,-6.4103,352,-0.9984,2-9,0-2,0-2,0-0,0-4,2-3,0.001,FALSE
+2352,Loyola Maryland Greyhounds,L-MD,Patriot League,https://a.espncdn.com/i/teamlogos/ncaa/500/2352.png,348,-17.531,95.957,113.488,NA,computed,-4.6724,289,-2.5952,2-7,0-0,0-2,0-1,0-1,2-3,0.001,FALSE
+2099,Canisius Golden Griffins,CAN,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2099.png,349,-17.815,96.735,114.551,NA,computed,-6.0344,338,-4.8435,3-8,0-2,0-0,0-2,1-3,2-3,0.001,FALSE
+2885,NJIT Highlanders,NJIT,America East Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2885.png,350,-17.942,94.27,112.212,NA,computed,-7.415,361,-1.8026,3-11,0-0,0-4,0-1,0-2,3-4,0.001,FALSE
+2011,Alabama State Hornets,ALST,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2011.png,351,-18.167,97.453,115.62,NA,computed,-2.9692,206,10.1151,1-7,0-0,0-3,0-3,1-1,0-0,0.001,FALSE
+2473,Oakland Golden Grizzlies,OAK,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2473.png,352,-18.211,101.923,120.134,NA,computed,-5.8369,331,6.922,1-11,0-2,0-4,0-5,0-0,1-2,0.001,FALSE
+2296,Jackson State Tigers,JKST,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2296.png,353,-18.227,92.082,110.309,NA,computed,-3.0849,215,9.0011,2-8,0-0,0-5,0-2,1-0,1-1,0.001,FALSE
+56,Stetson Hatters,STET,Atlantic Sun Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/56.png,354,-18.282,100.607,118.888,NA,computed,-3.4806,239,12.7474,0-8,0-0,0-5,0-2,0-1,0-0,0.001,FALSE
+2640,Texas Southern Tigers,TXSO,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2640.png,355,-18.49,97.274,115.764,NA,computed,-5.4584,324,4.8939,0-9,0-0,0-5,0-0,0-1,0-3,0.001,FALSE
+2400,Mississippi Valley State Delta Devils,MVSU,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2400.png,356,-18.765,97.095,115.86,NA,computed,-4.6965,290,11.2165,0-10,0-0,0-5,0-5,0-0,0-0,0.001,FALSE
+2520,Rider Broncs,RID,Metro Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2520.png,357,-20.07,96.904,116.974,NA,computed,-6.3301,349,-0.7081,2-10,1-1,0-4,0-1,0-1,2-4,0.001,FALSE
+2681,Wagner Seahawks,WAG,Northeast Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2681.png,358,-20.238,91.2,111.438,NA,computed,-2.8937,202,12.8529,1-8,0-0,0-6,0-1,0-1,1-0,0.001,FALSE
+2582,Southern Jaguars,SOU,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2582.png,359,-20.282,97.192,117.474,NA,computed,-3.1879,222,14.407,0-8,0-0,0-6,0-0,0-2,0-0,0.001,FALSE
+2174,Detroit Mercy Titans,DETM,Horizon League,https://a.espncdn.com/i/teamlogos/ncaa/500/2174.png,360,-20.455,97.246,117.7,NA,computed,-5.3007,318,1.0732,1-8,1-1,0-3,0-0,0-1,1-4,0.001,FALSE
+2379,Maryland Eastern Shore Hawks,UMES,Mid-Eastern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2379.png,361,-22.404,91.885,114.289,NA,computed,-7.2061,360,6.4078,0-12,0-0,0-6,0-1,0-2,0-3,0.001,FALSE
+2197,Eastern Illinois Panthers,EIU,Ohio Valley Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2197.png,362,-24.097,98.68,122.776,NA,computed,-5.6287,327,4.2977,1-10,0-0,0-5,0-0,0-1,1-4,0.001,FALSE
+50,Florida A&M Rattlers,FAMU,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/50.png,363,-25.911,90.675,116.586,NA,computed,-7.7727,365,1.0348,0-11,0-0,0-2,0-3,0-2,0-4,0.001,FALSE
+2016,Alcorn State Braves,ALCN,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2016.png,364,-27.289,90.813,118.102,NA,computed,-6.2279,347,7.7924,0-11,0-0,0-5,0-2,0-2,0-2,0.001,FALSE
+2029,Arkansas-Pine Bluff Golden Lions,UAPB,Southwestern Athletic Conference,https://a.espncdn.com/i/teamlogos/ncaa/500/2029.png,365,-39.266,87.336,126.602,NA,computed,-6.0406,339,8.3898,0-12,0-0,0-8,0-0,0-1,0-3,0.001,FALSE
+3229,Virginia Lynchburg Dragons,VUL,NA,https://a.espncdn.com/i/teamlogos/ncaa/500/3229.png,366,-50.74,85.401,136.141,NA,computed,-8.711,366,-4.2531,0-11,0-0,0-0,0-1,0-5,0-5,0.001,FALSE
