@@ -1,0 +1,8 @@
+{
+  "trained_at": "2026-12-16 05:32:09 UTC",
+  "seasons": [2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2018, 2019, 2022, 2023, 2024, 2025, 2026],
+  "training_rows": 1500,
+  "features": ["net_rank", "wab_rank"],
+  "model_type": "ridge logistic regression (glmnet), leave-one-season-out lambda",
+  "mean_loso_hit_rate": 0.862
+}
