@@ -1,5 +1,6 @@
-name: Bracketology - Historical Backfill
+name: Bracketology - Train Selection Model
 
+# Run once now, then once a year after the tournament (e.g. with your June XGBoost retrain).
 on:
   workflow_dispatch:
 
@@ -7,48 +8,35 @@ permissions:
   contents: write
 
 concurrency:
-  group: bracketology-historical
+  group: mbb-data
   cancel-in-progress: false
 
 jobs:
-  backfill:
+  train:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-
+    timeout-minutes: 30
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
         with:
-          fetch-depth: 0
+          use-public-rspm: true
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet
+          cache-version: 1
 
-      - name: Install Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev
-
-      - name: Install R packages
-        shell: bash
-        env:
-          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("remotes", "dplyr", "tidyr", "purrr", "stringr", "lubridate", "jsonlite", "readr", "tibble", "httr", "rvest"))'
-          Rscript -e 'remotes::install_github("sportsdataverse/hoopR", dependencies = NA, upgrade = "never")'
-
-      - name: Run historical bracketology backfill and model training
+      - name: Train selection model from data/mbb season files
         run: Rscript historical_bracketology.R
 
-      - name: Commit historical data and trained model
-        shell: bash
+      - name: Commit model and training data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/bracketology
-          if git diff --cached --quiet; then
-            echo "No historical bracketology files changed."
-          else
-            git commit -m "Update historical bracketology data and model"
-            git push
-          fi
+          git add data/bracketology
+          git diff --cached --quiet || git commit -m "Bracketology: retrain selection model"
+          git pull --rebase origin ${{ github.ref_name }}
+          git push
