@@ -6,42 +6,45 @@ on:
 permissions:
   contents: write
 
+# Same group as MBB Daily so the two never push at the same time.
 concurrency:
-  group: bracketology-current
+  group: mbb-data
   cancel-in-progress: false
 
 jobs:
   update:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-
+    timeout-minutes: 30
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
         with:
-          fetch-depth: 0
+          use-public-rspm: true
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::hoopR, any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet
+          cache-version: 1
 
-      - name: Install R packages
-        shell: bash
+      # Train the selection model if it's missing or was built by an older version of the script.
+      - name: Train selection model if needed
         run: |
-          Rscript -e 'install.packages(c("remotes", "dplyr", "tidyr", "purrr", "stringr", "lubridate", "jsonlite", "readr", "tibble", "httr", "rvest"), repos = "https://cloud.r-project.org")'
-          Rscript -e 'remotes::install_github("sportsdataverse/hoopR", dependencies = NA, upgrade = "never")'
+          if ! grep -q wab_rank data/bracketology/model/selection_model.json 2>/dev/null; then
+            Rscript historical_bracketology.R
+          fi
 
-      - name: Generate current bracket and bubble projections
+      - name: Generate bracket and bubble projections
         run: Rscript mbb_bracket.R
 
-      - name: Commit daily bracketology outputs
-        shell: bash
+      - name: Commit bracketology outputs
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A data/bracketology
-          if git diff --cached --quiet; then
-            echo "No bracketology outputs changed."
-          else
-            git commit -m "Update daily bracketology projections"
-            git push
-          fi
+          git add data/bracketology
+          git diff --cached --quiet || git commit -m "Bracketology update $(date -u +%F)"
+          git pull --rebase origin ${{ github.ref_name }}
+          git push
