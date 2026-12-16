@@ -1,6 +1,7 @@
-name: Bracketology - Train Selection Model
+name: Bracketology - Train Models
 
-# Run once now, then once a year after the tournament (e.g. with your June XGBoost retrain).
+# Retrains the at-large selection model and the seed model. Runs by itself every April 10 (after the tournament),
+# fetching the new season's seeds automatically. You can also run it by hand any time.
 on:
   workflow_dispatch:
 
@@ -26,17 +27,17 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          packages: any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet
+          packages: any::dplyr, any::tidyr, any::readr, any::jsonlite, any::glmnet, any::httr, any::igraph
           cache-version: 1
 
-      - name: Train selection model from data/mbb season files
+      - name: Train models from data/mbb season files
         run: Rscript historical_bracketology.R
 
-      - name: Commit model and training data
+      - name: Commit models and seed cache
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/bracketology
-          git diff --cached --quiet || git commit -m "Bracketology: retrain selection model"
+          git diff --cached --quiet || git commit -m "Bracketology: retrain models"
           git pull --rebase origin ${{ github.ref_name }}
           git push
