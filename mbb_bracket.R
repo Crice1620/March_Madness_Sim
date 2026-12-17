@@ -235,7 +235,7 @@ if (all(current_resume_columns %in% names(resume))) {
 resume$team <- trimws(as.character(resume$team))
 resume$conf <- as.character(resume$conf)
 resume <- resume |>
-  filter(!is.na(team), nzchar(team)) |>
+  filter(!is.na(team), nzchar(team), !str_detect(team, regex("^first teams out$", ignore_case = TRUE))) |>
   distinct(team, .keep_all = TRUE)
 if (nrow(resume) < 300L) {
   stop("CBBData returned only ", nrow(resume),
