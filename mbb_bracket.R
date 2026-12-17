@@ -684,7 +684,7 @@ jsonlite::write_json(
     resume_source_schema = resume_source_schema,
     raw_resume_file = raw_resume_file,
     team_sheet_function = "cbbdata::cbd_torvik_current_resume + cbbdata::cbd_torvik_resume_database",
-    conference_function = "CBBData con_rec, pro_con_w, and pro_con_l; conference leader by record/projection/BARTHAG",
+    conference_function = "CBBData con_rec, pro_con_w, and pro_con_l; provisional leader by record/projection/BARTHAG, optional current_aq_overrides.csv for tournament winners",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     field_size = nrow(field),
