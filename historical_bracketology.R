@@ -1,7 +1,7 @@
 # Historical NCAA bracketology data and model training.
 #
 # Data architecture:
-#   raw/       Untouched CBBData Selection Sunday resume downloads and NCAA source PDF.
+#   raw/       Untouched CBBData Selection Sunday resumes and BartTorvik game exports.
 #   processed/ AQ labels, selection labels, cleaned features, training data.
 #   model/     Selection and seeding models.
 #
@@ -97,13 +97,9 @@ if (!length(years)) {
 refresh_torvik <- identical(
   toupper(Sys.getenv("REFRESH_TORVIK", "FALSE")), "TRUE"
 )
-refresh_aq_source <- identical(
-  toupper(Sys.getenv("REFRESH_AQ_SOURCE", "FALSE")), "TRUE"
-)
 
 message("Historical tournament years: ", paste(years, collapse = ", "))
 message("Refresh Torvik raw files: ", refresh_torvik)
-message("Refresh NCAA AQ source PDF: ", refresh_aq_source)
 
 # ---------------------------------------------------------------------------
 # 3. Small utilities
@@ -529,7 +525,7 @@ extract_conference_tournament_champions <- function(requested_years) {
 }
 aq_champions <- extract_conference_tournament_champions(years)
 
-# The only historical exception currently required:
+# Historical ineligible-champion exceptions:
 # Bellarmine won the 2022 ASUN tournament but was ineligible for the NCAA
 # tournament, so Jacksonville State received the automatic bid.
 # This CSV is created once and can be edited to add future exceptions.
