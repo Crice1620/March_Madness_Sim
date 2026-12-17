@@ -17,7 +17,7 @@ suppressPackageStartupMessages({
 years <- c(2019L,2021L,2022L,2023L,2024L,2025L,2026L)
 dates <- c("2019-03-17","2021-03-14","2022-03-13","2023-03-12",
            "2024-03-17","2025-03-16","2026-03-15")
-aq_expected <- c(32L,31L,31L,31L,31L,31L,31L)
+aq_expected <- c(32L,31L,32L,32L,32L,31L,31L)
 names(dates) <- names(aq_expected) <- as.character(years)
 root <- "data/bracketology"
 hist_dir <- file.path(root,"historical")
