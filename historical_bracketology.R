@@ -453,6 +453,15 @@ standardize_torvik_sheet <- function(path, yr) {
            proj_conf_wins = NA_real_,
            proj_conf_losses = NA_real_)
 
+  if (sum(!is.na(out$conf_wins)) < 300L) {
+    stop(
+      "Could calculate conference records for only ",
+      sum(!is.na(out$conf_wins)), " teams in ", yr,
+      ". Check the BartTorvik game type mapping (expected type 1 = conference play). ",
+      "Raw game stats are preserved."
+    )
+  }
+
   out
 }
 sheets <- setNames(
