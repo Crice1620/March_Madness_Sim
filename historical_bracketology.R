@@ -479,7 +479,10 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
       heading_text <- stringr::str_trim(heading_text)
       if (
         nchar(heading_text) < 90L &&
-        grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", heading_text)
+        (
+          grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", heading_text) ||
+          grepl("^CONFERENCE [A-Z0-9 .&'()/’-]+$", heading_text)
+        )
       ) {
         current_conference <- stringr::str_to_title(stringr::str_to_lower(z))
         in_conference_tournament <- FALSE
