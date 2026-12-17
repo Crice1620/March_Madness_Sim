@@ -270,6 +270,16 @@ date_col <- first_existing(
   raw_torvik_archive, c("date", "as_of_date", "snapshot_date"),
   label = "a daily snapshot date column"
 )
+# Fail explicitly if the cached archive lacks core documented ratings fields.
+archive_required <- c("team", "conf", "barthag", "wab")
+archive_missing <- setdiff(archive_required, names(raw_torvik_archive))
+if (length(archive_missing)) {
+  stop(
+    "Cached CBBData ratings archive is missing required fields: ",
+    paste(archive_missing, collapse = ", "),
+    ". Raw response is preserved at ", ratings_cache_file, "."
+  )
+}
 archive_date <- suppressWarnings(as.Date(
   as.character(raw_torvik_archive[[date_col]]),
   tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
@@ -424,16 +434,6 @@ projected_conf_l_col <- first_existing(
   archive_latest, c("pro_con_l", "proj_conf_losses", "projected_conf_losses"),
   required = FALSE
 )
-
-parse_wl_pair <- function(x) {
-  m <- stringr::str_match(
-    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
-  )
-  tibble(
-    wins = suppressWarnings(as.numeric(m[, 2])),
-    losses = suppressWarnings(as.numeric(m[, 3]))
-  )
-}
 
 fresh_ratings <- tibble(
   team = trimws(as.character(archive_latest[[team_col]])),
