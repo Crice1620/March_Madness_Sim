@@ -378,31 +378,19 @@ latest_file <- snapshot_files[which.max(snapshot_dates)]
 ratings <- readr::read_csv(latest_file, show_col_types = FALSE)
 message("Using latest resume snapshot: ", latest_file)
 
-# Convert the resume's quadrant records into the feature names used by the
-# historical selection and seeding models.
-parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
-  tibble(
-    wins = suppressWarnings(as.numeric(m[, 2])),
-    losses = suppressWarnings(as.numeric(m[, 3]))
-  )
-}
-for (q in c("quad1", "quad2", "quad3", "quad4")) {
-  rec <- parse_record(ratings[[q]])
-  ratings[[paste0("q", sub("quad", "", q), "_wins")]] <- rec$wins
-  ratings[[paste0("q", sub("quad", "", q), "_losses")]] <- rec$losses
-}
-# Match the historical Selection Sunday model's feature schema.
-# The daily resume contributes NET/quadrant results; the dated ratings archive
-# and game stats contribute efficiencies, WAB, and conference records.
-ratings$q3q4_losses <- ratings$q3_losses + ratings$q4_losses
+# The Selection Sunday resume database already supplies the
+# historical model's quadrant summary fields.
 ratings <- ratings |>
   mutate(
-    net_rank = suppressWarnings(as.numeric(net)),
-    overall_wins = q1_wins + q2_wins + q3_wins + q4_wins,
-    overall_losses = q1_losses + q2_losses + q3_losses + q4_losses,
-    across(c(barthag, t_rank, net, elo, resume, wab_rk, wab,
-             adj_o, adj_o_rk, adj_d, adj_d_rk, adj_t, adj_t_rk),
+    net_rank = suppressWarnings(readr::parse_number(as.character(net))),
+    q1_wins = suppressWarnings(readr::parse_number(as.character(q1_w))),
+    q2_wins = suppressWarnings(readr::parse_number(as.character(q2_w))),
+    q3q4_losses = suppressWarnings(readr::parse_number(as.character(q3q4_l)))
+  )
+ratings <- ratings |>
+  mutate(
+    across(c(barthag, t_rank, net, wab, adj_o, adj_o_rk,
+             adj_d, adj_d_rk, adj_t),
            ~ suppressWarnings(as.numeric(.x)))
   )
 
@@ -570,8 +558,8 @@ field <- field |>
     team, overall_seed, regional_seed, region, bid_type, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
-    net, t_rank, barthag, elo, resume, wab_rk, wab,
-    quad1, quad2, quad3, quad4, adj_o, adj_d, adj_t,
+    net, t_rank, barthag, wab, q1_w, q2_w, q3q4_l,
+    adj_o, adj_d, adj_t,
     logo, season_year, season
   ) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
@@ -597,7 +585,7 @@ bubble <- ratings |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(team, status, selection_probability, predicted_seed,
-            net, t_rank, barthag, resume, wab_rk, wab, conf)
+            net, t_rank, barthag, wab, conf)
 
 readr::write_csv(field, file.path(base_dir, "bracketology_teams.csv"))
 readr::write_csv(bubble, file.path(base_dir, "bracketology_bubble.csv"))
