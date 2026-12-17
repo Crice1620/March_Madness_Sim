@@ -248,21 +248,34 @@ for (yr in years) {
   # fitting models. If any of those later steps fail, the original response
   # is already on disk and the next run will reuse it without another call.
   raw_sheet <- as.data.frame(raw_sheet, stringsAsFactors = FALSE)
-  if (nrow(raw_sheet) == 0L || ncol(raw_sheet) == 0L) {
+  if (ncol(raw_sheet) == 0L) {
     stop(
-      "CBBData returned an empty response for ", yr,
-      "; no usable raw data could be cached.",
+      "CBBData returned an object with no columns for ", yr,
+      "; it cannot be represented as a raw CSV.",
       call. = FALSE
     )
   }
 
+  # Even a zero-row response is cached before we reject it. That way, a
+  # transient/partial response is visible for inspection and never triggers
+  # an accidental repeat request on the next run. Set REFRESH_TORVIK=TRUE
+  # only when deliberately replacing a cached response.
   write_csv_atomic(raw_sheet, raw_file)
   message(
     "RAW RESPONSE SAVED immediately for ", yr, " (", nrow(raw_sheet),
     " rows, ", ncol(raw_sheet), " columns): ", raw_file
   )
 
-  # Validation happens ONLY after the untouched response has been saved.
+  # Validation happens ONLY after the raw response has been saved.
+  if (nrow(raw_sheet) == 0L) {
+    stop(
+      "CBBData returned zero rows for ", yr,
+      ". The raw CSV has already been saved at ", raw_file,
+      ". Inspect it or set REFRESH_TORVIK=TRUE to deliberately retry.",
+      call. = FALSE
+    )
+  }
+
   checked_sheet <- raw_sheet
   names(checked_sheet) <- tolower(names(checked_sheet))
   if (
