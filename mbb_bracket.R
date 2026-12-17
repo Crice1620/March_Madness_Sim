@@ -67,14 +67,40 @@ model_meta <- if (file.exists(meta_file)) {
   list()
 }
 
-# Retrieve exactly one current resume per script run.
-message("Retrieving current Bart Torvik resume from CBBData...")
-raw_resume <- tryCatch(
-  cbbdata::cbd_torvik_current_resume(),
-  error = function(e) {
-    stop("CBBData current resume request failed: ", conditionMessage(e), call. = FALSE)
-  }
+# Retrieve one current resume per date. Save the untouched CBBData response
+# immediately so a later failure (ratings refresh, team matching, or model
+# prediction) does not force another CBBData request when rerun that day.
+raw_resume_file <- file.path(
+  daily_year_dir, paste0("raw_resume_", date_tag, ".csv")
 )
+if (file.exists(raw_resume_file)) {
+  message("Using today's cached raw CBBData resume: ", raw_resume_file)
+  raw_resume <- readr::read_csv(
+    raw_resume_file,
+    col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE,
+    progress = FALSE
+  )
+} else {
+  message("Retrieving current Bart Torvik resume from CBBData...")
+  raw_resume <- tryCatch(
+    cbbdata::cbd_torvik_current_resume(),
+    error = function(e) {
+      stop("CBBData current resume request failed: ", conditionMessage(e), call. = FALSE)
+    }
+  )
+  raw_resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
+  if (ncol(raw_resume) == 0L) {
+    stop("CBBData returned an object with no columns; no raw resume can be cached.")
+  }
+  temp_raw_resume <- paste0(raw_resume_file, ".tmp")
+  readr::write_csv(raw_resume, temp_raw_resume)
+  if (!file.rename(temp_raw_resume, raw_resume_file)) {
+    if (file.exists(temp_raw_resume)) unlink(temp_raw_resume)
+    stop("Could not save raw CBBData resume immediately: ", raw_resume_file)
+  }
+  message("Saved raw CBBData resume immediately: ", raw_resume_file)
+}
 resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
 names(resume) <- tolower(names(resume))
 required_resume_columns <- c(
@@ -84,8 +110,12 @@ required_resume_columns <- c(
 )
 missing_resume_columns <- setdiff(required_resume_columns, names(resume))
 if (length(missing_resume_columns)) {
-  stop("CBBData current resume is missing expected columns: ",
-       paste(missing_resume_columns, collapse = ", "))
+  stop(
+    "Cached CBBData current resume is missing expected columns: ",
+    paste(missing_resume_columns, collapse = ", "),
+    ". Raw response is preserved at ", raw_resume_file,
+    "; fix the processing code and rerun without another CBBData request."
+  )
 }
 resume$team <- trimws(as.character(resume$team))
 resume$conf <- as.character(resume$conf)
