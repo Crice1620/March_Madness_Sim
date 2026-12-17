@@ -437,6 +437,8 @@ standardize_torvik_resume <- function(path, yr) {
     as.character(games$date),
     tryFormats = c("%m/%d/%y", "%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
   ))
+# BartTorvik game-type codes: 0 = non-conference, 1 = conference,
+  # 2 = conference tournament, 3 = postseason, 99 = non-DI.
   game_type <- suppressWarnings(as.integer(games$type))
   result_code <- toupper(substr(trimws(as.character(games$result)), 1, 1))
   conference_records <- tibble(
