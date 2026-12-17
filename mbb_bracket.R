@@ -31,6 +31,80 @@ suppressPackageStartupMessages({
   library(tibble)
 })
 
+# Keep team-name normalization identical to the historical training pipeline.
+team_key <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- gsub("&", " and ", x, fixed = TRUE)
+  x <- gsub("[’']", "", x)
+  x <- gsub("[^a-z0-9]+", " ", x)
+  x <- trimws(gsub("\\s+", " ", x))
+
+  aliases <- c(
+    "uconn" = "connecticut",
+    "university of connecticut" = "connecticut",
+    "ole miss" = "mississippi",
+    "mississippi rebels" = "mississippi",
+    "mcneese" = "mcneese st",
+    "mcneese state" = "mcneese st",
+    "omaha" = "nebraska omaha",
+    "utah state" = "utah st",
+    "san diego state" = "san diego st",
+    "boise state" = "boise st",
+    "wichita state" = "wichita st",
+    "north carolina state" = "nc state",
+    "north carolina st" = "nc state",
+    "st marys" = "saint marys",
+    "south fla" = "south florida",
+    "queens nc" = "queens",
+    "prairie view a and m" = "prairie view",
+    "prairie view am" = "prairie view",
+    "north ala" = "north alabama",
+    "saint marys california" = "saint marys",
+    "miami florida" = "miami fl",
+    "cal state northridge" = "csun",
+    "california state northridge" = "csun",
+    "texas a and m" = "texas am",
+    "jacksonville state" = "jacksonville st",
+    "eastern kentucky" = "eastern ky",
+    "central arkansas" = "central ark",
+    "north florida" = "north fla",
+    "long beach state" = "long beach st",
+    "cal state fullerton" = "cal st fullerton",
+    "california state fullerton" = "cal st fullerton",
+    "georgia southern" = "ga southern",
+    "georgia state" = "georgia st",
+    "north carolina central" = "nc central",
+    "col of charleston" = "college of charleston",
+    "college of charleston" = "college of charleston",
+    "east tennessee state" = "etsu",
+    "east tennessee st" = "etsu",
+    "unc greensboro" = "unc greensboro",
+    "saint josephs" = "st josephs",
+    "saint joseph" = "st joseph",
+    "mount saint marys" = "mount st marys",
+    "mount st mary s" = "mount st marys",
+    "st francis pa" = "saint francis pa",
+    "st francis pennsylvania" = "saint francis pa",
+    "southern miss" = "southern miss",
+    "southeast missouri state" = "se missouri st",
+    "southeastern louisiana" = "se louisiana",
+    "texas a m corpus christi" = "texas am corpus christi",
+    "texas am corpus christi" = "texas am corpus christi",
+    "uc santa barbara" = "uc santa barbara",
+    "unc wilmington" = "unc wilmington",
+    "uncw" = "unc wilmington",
+    "liu brooklyn" = "liu",
+    "long island" = "liu",
+    "liu brooklyn campus" = "liu"
+  )
+
+  idx <- match(x, names(aliases))
+  x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
+  x
+}
+
+regions <- c("East", "West", "South", "Midwest")
+
 # CBBData needs persistent credentials in the environment used by the
 # external scheduler. Do not put credentials in this script or repository.
 has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
@@ -132,8 +206,8 @@ if (nrow(resume) < 300L) {
 }
 
 # CBBData's current-resume helper currently joins some efficiency fields
-# from an old fixed season, and the archived toRvik package's bundled ratings
-# stop at 2023. Instead, use the public Torvik data mirror documented at
+# from a fixed 2024 season. Refresh those fields from current-season Bart Torvik
+# data published by the independently maintained public mirror documented at
 # https://github.com/llimllib/nba_data. Its daily pipeline fetches Torvik's
 # season team-results CSV and publishes the parsed table in a DuckDB database.
 # This preserves the current CBBData NET/quadrant resume while refreshing
@@ -443,10 +517,10 @@ if (nrow(at_large) != 44L) {
 # Build a 76-team field as 64 main-bracket slots: 52 direct-entry
 # teams plus 12 play-in games (24 teams).
 automatic <- automatic |>
-  arrange(desc(selection_probability), predicted_seed, team) |>
+  arrange(predicted_seed, desc(selection_probability), team) |>
   mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 20L)
 at_large <- at_large |>
-  arrange(desc(selection_probability), predicted_seed, team) |>
+  arrange(predicted_seed, desc(selection_probability), team) |>
   mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 32L)
 
 field <- bind_rows(
