@@ -333,7 +333,7 @@ if (file.exists(game_stats_cache_file)) {
   message("Saved raw CBBData game stats immediately: ", game_stats_cache_file)
 }
 names(raw_game_stats) <- tolower(names(raw_game_stats))
-required_game_stats <- c("date", "team", "conf", "opp_conf", "pts_scored", "pts_allowed")
+required_game_stats <- c("game_id", "date", "type", "team", "conf", "opp_conf", "pts_scored", "pts_allowed")
 missing_game_stats <- setdiff(required_game_stats, names(raw_game_stats))
 if (length(missing_game_stats)) {
   stop(
@@ -347,8 +347,10 @@ game_date <- suppressWarnings(as.Date(
   as.character(raw_game_stats$date),
   tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
 ))
-conference_games <- tibble(
+game_rows <- tibble(
+  game_id = as.character(raw_game_stats$game_id),
   date = game_date,
+  type = tolower(trimws(as.character(raw_game_stats$type))),
   team = trimws(as.character(raw_game_stats$team)),
   conf = as.character(raw_game_stats$conf),
   opp_conf = as.character(raw_game_stats$opp_conf),
@@ -357,11 +359,16 @@ conference_games <- tibble(
 ) |>
   filter(
     !is.na(date), date <= today_et,
+    !is.na(team), nzchar(team),
     !is.na(conf), nzchar(conf),
     !is.na(opp_conf), conf == opp_conf,
     is.finite(points_for), is.finite(points_against),
     points_for != points_against
-  ) |>
+  )
+
+# Regular-season standings exclude conference tournament games.
+conference_games <- game_rows |>
+  filter(type == "conf") |>
   group_by(team, conf) |>
   summarise(
     conf_wins = sum(points_for > points_against),
@@ -370,6 +377,42 @@ conference_games <- tibble(
   ) |>
   mutate(team_key = team_key(team)) |>
   distinct(team_key, .keep_all = TRUE)
+
+# A completed single-elimination conference tournament has exactly one fewer
+# completed games than participating teams. Only then do we replace the
+# regular-season leader with the tournament champion as the provisional AQ.
+conference_tournament <- game_rows |>
+  filter(type == "conf_t", !is.na(game_id), nzchar(game_id)) |>
+  group_by(conf, team) |>
+  summarise(
+    tournament_wins = sum(points_for > points_against),
+    tournament_losses = sum(points_for < points_against),
+    .groups = "drop"
+  ) |>
+  group_by(conf) |>
+  mutate(
+    tournament_teams = n_distinct(team),
+    tournament_games = n_distinct(
+      game_rows$game_id[
+        game_rows$type == "conf_t" &
+          game_rows$conf == first(conf) &
+          !is.na(game_rows$game_id) &
+          nzchar(game_rows$game_id)
+      ]
+    ),
+    tournament_complete = tournament_games == tournament_teams - 1L
+  ) |>
+  ungroup() |>
+  filter(tournament_complete) |>
+  arrange(conf, desc(tournament_wins), desc(tournament_losses), team) |>
+  group_by(conf) |>
+  slice_head(n = 1) |>
+  ungroup() |>
+  transmute(
+    conf,
+    champion_team = team,
+    champion_key = team_key(team)
+  )
 
 
 
@@ -553,9 +596,21 @@ ratings <- ratings |>
 # percentage first, projected conference record when available, and BARTHAG
 # as the final tie-breaker. Before conference play starts, BARTHAG breaks ties.
 conference_leaders <- fresh_ratings |>
+  left_join(
+    conference_tournament |>
+      transmute(conf, champion_key, tournament_champion = TRUE),
+    by = "conf"
+  ) |>
+  mutate(
+    tournament_champion = if_else(
+      is.na(tournament_champion), FALSE, tournament_champion
+    ),
+    is_tournament_champion = team_key == champion_key
+  ) |>
   filter(!is.na(conf), nzchar(conf)) |>
   group_by(conf) |>
   arrange(
+    desc(is_tournament_champion),
     desc(conf_win_pct),
     desc(proj_conf_win_pct),
     desc(proj_conf_wins),
@@ -730,7 +785,7 @@ jsonlite::write_json(
     torvik_ratings_as_of = as.character(latest_archive_date),
     source = "CBBData cbd_torvik_current_resume plus CBBData day-to-day Torvik ratings archive",
     team_sheet_function = "cbbdata::cbd_torvik_current_resume",
-    conference_function = "CBBData season game stats: actual conference records; projected records from ratings archive when supplied",
+    conference_function = "CBBData game stats: regular-season conference records; completed conf_t tournaments replace regular-season leaders with champions",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     field_size = nrow(field),
