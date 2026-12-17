@@ -97,6 +97,82 @@ if (nrow(resume) < 300L) {
        " teams; expected a full Division I resume table. Snapshot not saved.")
 }
 
+# IMPORTANT: the current cbbdata::cbd_torvik_current_resume() implementation
+# joins its efficiency/rating fields from cbd_torvik_ratings(year = 2024).
+# That hard-coded year makes barthag, t_rank, WAB, and adjusted efficiencies
+# stale in later seasons. Refresh those fields from toRvik's current-season
+# ratings for the season being projected. The resume ranks, NET, and quadrant
+# records remain from the current resume scrape above.
+message("Refreshing current-season T-Rank efficiency fields for ", season_year, "...")
+fresh_ratings <- tryCatch(
+  toRvik::bart_ratings(year = season_year),
+  error = function(e) {
+    stop(
+      "Could not retrieve current-season toRvik ratings for ", season_year,
+      ": ", conditionMessage(e),
+      ". The CBBData resume has not yet been archived.",
+      call. = FALSE
+    )
+  }
+)
+fresh_ratings <- as.data.frame(fresh_ratings, stringsAsFactors = FALSE)
+names(fresh_ratings) <- tolower(names(fresh_ratings))
+required_fresh <- c(
+  "team", "barthag_rk", "barthag", "wab",
+  "adj_o", "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk"
+)
+missing_fresh <- setdiff(required_fresh, names(fresh_ratings))
+if (length(missing_fresh)) {
+  stop(
+    "toRvik current-season ratings are missing columns: ",
+    paste(missing_fresh, collapse = ", "),
+    "."
+  )
+}
+fresh_ratings <- fresh_ratings |>
+  transmute(
+    team = trimws(as.character(team)),
+    fresh_t_rank = as.numeric(barthag_rk),
+    fresh_barthag = as.numeric(barthag),
+    fresh_wab = as.numeric(wab),
+    fresh_adj_o = as.numeric(adj_o),
+    fresh_adj_o_rk = as.numeric(adj_o_rk),
+    fresh_adj_d = as.numeric(adj_d),
+    fresh_adj_d_rk = as.numeric(adj_d_rk),
+    fresh_adj_t = as.numeric(adj_t),
+    fresh_adj_t_rk = as.numeric(adj_t_rk)
+  ) |>
+  filter(!is.na(team), nzchar(team)) |>
+  distinct(team, .keep_all = TRUE)
+
+resume <- resume |>
+  left_join(fresh_ratings, by = "team")
+
+rating_match_rate <- mean(!is.na(resume$fresh_t_rank))
+if (!is.finite(rating_match_rate) || rating_match_rate < 0.98) {
+  unmatched <- resume$team[is.na(resume$fresh_t_rank)]
+  stop(
+    "Only ", round(100 * rating_match_rate, 1),
+    "% of current resume teams matched to current-season T-Rank ratings. ",
+    "Unmatched examples: ", paste(head(unmatched, 15), collapse = ", "),
+    ". Fix team aliases before producing a bracket."
+  )
+}
+
+resume <- resume |>
+  mutate(
+    t_rank = fresh_t_rank,
+    barthag = fresh_barthag,
+    wab = fresh_wab,
+    adj_o = fresh_adj_o,
+    adj_o_rk = fresh_adj_o_rk,
+    adj_d = fresh_adj_d,
+    adj_d_rk = fresh_adj_d_rk,
+    adj_t = fresh_adj_t,
+    adj_t_rk = fresh_adj_t_rk
+  ) |>
+  select(-starts_with("fresh_"))
+
 # Add reproducible snapshot metadata and write atomically. Never overwrite an
 # existing date's snapshot; the first successful run for that date is retained.
 resume$season_year <- season_year
