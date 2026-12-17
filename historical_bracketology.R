@@ -24,7 +24,7 @@ options(stringsAsFactors = FALSE)
 
 cran_packages <- c(
   "dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite",
-  "remotes"
+  "remotes", "hoopR"
 )
 
 missing_packages <- cran_packages[
@@ -47,7 +47,7 @@ if (!requireNamespace("cbbdata", quietly = TRUE)) {
   )
 }
 
-required_packages <- c(cran_packages, "cbbdata", "hoopR")
+required_packages <- c(cran_packages, "cbbdata")
 still_missing <- required_packages[
   !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
