@@ -3,14 +3,18 @@
 # then uses the latest valid snapshot to update the 76-team projection.
 # The external scheduler controls when this script runs; no cron is configured here.
 
-required_packages <- c("cbbdata", "dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "toRvik")
-missing_packages <- required_packages[
-  !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
+cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes", "toRvik")
+missing_cran <- cran_packages[
+  !vapply(cran_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
-if (length(missing_packages)) {
+if (length(missing_cran)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing_packages, dependencies = TRUE)
+  install.packages(missing_cran, dependencies = TRUE)
 }
+if (!requireNamespace("cbbdata", quietly = TRUE)) {
+  remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")
+}
+required_packages <- c(cran_packages, "cbbdata")
 still_missing <- required_packages[
   !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
