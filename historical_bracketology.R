@@ -12,7 +12,7 @@
 #   - Processing is rebuilt from raw files on every run, so fixes do not
 #     require another CBBData request.
 #   - Set REFRESH_TORVIK=TRUE only when you intentionally want new raw files.
-#   - Set REFRESH_AQ_SOURCE=TRUE only to refresh the NCAA conference-history PDF.
+#   - Set REFRESH_TORVIK=TRUE only to refresh cached CBBData source files.
 #
 # This script intentionally has no schedule. Run it manually / annually in June.
 
@@ -24,7 +24,7 @@ options(stringsAsFactors = FALSE)
 
 cran_packages <- c(
   "dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite",
-  "httr2", "pdftools", "remotes"
+  "remotes"
 )
 
 missing_packages <- cran_packages[
@@ -376,37 +376,12 @@ for (yr in years) {
 }
 
 # ---------------------------------------------------------------------------
-# 5. Cache the NCAA's official Division I conference-history record book
+# 5. Historical AQ source
 # ---------------------------------------------------------------------------
 
-# The PDF lists Division I conference tournament champions by season.
-# It is cached separately from the Torvik Selection Sunday resumes and is not a CBBData call.
-aq_pdf_url <- paste0(
-  "https://fs.ncaa.org.s3.amazonaws.com/Docs/stats/",
-  "m_basketball_RB/DI_ConfHistory.pdf"
-)
-aq_pdf_file <- file.path(raw_dir, "ncaa_di_conference_history.pdf")
-
-if (!file.exists(aq_pdf_file) || refresh_aq_source) {
-  message("Downloading NCAA Division I conference-history PDF...")
-  response <- httr2::request(aq_pdf_url) |>
-    httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
-    httr2::req_timeout(120) |>
-    httr2::req_retry(max_tries = 3) |>
-    httr2::req_perform()
-
-  httr2::resp_check_status(response)
-  pdf_bytes <- httr2::resp_body_raw(response)
-
-  if (length(pdf_bytes) < 10000L) {
-    stop("NCAA conference-history PDF download was unexpectedly small.")
-  }
-
-  write_binary_atomic(pdf_bytes, aq_pdf_file)
-  message("Saved raw NCAA conference-history PDF: ", aq_pdf_file)
-} else {
-  message("Using cached NCAA conference-history PDF: ", aq_pdf_file)
-}
+# Automatic qualifiers are derived from the same cached CBBData game-level
+# results used to calculate conference records. This avoids a fragile PDF
+# text-layout parser and keeps the raw source reproducible by season.
 
 # ---------------------------------------------------------------------------
 # 6. Read raw sheets and standardize the shared model features
@@ -582,140 +557,99 @@ sheets <- setNames(
 # 7. Parse AQ champions from the cached NCAA record book
 # ---------------------------------------------------------------------------
 
-extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
-  pages <- pdftools::pdf_text(pdf_path)
-  in_division_one <- FALSE
-  in_conference_tournament <- FALSE
-  current_conference <- NA_character_
-  rows <- list()
-
-  for (page_num in seq_along(pages)) {
-    page_lines <- unlist(
-      strsplit(pages[[page_num]], "\n", fixed = TRUE),
-      use.names = FALSE
-    )
-
-    for (line in page_lines) {
-      # Normalize PDF text extraction across pdftools versions. The NCAA
-      # tables are laid out as columns in the PDF; some extractors expose
-      # vertical separators while others return whitespace-aligned columns.
-      # Strip table pipes and Markdown-style decoration before parsing.
-      z <- gsub("\\|", " ", line)
-      z <- gsub("^[[:space:]#*]+|[[:space:]#*]+$", "", z)
-      z <- stringr::str_squish(z)
-      if (!nzchar(z)) next
-      upper <- toupper(z)
-
-      if (grepl("DIVISION I CONFERENCE CHAMPIONS HISTORY", upper, fixed = TRUE)) {
-        in_division_one <- TRUE
-        in_conference_tournament <- FALSE
-        next
-      }
-
-      if (grepl("DIVISION I CONFERENCE ALIGNMENT HISTORY", upper, fixed = TRUE)) {
-        in_division_one <- FALSE
-        in_conference_tournament <- FALSE
-        next
-      }
-
-      if (!in_division_one) next
-
-      # Conference headings include CONFERENCE, LEAGUE, and ASSOCIATION names.\n      # The NCAA renamed the CAA to Coastal Athletic Association, so ASSOCIATION\n      # must be recognized or its champions would inherit the prior conference.
-      heading_text <- gsub("[[:space:]]+", " ", upper)
-      heading_text <- stringr::str_trim(heading_text)
-      if (
-        nchar(heading_text) < 90L &&
-        (
-          grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", heading_text) ||
-          grepl("^CONFERENCE [A-Z0-9 .&'()/’-]+$", heading_text)
-        )
-      ) {
-        current_conference <- stringr::str_to_title(stringr::str_to_lower(z))
-        in_conference_tournament <- FALSE
-      }
-
-      if (grepl("CONFERENCE TOURNAMENT", upper, fixed = TRUE)) {
-        in_conference_tournament <- TRUE
-        next
-      }
-
-      if (grepl("REGULAR SEASON", upper, fixed = TRUE)) {
-        in_conference_tournament <- FALSE
-        next
-      }
-
-      if (!in_conference_tournament) next
-
-      # NCAA PDF table rows are: season, number of teams, tournament champion.
-      # The dash variant is allowed for a "not played" entry; those are removed.
-      m <- stringr::str_match(
-        z,
-        "^\\s*(20\\d{2})\\s+(?:\\d+|[-—])\\s+(.+?)\\s*$"
-      )
-
-      if (is.na(m[1, 2])) next
-
-      season <- suppressWarnings(as.integer(m[1, 2]))
-      champion_text <- stringr::str_trim(m[1, 3])
-
-      if (!season %in% requested_years) next
-      if (grepl(
-        "not played|no tournament|incomplete|canceled|cancelled|no champion",
-        champion_text,
-        ignore.case = TRUE
-      )) next
-
-      champion_text <- gsub("^[*†$]+", "", champion_text)
-      champion_text <- gsub("[*†$]+$", "", champion_text)
-      champion_text <- stringr::str_trim(champion_text)
-
-      # A slash denotes multiple co-champions, if present in the source table.
-      champions <- unlist(
-        stringr::str_split(champion_text, "\\s*/\\s*"),
-        use.names = FALSE
-      )
-      champions <- stringr::str_trim(champions)
-      champions <- champions[nzchar(champions)]
-
-      if (!length(champions)) next
-
-      rows[[length(rows) + 1L]] <- tibble(
-        tournament_year = season,
-        conference = current_conference,
-        conference_champion = champions,
-        champion_key = team_key(champions),
-        source_page = page_num
-      )
-    }
-  }
-
-  result <- bind_rows(rows) |>
-    filter(!is.na(champion_key), nzchar(champion_key)) |>
-    distinct(tournament_year, conference, champion_key, .keep_all = TRUE)
-
-  if (!nrow(result)) {
-    stop(
-      "Could not extract any conference tournament champions from the cached ",
-      "NCAA PDF. The PDF and all Torvik raw files are preserved. Fix the parser ",
-      "and rerun; do not redownload the Torvik Selection Sunday resumes."
-    )
-  }
+extract_conference_tournament_champions <- function(requested_years) {
+  result <- list()
 
   for (yr in requested_years) {
-    n <- sum(result$tournament_year == yr)
-    if (n < 30L || n > 33L) {
+    games_path <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
+    games <- readr::read_csv(
+      games_path,
+      col_types = readr::cols(.default = readr::col_character()),
+      show_col_types = FALSE,
+      progress = FALSE
+    )
+    names(games) <- tolower(names(games))
+
+    required <- c(
+      "game_id", "date", "type", "team", "conf", "opp_conf",
+      "pts_scored", "pts_allowed"
+    )
+    missing <- setdiff(required, names(games))
+    if (length(missing)) {
       stop(
-        "NCAA PDF parser found ", n, " conference tournament champions for ",
-        yr, "; expected roughly 31-32. The raw PDF and Torvik files are ",
-        "preserved. Review the parser before training."
+        "Cached CBBData game stats for ", yr, " are missing: ",
+        paste(missing, collapse = ", "),
+        ". Raw file is preserved; fix processing and rerun."
       )
     }
+
+    game_date <- suppressWarnings(as.Date(
+      as.character(games$date),
+      tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
+    ))
+    tournament_rows <- tibble(
+      game_id = as.character(games$game_id),
+      date = game_date,
+      type = tolower(trimws(as.character(games$type))),
+      team = trimws(as.character(games$team)),
+      conf = trimws(as.character(games$conf)),
+      opp_conf = trimws(as.character(games$opp_conf)),
+      points_for = suppressWarnings(as.numeric(games$pts_scored)),
+      points_against = suppressWarnings(as.numeric(games$pts_allowed))
+    ) |>
+      filter(
+        type == "conf_t",
+        !is.na(date),
+        !is.na(team), nzchar(team),
+        !is.na(conf), nzchar(conf),
+        conf == opp_conf,
+        is.finite(points_for), is.finite(points_against),
+        points_for != points_against
+      )
+
+    if (!nrow(tournament_rows)) {
+      stop(
+        "No conf_t games found in cached CBBData game stats for ", yr,
+        ". Raw file is preserved. Check the CBBData type values before training."
+      )
+    }
+
+    champions <- tournament_rows |>
+      group_by(conf, team) |>
+      summarise(
+        tournament_wins = sum(points_for > points_against),
+        tournament_losses = sum(points_for < points_against),
+        .groups = "drop"
+      ) |>
+      filter(tournament_losses == 0L, tournament_wins > 0L) |>
+      group_by(conf) |>
+      filter(n() == 1L) |>
+      ungroup() |>
+      transmute(
+        tournament_year = as.integer(yr),
+        conference = conf,
+        conference_champion = team,
+        champion_key = team_key(team),
+        source_page = NA_integer_
+      )
+
+    if (nrow(champions) < 30L || nrow(champions) > 33L) {
+      stop(
+        "CBBData game stats identified ", nrow(champions),
+        " undefeated conference-tournament winners for ", yr,
+        "; expected roughly 31-32. Raw game stats are preserved. ",
+        "Review type values, duplicated games, and conference labels."
+      )
+    }
+
+    result[[as.character(yr)]] <- champions
   }
 
-  result
+  bind_rows(result) |>
+    distinct(tournament_year, conference, champion_key, .keep_all = TRUE)
 }
 
-aq_champions <- extract_ncaa_conference_champions(aq_pdf_file, years)
+aq_champions <- extract_conference_tournament_champions(years)
 
 # The only historical exception currently required:
 # Bellarmine won the 2022 ASUN tournament but was ineligible for the NCAA
@@ -1032,12 +966,12 @@ model_meta <- list(
   historical_years = as.integer(years),
   excluded_year = 2020L,
   raw_torvik_source = "cbbdata::cbd_torvik_resume_database(n=500, min_year=year, max_year=year)",
-  aq_source = aq_pdf_url,
+  aq_source = "CBBData cbd_torvik_game_stats(type = conf_t)",
   raw_torvik_files = paste0("raw/torvik_resumes_", years, ".csv"),
-  raw_aq_source_file = "raw/ncaa_di_conference_history.pdf",
+  raw_aq_source_files = paste0("raw/torvik_game_stats_", years, ".csv"),
   processed_directory = "processed/",
   aq_method = paste(
-    "NCAA Division I conference tournament champions, matched to the",
+    "CBBData conference-tournament game results, matched to the",
     "68 selected teams in the Torvik Selection Sunday resume database; explicit overrides",
     "are stored in processed/aq_overrides.csv."
   ),
