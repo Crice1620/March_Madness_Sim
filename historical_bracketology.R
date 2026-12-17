@@ -303,10 +303,11 @@ for (yr in years) {
 
   checked_sheet <- raw_sheet
   names(checked_sheet) <- tolower(names(checked_sheet))
-  if (
-    nrow(checked_sheet) < 300L ||
-    !all(c("team", "year", "seed", "net", "q1_w", "q2_w", "q3q4_l") %in% names(checked_sheet))
-  ) {
+  has_resume_schema <- all(c("team", "seed", "net") %in% names(checked_sheet)) &&
+    any(c("q1_w", "q1w") %in% names(checked_sheet)) &&
+    any(c("q2_w", "q2w") %in% names(checked_sheet)) &&
+    any(c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(checked_sheet))
+  if (nrow(checked_sheet) < 300L || !has_resume_schema) {
     stop(
       "Cached Torvik response for ", yr, " has an unexpected schema (",
       nrow(checked_sheet), " rows; columns: ",
@@ -350,9 +351,8 @@ for (yr in years) {
 # 5. Historical AQ source
 # ---------------------------------------------------------------------------
 
-# Automatic qualifiers are derived from the same cached CBBData game-level
-# results used to calculate conference records. This avoids a fragile PDF
-# text-layout parser and keeps the raw source reproducible by season.
+# Automatic qualifiers are derived from cached BartTorvik game-level
+# results, while conference records use regular-season conference games.
 
 # ---------------------------------------------------------------------------
 # 6. Read raw sheets and standardize the shared model features
