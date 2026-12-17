@@ -183,7 +183,7 @@ if (file.exists(ratings_cache_file)) {
         paste(
           "SELECT team, conf, barthag, adj_oe AS adj_o, adj_de AS adj_d,",
           "adj_tempo AS adj_t, wab, wins, losses, conf_wins, conf_losses,",
-          "as_of_date",
+          "proj_conf_wins, proj_conf_losses, as_of_date",
           "FROM ncaam.torvik_team_results WHERE season = %d"
         ),
         season_year
@@ -203,7 +203,8 @@ if (file.exists(ratings_cache_file)) {
 
   if (!nrow(fresh_ratings) || !all(c(
     "team", "conf", "barthag", "adj_o", "adj_d", "adj_t", "wab",
-    "wins", "losses", "conf_wins", "conf_losses", "as_of_date"
+    "wins", "losses", "conf_wins", "conf_losses",
+    "proj_conf_wins", "proj_conf_losses", "as_of_date"
   ) %in% names(fresh_ratings))) {
     stop(
       "The Torvik mirror returned an empty or unexpected season table. ",
@@ -243,12 +244,21 @@ fresh_ratings <- fresh_ratings |>
       NA_real_,
       conf_wins / (conf_wins + conf_losses)
     ),
+    projected_conf_win_pct = if_else(
+      is.na(proj_conf_wins) | is.na(proj_conf_losses) |
+        proj_conf_wins + proj_conf_losses == 0,
+      NA_real_,
+      as.numeric(proj_conf_wins) /
+        (as.numeric(proj_conf_wins) + as.numeric(proj_conf_losses))
+    ),
     overall_win_pct = if_else(
       is.na(wins) | is.na(losses) | wins + losses == 0,
       NA_real_,
       as.numeric(wins) / (as.numeric(wins) + as.numeric(losses))
     ),
-    leader_win_pct = coalesce(conf_win_pct, overall_win_pct),
+    leader_win_pct = coalesce(
+      conf_win_pct, projected_conf_win_pct, overall_win_pct
+    ),
     as_of_date = as.Date(as_of_date)
   ) |>
   filter(!is.na(team_key), nzchar(team_key)) |>
