@@ -133,7 +133,7 @@ parse_net_page <- function(html,yr,date) {
 
 parse_bracket <- function(b,yr) {
   if(is.null(b$championships[[1]]$games)) stop("Unexpected NCAA bracket JSON for ",yr)
-  purrr::map_dfr(b$championships[[1]]$games,function(g) {
+  out <- purrr::map_dfr(b$championships[[1]]$games,function(g) {
     if(is.null(g$teams)) return(tibble())
     purrr::map_dfr(g$teams,function(t) {
       nm <- t$nameFull
@@ -144,8 +144,9 @@ parse_bracket <- function(b,yr) {
         team_key=team_key(nm),seed=suppressWarnings(as.integer(t$seed)))
     })
   }) |> filter(!is.na(seed),seed>=1L,seed<=16L) |>
-    arrange(team_key,seed) |> distinct(team_key,.keep_all=TRUE) |>
-    { if(nrow(.)!=68L) stop("NCAA bracket returned ",nrow(.)," seeded teams in ",yr,"; expected 68.") else . }
+    arrange(team_key,seed) |> distinct(team_key,.keep_all=TRUE)
+  if(nrow(out)!=68L) stop("NCAA bracket returned ",nrow(out)," seeded teams in ",yr,"; expected 68.")
+  out
 }
 
 index_file <- file.path(hist_dir,"ncaa_nitty_gritty_index.html")
