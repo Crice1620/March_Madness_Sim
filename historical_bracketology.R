@@ -326,6 +326,55 @@ for (yr in years) {
   # training rather than relying on a separately scraped team-sheet table.
 }
 
+# Cache the daily ratings archive and game-level results for each historical
+# season. These enrich the Selection Sunday resume with same-day BARTHAG,
+# adjusted efficiencies, WAB, projected conference record, and actual
+# conference record. Raw API responses are persisted before processing.
+selection_sunday_dates <- c(
+  "2019" = "2019-03-17",
+  "2021" = "2021-03-14",
+  "2022" = "2022-03-13",
+  "2023" = "2023-03-12",
+  "2024" = "2024-03-17",
+  "2025" = "2025-03-16",
+  "2026" = "2026-03-15"
+)
+
+for (yr in years) {
+  date_tag <- gsub("-", "", unname(selection_sunday_dates[as.character(yr)]))
+  if (is.na(date_tag) || !nzchar(date_tag)) {
+    stop("Missing Selection Sunday date for historical year ", yr, ".")
+  }
+
+  archive_file <- file.path(raw_dir, paste0("torvik_ratings_archive_", yr, ".csv"))
+  if (!file.exists(archive_file) || refresh_torvik) {
+    message("Downloading CBBData daily ratings archive for ", yr, "...")
+    archive_raw <- cbbdata::cbd_torvik_ratings_archive(year = yr)
+    archive_raw <- as.data.frame(archive_raw, stringsAsFactors = FALSE)
+    if (ncol(archive_raw) == 0L) {
+      stop("CBBData ratings archive returned no columns for ", yr, ".")
+    }
+    write_csv_atomic(archive_raw, archive_file)
+    message("Saved raw ratings archive immediately: ", archive_file)
+  } else {
+    message("Using cached raw ratings archive for ", yr, ": ", archive_file)
+  }
+
+  games_file <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
+  if (!file.exists(games_file) || refresh_torvik) {
+    message("Downloading CBBData game stats for ", yr, "...")
+    games_raw <- cbbdata::cbd_torvik_game_stats(year = yr)
+    games_raw <- as.data.frame(games_raw, stringsAsFactors = FALSE)
+    if (ncol(games_raw) == 0L) {
+      stop("CBBData game stats returned no columns for ", yr, ".")
+    }
+    write_csv_atomic(games_raw, games_file)
+    message("Saved raw game stats immediately: ", games_file)
+  } else {
+    message("Using cached raw game stats for ", yr, ": ", games_file)
+  }
+}
+
 # ---------------------------------------------------------------------------
 # 5. Cache the NCAA's official Division I conference-history record book
 # ---------------------------------------------------------------------------
