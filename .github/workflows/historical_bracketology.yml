@@ -40,6 +40,10 @@ jobs:
         run: |
           Rscript -e 'remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")'
 
+      - name: Parse-check both bracketology scripts before data collection
+        run: |
+          Rscript -e 'invisible(parse(file = "historical_bracketology.R")); invisible(parse(file = "mbb_bracket.R")); cat("R syntax checks passed.\\n")'
+
       - name: Run historical data collection, AQ labeling, and model training
         run: Rscript historical_bracketology.R
 
