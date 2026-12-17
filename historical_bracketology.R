@@ -125,7 +125,6 @@ write_binary_atomic <- function(bytes, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   temp_path <- paste0(path, ".tmp")
   con <- file(temp_path, open = "wb")
-  on.exit(close(con), add = TRUE)
   writeBin(bytes, con)
   close(con)
   if (file.exists(path)) unlink(path)
