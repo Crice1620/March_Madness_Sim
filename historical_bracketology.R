@@ -5,7 +5,7 @@
 #
 # Set REFRESH_HISTORICAL=TRUE to redownload source files.
 
-pkgs <- c("httr2","rvest","xml2","dplyr","readr","stringr","jsonlite","purrr","tibble")
+pkgs <- c("httr2","rvest","xml2","chromote","dplyr","readr","stringr","jsonlite","purrr","tibble")
 missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]
 if (length(missing)) install.packages(missing, repos="https://cloud.r-project.org")
 missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly=TRUE)]
@@ -27,6 +27,41 @@ dir.create(model_dir,recursive=TRUE,showWarnings=FALSE)
 refresh <- identical(toupper(Sys.getenv("REFRESH_HISTORICAL","FALSE")),"TRUE")
 ua <- "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0 Safari/537.36"
 
+render_html <- function(url) {
+  if (!requireNamespace("chromote", quietly=TRUE))
+    stop("NCAA page requires browser rendering, but package chromote is not installed.")
+  browser <- chromote::ChromoteSession$new()
+  on.exit(try(browser$close(),silent=TRUE),add=TRUE)
+  browser$Page$navigate(url)
+  Sys.sleep(4)
+  result <- browser$Runtime$evaluate("document.documentElement.outerHTML")
+  html <- result$result$value
+  if (is.null(html) || !nzchar(html)) stop("Browser returned an empty page for ",url)
+  html
+}
+
+get_page_html <- function(url, page_type=c("ranking","index")) {
+  page_type <- match.arg(page_type)
+  html <- tryCatch(get_text(url),error=function(e) "")
+  valid <- FALSE
+  if (nzchar(html)) {
+    doc <- tryCatch(xml2::read_html(html),error=function(e) NULL)
+    if (!is.null(doc)) {
+      if (page_type=="index") {
+        valid <- length(rvest::html_elements(doc,"a[href*='/selection_rankings/nitty_gritties/']"))>0L
+      } else {
+        tb <- rvest::html_elements(doc,"table#selection_rankings_nitty_gritty_data_table tbody tr")
+        valid <- length(tb)>=300L
+      }
+    }
+  }
+  if (!valid) {
+    message("Using headless browser rendering for NCAA page: ",url)
+    html <- render_html(url)
+  }
+  html
+}
+
 get_text <- function(url) {
   z <- httr2::request(url) |>
     httr2::req_user_agent(ua) |>
@@ -42,7 +77,7 @@ team_key <- function(x) {
   x <- gsub("&"," and ",x,fixed=TRUE)
   x <- gsub("[’']","",x)
   x <- gsub("[^a-z0-9]+"," ",x)
-  x <- trimws(gsub("\\\\s+"," ",x))
+  x <- trimws(gsub("\\s+"," ",x))
   a <- c("university of connecticut"="connecticut","uconn"="connecticut",
          "ole miss"="mississippi","mississippi rebels"="mississippi",
          "mcneese state"="mcneese st","mcneese"="mcneese st",
@@ -57,7 +92,7 @@ team_key <- function(x) {
 }
 
 parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x),"^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$")
+  m <- stringr::str_match(as.character(x),"^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
   tibble(wins=as.numeric(m[,2]),losses=as.numeric(m[,3]))
 }
 
@@ -67,8 +102,10 @@ find_rank_id <- function(index_html,target) {
   if (!length(aa)) stop("NCAA rankings index has no nitty-gritty links.")
   x <- purrr::map_dfr(aa,function(a) {
     href <- rvest::html_attr(a,"href")
-    context <- paste(rvest::html_text2(a),rvest::html_text2(rvest::html_parent(a)))
-    id <- stringr::str_match(href,"nitty_gritties/(\\\\d+)")[,2]
+    row <- rvest::html_element(a,xpath="ancestor::tr[1]")
+    row_text <- if(inherits(row,"xml_missing")) "" else rvest::html_text2(row)
+    context <- paste(rvest::html_text2(a),row_text)
+    id <- stringr::str_match(href,"nitty_gritties/(\\d+)")[,2]
     tibble(id=id,context=context)
   }) |> filter(!is.na(id)) |> distinct(id,.keep_all=TRUE)
   d <- as.Date(target)
@@ -104,14 +141,16 @@ parse_net_page <- function(html,yr,date) {
   z <- as.data.frame(m,stringsAsFactors=FALSE); names(z) <- headers
   tc <- which(names(z)=="team"); if(!length(tc)) tc <- 1L
   raw_team <- z[[tc[[1]]]]
-  aq <- grepl("\\\\(AQ\\\\)",raw_team,ignore.case=TRUE)
-  teams <- trimws(gsub("\\\\s*\\\\(AQ\\\\)","",raw_team,ignore.case=TRUE))
+  aq <- grepl("\\(AQ\\)",raw_team,ignore.case=TRUE)
+  teams <- trimws(gsub("\\s*\\(AQ\\)","",raw_team,ignore.case=TRUE))
   colval <- function(rx) {
     j <- which(grepl(rx,names(z),ignore.case=TRUE))
     if(length(j)) as.character(z[[j[[1]]]]) else rep(NA_character_,nrow(z))
   }
   out <- tibble(tournament_year=as.integer(yr),selection_date=as.Date(date),
-    team=teams,team_key=team_key(teams),net_rank=seq_len(nrow(z)),is_aq=aq,
+    team=teams,team_key=team_key(teams),net_rank=if(any(grepl("^(net_?rank|rank)$",names(z),ignore.case=TRUE)))
+      suppressWarnings(as.numeric(z[[which(grepl("^(net_?rank|rank)$",names(z),ignore.case=TRUE))[1]]]))
+      else seq_len(nrow(z)),is_aq=aq,
     record=colval("^(record|overall_record)$"),
     q1=colval("^(q1|quad_?1)$"),q2=colval("^(q2|quad_?2)$"),
     q3=colval("^(q3|quad_?3)$"),q4=colval("^(q4|quad_?4)$"))
@@ -152,9 +191,9 @@ parse_bracket <- function(b,yr) {
 index_file <- file.path(hist_dir,"ncaa_nitty_gritty_index.html")
 if(refresh||!file.exists(index_file)) {
   message("Fetching NCAA historical ranking index...")
-  writeLines(get_text("https://stats.ncaa.org/selection_rankings/nitty_gritties"),index_file,useBytes=TRUE)
+  writeLines(get_page_html("https://stats.ncaa.org/selection_rankings/nitty_gritties","index"),index_file,useBytes=TRUE)
 }
-index_html <- paste(readLines(index_file,warn=FALSE,encoding="UTF-8"),collapse="\\n")
+index_html <- paste(readLines(index_file,warn=FALSE,encoding="UTF-8"),collapse="\n")
 all_years <- list()
 
 for(yr in years) {
@@ -164,7 +203,7 @@ for(yr in years) {
   if(refresh||!file.exists(net_html_file)) {
     id <- find_rank_id(index_html,dates[[ys]])
     message("Fetching ",yr," Selection Sunday NET snapshot (NCAA page ",id,")...")
-    writeLines(get_text(paste0("https://stats.ncaa.org/selection_rankings/nitty_gritties/",id)),
+    writeLines(get_page_html(paste0("https://stats.ncaa.org/selection_rankings/nitty_gritties/",id),"ranking"),
       net_html_file,useBytes=TRUE)
   }
   if(refresh||!file.exists(bracket_file)) {
@@ -172,9 +211,9 @@ for(yr in years) {
     writeLines(get_text(paste0("https://ncaa-api.henrygd.me/brackets/basketball-men/d1/",yr)),
       bracket_file,useBytes=TRUE)
   }
-  net <- parse_net_page(paste(readLines(net_html_file,warn=FALSE,encoding="UTF-8"),collapse="\\n"),
+  net <- parse_net_page(paste(readLines(net_html_file,warn=FALSE,encoding="UTF-8"),collapse="\n"),
                         yr,dates[[ys]])
-  b <- jsonlite::fromJSON(paste(readLines(bracket_file,warn=FALSE),collapse="\\n"),
+  b <- jsonlite::fromJSON(paste(readLines(bracket_file,warn=FALSE),collapse="\n"),
                           simplifyVector=FALSE)
   tourney <- parse_bracket(b,yr)
   miss <- anti_join(tourney,net,by="team_key")
