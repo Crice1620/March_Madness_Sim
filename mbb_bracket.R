@@ -33,10 +33,14 @@ suppressPackageStartupMessages({
 
 # CBBData needs persistent credentials in the environment used by the
 # external scheduler. Do not put credentials in this script or repository.
-if (!nzchar(Sys.getenv("CBD_USER")) || !nzchar(Sys.getenv("CBD_PW"))) {
+has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
+has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
+if (!has_cbb_api_key && !has_cbb_login) {
   stop(
-    "CBBData credentials are not available to this R process. Set CBD_USER and CBD_PW ",
-    "in the .Renviron/environment used by your external scheduler.",
+    "CBBData authentication is not configured. Provide either CBD_API_KEY, ",
+    "or both CBD_USER and CBD_PW, in the .Renviron/environment used by ",
+    "your external scheduler. An existing API key does not require the ",
+    "username/password variables.",
     call. = FALSE
   )
 }
