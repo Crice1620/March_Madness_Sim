@@ -153,7 +153,6 @@ if (file.exists(ratings_cache_file)) {
 } else {
   message("Retrieving current-season Torvik ratings from the daily data mirror...")
   con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
-  on.exit(DBI::dbDisconnect(con, shutdown = TRUE), add = TRUE)
 
   tryCatch(
     {
@@ -191,6 +190,7 @@ if (file.exists(ratings_cache_file)) {
       )
     ),
     error = function(e) {
+      DBI::dbDisconnect(con, shutdown = TRUE)
       stop(
         "Could not query current-season Torvik team results for ",
         season_year, ": ", conditionMessage(e),
@@ -199,6 +199,7 @@ if (file.exists(ratings_cache_file)) {
       )
     }
   )
+  DBI::dbDisconnect(con, shutdown = TRUE)
 
   if (!nrow(fresh_ratings) || !all(c(
     "team", "conf", "barthag", "adj_o", "adj_d", "adj_t", "wab",
@@ -242,6 +243,12 @@ fresh_ratings <- fresh_ratings |>
       NA_real_,
       conf_wins / (conf_wins + conf_losses)
     ),
+    overall_win_pct = if_else(
+      is.na(wins) | is.na(losses) | wins + losses == 0,
+      NA_real_,
+      as.numeric(wins) / (as.numeric(wins) + as.numeric(losses))
+    ),
+    leader_win_pct = coalesce(conf_win_pct, overall_win_pct),
     as_of_date = as.Date(as_of_date)
   ) |>
   filter(!is.na(team_key), nzchar(team_key)) |>
@@ -365,12 +372,12 @@ ratings <- ratings |>
 # Torvik table. This avoids a second scraping endpoint and guarantees that
 # conference records and efficiency ratings use the same season snapshot.
 conference_leaders <- fresh_ratings |>
-  filter(!is.na(conf), !is.na(conf_win_pct)) |>
+  filter(!is.na(conf), !is.na(leader_win_pct)) |>
   group_by(conf) |>
-  arrange(desc(conf_win_pct), desc(fresh_barthag), .by_group = TRUE) |>
+  arrange(desc(leader_win_pct), desc(fresh_barthag), .by_group = TRUE) |>
   slice_head(n = 1) |>
   ungroup() |>
-  select(team, team_key, conf, conf_win_pct, fresh_barthag)
+  select(team, team_key, conf, leader_win_pct, fresh_barthag)
 
 if (nrow(conference_leaders) != 32L) {
   stop(
