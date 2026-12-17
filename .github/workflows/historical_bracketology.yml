@@ -34,7 +34,7 @@ jobs:
 
       - name: Install CRAN packages
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite", "httr2", "remotes"), dependencies = TRUE)'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite", "remotes", "hoopR"), dependencies = TRUE)'
 
       - name: Install CBBData from GitHub
         run: |
@@ -45,7 +45,7 @@ jobs:
 
       # This step deliberately runs even if Rscript fails. If one or more
       # Torvik downloads were saved before a later error, commit those raw
-      # files so the next run does not call CBBData for those seasons again.
+      # files so the next run does not download those seasons again.
       - name: Commit cached raw data and any completed outputs
         if: always()
         shell: bash
