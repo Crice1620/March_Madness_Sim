@@ -626,6 +626,7 @@ field <- field |>
     team, overall_seed, regional_seed, region, bid_type, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
+    conf, conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
     net, t_rank, barthag, wab, q1_wins, q2_wins, q3q4_losses,
     adj_o, adj_d, adj_t,
     logo, season_year, season
@@ -653,7 +654,8 @@ bubble <- ratings |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(team, status, selection_probability, predicted_seed,
-            net, t_rank, barthag, wab, conf)
+            conf, conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
+            net, t_rank, barthag, wab)
 
 readr::write_csv(field, file.path(base_dir, "bracketology_teams.csv"))
 readr::write_csv(bubble, file.path(base_dir, "bracketology_bubble.csv"))
