@@ -766,7 +766,7 @@ historical <- bind_rows(processed_by_year) |>
 # data, so the daily script can use the fitted models without a schema change.
 feature_columns <- c(
   "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
-  "conf_wins", "conf_losses", "proj_conf_wins", "proj_conf_losses"
+  "conf_wins", "conf_losses"
 )
 
 for (feature in feature_columns) {
