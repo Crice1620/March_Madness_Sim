@@ -216,7 +216,7 @@ parse_record <- function(x) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Download/cache ALL raw Torvik team sheets FIRST
+# 4. Download/cache ALL raw Torvik Selection Sunday resumes FIRST
 # ---------------------------------------------------------------------------
 
 # Do not move AQ processing or model training above this section.
@@ -225,7 +225,7 @@ for (yr in years) {
   raw_file <- file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv"))
 
   if (file.exists(raw_file) && !refresh_torvik) {
-    message("Using cached raw Torvik sheet for ", yr, ": ", raw_file)
+    message("Using cached raw Torvik Selection Sunday resume for ", yr, ": ", raw_file)
     next
   }
 
@@ -302,7 +302,7 @@ for (yr in years) {
 # ---------------------------------------------------------------------------
 
 # The PDF lists Division I conference tournament champions by season.
-# It is cached separately from the Torvik sheets and is not a CBBData call.
+# It is cached separately from the Torvik Selection Sunday resumes and is not a CBBData call.
 aq_pdf_url <- paste0(
   "https://fs.ncaa.org.s3.amazonaws.com/Docs/stats/",
   "m_basketball_RB/DI_ConfHistory.pdf"
@@ -374,7 +374,7 @@ standardize_torvik_sheet <- function(path, yr) {
 
   if (nrow(out) < 300L) {
     stop(
-      "Torvik sheet ", yr, " has only ", nrow(out),
+      "Torvik Selection Sunday resume ", yr, " has only ", nrow(out),
       " teams; expected a full Division I team list. Raw file is preserved."
     )
   }
@@ -391,7 +391,7 @@ standardize_torvik_sheet <- function(path, yr) {
   selected_n <- sum(out$selected)
   if (selected_n != 68L) {
     stop(
-      "Torvik sheet ", yr, " identifies ", selected_n,
+      "Torvik Selection Sunday resume ", yr, " identifies ", selected_n,
       " seeded tournament teams; expected 68. Raw file is preserved."
     )
   }
@@ -402,7 +402,7 @@ standardize_torvik_sheet <- function(path, yr) {
 sheets <- setNames(
   lapply(years, function(yr) {
     standardize_torvik_sheet(
-      file.path(raw_dir, paste0("torvik_sheets_", yr, ".csv")),
+      file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv")),
       yr
     )
   }),
@@ -528,7 +528,7 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
     stop(
       "Could not extract any conference tournament champions from the cached ",
       "NCAA PDF. The PDF and all Torvik raw files are preserved. Fix the parser ",
-      "and rerun; do not redownload the Torvik sheets."
+      "and rerun; do not redownload the Torvik Selection Sunday resumes."
     )
   }
 
