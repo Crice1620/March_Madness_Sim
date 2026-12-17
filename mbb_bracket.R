@@ -400,6 +400,18 @@ conference_tournament <- tibble(
   ungroup() |>
   transmute(conf, champion_team = team, champion_key = team_key(team))
 
+# By March 20 all conference tournaments should be complete. Fail
+# visibly if the export does not identify a champion in every conference.
+day_now <- as.integer(format(today_et, "%d"))
+if (month_now == 3L && day_now >= 20L &&
+    dplyr::n_distinct(conference_tournament$conf) != 32L) {
+  stop(
+    "Expected 32 completed conference tournament champions by March 20, but found ",
+    dplyr::n_distinct(conference_tournament$conf),
+    ". Check cached BartTorvik game stats and type-2 mapping before using the field."
+  )
+}
+
 # Add reproducible snapshot metadata and write atomically. Never overwrite an
 # existing date's snapshot; the first successful run for that date is retained.
 resume$season_year <- season_year
