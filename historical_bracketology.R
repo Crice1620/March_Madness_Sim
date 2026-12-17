@@ -406,16 +406,10 @@ standardize_torvik_resume <- function(path, yr) {
     found[[1]]
   }
 
-  value_num <- function(candidates, required = FALSE, label = candidates[[1]]) {
-    col <- column_alias(candidates, label, required)
+  value_num <- function(candidates) {
+    col <- column_alias(candidates, candidates[[1]], required = FALSE)
     if (is.null(col)) return(rep(NA_real_, nrow(x)))
     suppressWarnings(readr::parse_number(as.character(x[[col]])))
-  }
-
-  value_chr <- function(candidates, required = FALSE, label = candidates[[1]]) {
-    col <- column_alias(candidates, label, required)
-    if (is.null(col)) return(rep(NA_character_, nrow(x)))
-    as.character(x[[col]])
   }
 
   make_record <- function(existing_candidates, win_candidates, loss_candidates) {
@@ -423,13 +417,10 @@ standardize_torvik_resume <- function(path, yr) {
     if (!is.null(existing)) return(as.character(x[[existing]]))
     wins_col <- column_alias(win_candidates, "quadrant wins", required = FALSE)
     losses_col <- column_alias(loss_candidates, "quadrant losses", required = FALSE)
-    if (is.null(wins_col) || is.null(losses_col)) {
-      return(rep(NA_character_, nrow(x)))
-    }
+    if (is.null(wins_col) || is.null(losses_col)) return(rep(NA_character_, nrow(x)))
     wins <- suppressWarnings(readr::parse_number(as.character(x[[wins_col]])))
     losses <- suppressWarnings(readr::parse_number(as.character(x[[losses_col]])))
-    ifelse(is.na(wins) | is.na(losses), NA_character_,
-           paste0(wins, "-", losses))
+    ifelse(is.na(wins) | is.na(losses), NA_character_, paste0(wins, "-", losses))
   }
 
   team_col <- column_alias(c("team"), "team")
@@ -438,24 +429,11 @@ standardize_torvik_resume <- function(path, yr) {
   q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins")
   q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins")
   q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
-
   conf_col <- column_alias(c("conf"), "conference")
-  conf_record_col <- column_alias(
-    c("con_rec", "conf_rec", "conference_record"), "conference record"
-  )
-  projected_conf_w_col <- column_alias(
-    c("pro_con_w", "proj_conf_wins", "projected_conf_wins"),
-    "projected conference wins"
-  )
-  projected_conf_l_col <- column_alias(
-    c("pro_con_l", "proj_conf_losses", "projected_conf_losses"),
-    "projected conference losses"
-  )
-  conf_record <- parse_record(x[[conf_record_col]])
 
-  # Match cbd_torvik_current_resume()'s documented 20-column schema.
-  # Historical-only values unavailable from the Selection Sunday source are
-  # retained as NA rather than fabricated.
+  # Selection Sunday resume database and current_resume do not necessarily
+  # expose every field in every season. Build the documented current_resume
+  # schema and leave genuinely unavailable historical fields as NA.
   canonical <- tibble(
     seed = suppressWarnings(readr::parse_number(as.character(x[[seed_col]]))),
     team = trimws(as.character(x[[team_col]])),
@@ -479,18 +457,32 @@ standardize_torvik_resume <- function(path, yr) {
     adj_t_rk = value_num(c("adj_t_rk", "adjt_rk", "tempo_rank"))
   )
 
+  parse_pair <- function(z) {
+    m <- stringr::str_match(as.character(z), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
+    tibble(
+      wins = suppressWarnings(as.numeric(m[, 2])),
+      losses = suppressWarnings(as.numeric(m[, 3]))
+    )
+  }
+  q1_pair <- parse_pair(canonical$quad1)
+  q2_pair <- parse_pair(canonical$quad2)
+
   out <- canonical |>
     mutate(
       tournament_year = as.integer(yr),
       team_key = team_key(team),
       net_rank = net,
-      q1_wins = suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
-      q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
+      q1_wins = ifelse(is.na(q1_pair$wins),
+                       suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
+                       q1_pair$wins),
+      q2_wins = ifelse(is.na(q2_pair$wins),
+                       suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
+                       q2_pair$wins),
       q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]]))),
-      conf_wins = conf_record$wins,
-      conf_losses = conf_record$losses,
-      proj_conf_wins = suppressWarnings(as.numeric(x[[projected_conf_w_col]])),
-      proj_conf_losses = suppressWarnings(as.numeric(x[[projected_conf_l_col]]))
+      conf_wins = NA_real_,
+      conf_losses = NA_real_,
+      proj_conf_wins = NA_real_,
+      proj_conf_losses = NA_real_
     ) |>
     filter(
       !is.na(team), nzchar(team),
@@ -512,9 +504,6 @@ standardize_torvik_resume <- function(path, yr) {
          sum(out$selected), " seeded teams; expected ", expected_field_size, ".")
   }
 
-  # Save the historical season in the same current-resume column layout,
-  # plus explicit year and model-training fields. This is rebuilt from raw
-  # cache on every run and never changes the raw response.
   current_resume_columns <- c(
     "seed", "team", "conf", "barthag", "t_rank", "net", "elo", "resume",
     "wab_rk", "wab", "quad1", "quad2", "quad3", "quad4", "adj_o",
@@ -915,7 +904,6 @@ historical <- bind_rows(processed_by_year) |>
 # data, so the daily script can use the fitted models without a schema change.
 feature_columns <- c(
   "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
-  "conf_wins", "conf_losses", "proj_conf_wins", "proj_conf_losses",
   "t_rank", "barthag", "adj_o", "adj_d", "adj_t", "wab"
 )
 
