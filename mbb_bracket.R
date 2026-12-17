@@ -408,7 +408,7 @@ message("Using latest resume snapshot: ", latest_file)
 
 # Convert either supported resume schema into the shared historical
 # feature columns.
-if (identical(resume_source_schema, "current_resume")) {
+if (all(c("quad1", "quad2", "quad3", "quad4") %in% names(ratings))) {
   parse_quad_record <- function(x) {
     m <- stringr::str_match(
       as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
@@ -426,9 +426,12 @@ if (identical(resume_source_schema, "current_resume")) {
   ratings$q2_wins <- quad2_record$wins
   ratings$q3q4_losses <- quad3_record$losses + quad4_record$losses
 } else {
-  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q1_col]])))
-  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q2_col]])))
-  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q34_col]])))
+  q1_col <- c("q1_w", "q1w")[c("q1_w", "q1w") %in% names(ratings)][[1]]
+  q2_col <- c("q2_w", "q2w")[c("q2_w", "q2w") %in% names(ratings)][[1]]
+  q34_col <- c("q3q4_l", "q3q4l", "q3_q4_l")[c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(ratings)][[1]]
+  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[q1_col]])))
+  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[q2_col]])))
+  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings[[q34_col]])))
 }
 ratings <- ratings |>
   mutate(net_rank = suppressWarnings(readr::parse_number(as.character(net))))
