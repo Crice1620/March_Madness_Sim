@@ -14,6 +14,10 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      CBD_API_KEY: ${{ secrets.CBD_API_KEY }}
+      CBD_USER: ${{ secrets.CBD_USER }}
+      CBD_PW: ${{ secrets.CBD_PW }}
 
     steps:
       - name: Check out repository
@@ -30,25 +34,31 @@ jobs:
           sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev
 
       - name: Install R packages
-        shell: bash
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("remotes", "dplyr", "readr", "stringr", "jsonlite", "purrr"))'
-          Rscript -e 'remotes::install_github("andreweatherman/toRvik", dependencies = TRUE, upgrade = "never")'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("remotes", "dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble"), dependencies = TRUE)'
+          Rscript -e 'remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")'
+
+      - name: Check daily script syntax
+        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax check passed.\\n")'
 
       - name: Generate current bracket and bubble projections
         run: Rscript mbb_bracket.R
 
-      - name: Commit daily bracketology outputs
+      # Always commit the raw responses and any outputs produced before a
+      # later failure, so a rerun can reuse today's cached API responses.
+      - name: Commit daily raw data and bracketology outputs
+        if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p data/bracketology
           git add -A data/bracketology
           if git diff --cached --quiet; then
-            echo "No bracketology outputs changed."
+            echo "No bracketology files to commit."
           else
-            git commit -m "Update daily bracketology projections"
+            git commit -m "Update daily bracketology data and projections"
             git push
           fi
