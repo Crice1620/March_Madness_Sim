@@ -295,7 +295,83 @@ adj_d_rank_col <- first_existing(archive_latest, c("de_rank", "adj_d_rk"), requi
 adj_t_col <- first_existing(archive_latest, c("adjt", "adj_t"))
 adj_t_rank_col <- first_existing(archive_latest, c("adjt_rk", "adj_t_rk"), required = FALSE)
 wab_col <- first_existing(archive_latest, c("wab"))
-conf_record_col <- first_existing(archive_latest, c("con_rec", "conf_record", "conference_record"))
+# Conference records are derived from CBBData's season game stats rather
+# than assuming the day-to-day ratings archive contains standings fields.
+game_stats_cache_file <- file.path(
+  daily_year_dir, paste0("raw_torvik_game_stats_", date_tag, ".csv")
+)
+if (file.exists(game_stats_cache_file)) {
+  message("Using today's cached raw CBBData game stats: ", game_stats_cache_file)
+  raw_game_stats <- readr::read_csv(
+    game_stats_cache_file, show_col_types = FALSE, progress = FALSE,
+    col_types = readr::cols(.default = readr::col_character())
+  )
+} else {
+  message("Retrieving current-season CBBData game stats for conference standings...")
+  raw_game_stats <- tryCatch(
+    cbbdata::cbd_torvik_game_stats(year = season_year),
+    error = function(e) {
+      stop(
+        "CBBData game-stats request failed for ", season_year, ": ",
+        conditionMessage(e),
+        ". Today's resume and ratings archive are already cached; rerun after ",
+        "fixing the issue without repeating those requests.",
+        call. = FALSE
+      )
+    }
+  )
+  raw_game_stats <- as.data.frame(raw_game_stats, stringsAsFactors = FALSE)
+  if (ncol(raw_game_stats) == 0L) {
+    stop("CBBData game stats returned no columns; prior raw responses are cached.")
+  }
+  temp_game_stats <- paste0(game_stats_cache_file, ".tmp")
+  readr::write_csv(raw_game_stats, temp_game_stats)
+  if (!file.rename(temp_game_stats, game_stats_cache_file)) {
+    if (file.exists(temp_game_stats)) unlink(temp_game_stats)
+    stop("Could not save raw CBBData game stats immediately: ", game_stats_cache_file)
+  }
+  message("Saved raw CBBData game stats immediately: ", game_stats_cache_file)
+}
+names(raw_game_stats) <- tolower(names(raw_game_stats))
+required_game_stats <- c("date", "team", "conf", "opp_conf", "pts_scored", "pts_allowed")
+missing_game_stats <- setdiff(required_game_stats, names(raw_game_stats))
+if (length(missing_game_stats)) {
+  stop(
+    "Cached CBBData game stats are missing expected columns: ",
+    paste(missing_game_stats, collapse = ", "),
+    ". Raw response is preserved at ", game_stats_cache_file,
+    "; fix processing and rerun without another API request."
+  )
+}
+game_date <- suppressWarnings(as.Date(
+  as.character(raw_game_stats$date),
+  tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
+))
+conference_games <- tibble(
+  date = game_date,
+  team = trimws(as.character(raw_game_stats$team)),
+  conf = as.character(raw_game_stats$conf),
+  opp_conf = as.character(raw_game_stats$opp_conf),
+  points_for = suppressWarnings(as.numeric(raw_game_stats$pts_scored)),
+  points_against = suppressWarnings(as.numeric(raw_game_stats$pts_allowed))
+) |>
+  filter(
+    !is.na(date), date <= today_et,
+    !is.na(conf), nzchar(conf),
+    !is.na(opp_conf), conf == opp_conf,
+    is.finite(points_for), is.finite(points_against),
+    points_for != points_against
+  ) |>
+  group_by(team, conf) |>
+  summarise(
+    conf_wins = sum(points_for > points_against),
+    conf_losses = sum(points_for < points_against),
+    .groups = "drop"
+  ) |>
+  mutate(team_key = team_key(team)) |>
+  distinct(team_key, .keep_all = TRUE)
+
+
 
 projected_conf_w_col <- first_existing(
   archive_latest, c("pro_con_w", "proj_conf_wins", "projected_conf_wins"),
@@ -329,8 +405,8 @@ fresh_ratings <- tibble(
   fresh_adj_t = suppressWarnings(as.numeric(archive_latest[[adj_t_col]])),
   fresh_adj_t_rk = if (!is.null(adj_t_rank_col)) suppressWarnings(as.numeric(archive_latest[[adj_t_rank_col]])) else NA_real_,
   fresh_wab = suppressWarnings(as.numeric(archive_latest[[wab_col]])),
-  conf_wins = conference_record$wins,
-  conf_losses = conference_record$losses,
+  conf_wins = NA_real_,
+  conf_losses = NA_real_,
   proj_conf_wins = if (!is.null(projected_conf_w_col)) suppressWarnings(as.numeric(archive_latest[[projected_conf_w_col]])) else NA_real_,
   proj_conf_losses = if (!is.null(projected_conf_l_col)) suppressWarnings(as.numeric(archive_latest[[projected_conf_l_col]])) else NA_real_,
   as_of_date = as.character(latest_archive_date)
@@ -352,6 +428,21 @@ fresh_ratings <- tibble(
   ) |>
   filter(!is.na(team_key), nzchar(team_key)) |>
   distinct(team_key, .keep_all = TRUE)
+
+fresh_ratings <- fresh_ratings |>
+  select(-conf_wins, -conf_losses) |>
+  left_join(
+    conference_games |> select(team_key, conf_wins, conf_losses),
+    by = "team_key"
+  ) |>
+  mutate(
+    conf_games = conf_wins + conf_losses,
+    conf_win_pct = if_else(
+      !is.na(conf_games) & conf_games > 0,
+      conf_wins / conf_games,
+      NA_real_
+    )
+  )
 
 if (nrow(fresh_ratings) < 300L || dplyr::n_distinct(fresh_ratings$conf) < 30L) {
   stop(
@@ -636,10 +727,11 @@ jsonlite::write_json(
     snapshot_date = as.character(today_et),
     snapshot_file = latest_file,
     torvik_ratings_file = ratings_cache_file,
-    torvik_ratings_as_of = date_tag,
+    torvik_game_stats_file = game_stats_cache_file,
+    torvik_ratings_as_of = as.character(latest_archive_date),
     source = "CBBData cbd_torvik_current_resume plus CBBData day-to-day Torvik ratings archive",
     team_sheet_function = "cbbdata::cbd_torvik_current_resume",
-    conference_function = "CBBData ratings archive: actual and (when supplied) projected conference records",
+    conference_function = "CBBData season game stats: actual conference records; projected records from ratings archive when supplied",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     field_size = nrow(field),
