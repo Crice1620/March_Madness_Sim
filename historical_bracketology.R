@@ -327,10 +327,9 @@ for (yr in years) {
 
   checked_sheet <- raw_sheet
   names(checked_sheet) <- tolower(names(checked_sheet))
-  has_resume_schema <- all(c("team", "seed", "net") %in% names(checked_sheet)) &&
-    any(c("q1_w", "q1w") %in% names(checked_sheet)) &&
-    any(c("q2_w", "q2w") %in% names(checked_sheet)) &&
-    any(c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(checked_sheet))
+  # Validate only the basic row identity here. The resume database's exact
+  # quadrant/seed header variants are normalized in the cached-file parser.
+  has_resume_schema <- "team" %in% names(checked_sheet)
   if (nrow(checked_sheet) < 300L || !has_resume_schema) {
     stop(
       "Cached Torvik response for ", yr, " has an unexpected schema (",
@@ -424,12 +423,16 @@ standardize_torvik_resume <- function(path, yr) {
   }
 
   team_col <- column_alias(c("team"), "team")
-  seed_col <- column_alias(c("seed"), "seed")
-  net_col <- column_alias(c("net"), "NET rank")
-  q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins")
-  q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins")
-  q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
-  conf_col <- column_alias(c("conf"), "conference")
+  seed_col <- column_alias(c("seed", "ncaa_seed", "tourney_seed"), "NCAA seed")
+  net_col <- column_alias(c("net", "net_rk", "net_rank"), "NET rank")
+  q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins", required = FALSE)
+  q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins", required = FALSE)
+  q34_loss_col <- column_alias(
+    c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses", required = FALSE
+  )
+  q3_loss_col <- column_alias(c("q3_l", "q3l"), "Q3 losses", required = FALSE)
+  q4_loss_col <- column_alias(c("q4_l", "q4l"), "Q4 losses", required = FALSE)
+  conf_col <- column_alias(c("conf", "conference"), "conference")
 
   # Selection Sunday resume database and current_resume do not necessarily
   # expose every field in every season. Build the documented current_resume
@@ -472,13 +475,26 @@ standardize_torvik_resume <- function(path, yr) {
       tournament_year = as.integer(yr),
       team_key = team_key(team),
       net_rank = net,
-      q1_wins = ifelse(is.na(q1_pair$wins),
-                       suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
-                       q1_pair$wins),
-      q2_wins = ifelse(is.na(q2_pair$wins),
-                       suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
-                       q2_pair$wins),
-      q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]]))),
+      q1_wins = if (!is.null(q1_col)) {
+        ifelse(is.na(q1_pair$wins),
+               suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
+               q1_pair$wins)
+      } else q1_pair$wins,
+      q2_wins = if (!is.null(q2_col)) {
+        ifelse(is.na(q2_pair$wins),
+               suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
+               q2_pair$wins)
+      } else q2_pair$wins,
+      q3q4_losses = if (!is.null(q34_loss_col)) {
+        suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]])))
+      } else if (!is.null(q3_loss_col) && !is.null(q4_loss_col)) {
+        suppressWarnings(readr::parse_number(as.character(x[[q3_loss_col]]))) +
+          suppressWarnings(readr::parse_number(as.character(x[[q4_loss_col]])))
+      } else {
+        q3_pair <- parse_pair(make_record(c("quad3", "q3"), c("q3_w", "q3w"), c("q3_l", "q3l")))
+        q4_pair <- parse_pair(make_record(c("quad4", "q4"), c("q4_w", "q4w"), c("q4_l", "q4l")))
+        q3_pair$losses + q4_pair$losses
+      },
       conf_wins = NA_real_,
       conf_losses = NA_real_,
       proj_conf_wins = NA_real_,
