@@ -247,6 +247,7 @@ if (!is.finite(rating_match_rate) || rating_match_rate < 0.98) {
 
 resume <- resume |>
   mutate(
+    conf = fresh_conf,
     t_rank = fresh_t_rank,
     barthag = fresh_barthag,
     wab = fresh_wab,
@@ -320,7 +321,7 @@ ratings <- ratings |>
 # Use the conference abbreviations supplied by the current-season
 # toRvik ratings table; CBBData's display labels are not guaranteed to use
 # the abbreviations accepted by bart_conf_stats().
-conference_codes <- sort(unique(stats::na.omit(ratings$fresh_conf)))
+conference_codes <- sort(unique(stats::na.omit(ratings$conf)))
 conference_codes <- conference_codes[nzchar(conference_codes)]
 conference_tables <- purrr::map_dfr(conference_codes, function(conf_code) {
   x <- tryCatch(
