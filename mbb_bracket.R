@@ -159,9 +159,61 @@ if (length(missing_fresh)) {
     "."
   )
 }
+# Match by a normalized team key rather than literal spelling. Torvik
+# sources sometimes use abbreviations (e.g. St. vs State) for the same school.
+team_key <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- gsub("&", " and ", x, fixed = TRUE)
+  x <- gsub("[’']", "", x)
+  x <- gsub("[^a-z0-9]+", " ", x)
+  x <- trimws(gsub("\\s+", " ", x))
+  aliases <- c(
+    "uconn" = "connecticut",
+    "university of connecticut" = "connecticut",
+    "ole miss" = "mississippi",
+    "mississippi rebels" = "mississippi",
+    "mcneese" = "mcneese st",
+    "mcneese state" = "mcneese st",
+    "omaha" = "nebraska omaha",
+    "utah state" = "utah st",
+    "san diego state" = "san diego st",
+    "boise state" = "boise st",
+    "wichita state" = "wichita st",
+    "north carolina state" = "nc state",
+    "north carolina st" = "nc state",
+    "st marys" = "saint marys",
+    "south fla" = "south florida",
+    "north ala" = "north alabama",
+    "cal state northridge" = "csun",
+    "california state northridge" = "csun",
+    "texas a and m" = "texas am",
+    "jacksonville state" = "jacksonville st",
+    "eastern kentucky" = "eastern ky",
+    "central arkansas" = "central ark",
+    "north florida" = "north fla",
+    "long beach state" = "long beach st",
+    "cal state fullerton" = "cal st fullerton",
+    "georgia southern" = "ga southern",
+    "georgia state" = "georgia st",
+    "north carolina central" = "nc central",
+    "col of charleston" = "college of charleston",
+    "east tennessee state" = "etsu",
+    "east tennessee st" = "etsu",
+    "uncw" = "unc wilmington",
+    "liu brooklyn" = "liu",
+    "long island" = "liu"
+  )
+  idx <- match(x, names(aliases))
+  x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
+  x
+}
+
+resume$team_key <- team_key(resume$team)
 fresh_ratings <- fresh_ratings |>
   transmute(
     team = trimws(as.character(team)),
+    team_key = team_key(team),
+    fresh_conf = as.character(conf),
     fresh_t_rank = as.numeric(barthag_rk),
     fresh_barthag = as.numeric(barthag),
     fresh_wab = as.numeric(wab),
@@ -172,11 +224,11 @@ fresh_ratings <- fresh_ratings |>
     fresh_adj_t = as.numeric(adj_t),
     fresh_adj_t_rk = as.numeric(adj_t_rk)
   ) |>
-  filter(!is.na(team), nzchar(team)) |>
-  distinct(team, .keep_all = TRUE)
+  filter(!is.na(team_key), nzchar(team_key)) |>
+  distinct(team_key, .keep_all = TRUE)
 
 resume <- resume |>
-  left_join(fresh_ratings, by = "team")
+  left_join(fresh_ratings, by = "team_key")
 
 rating_match_rate <- mean(!is.na(resume$fresh_t_rank))
 if (!is.finite(rating_match_rate) || rating_match_rate < 0.98) {
@@ -201,7 +253,7 @@ resume <- resume |>
     adj_t = fresh_adj_t,
     adj_t_rk = fresh_adj_t_rk
   ) |>
-  select(-starts_with("fresh_"))
+  select(-starts_with("fresh_"), -team_key)
 
 # Add reproducible snapshot metadata and write atomically. Never overwrite an
 # existing date's snapshot; the first successful run for that date is retained.
@@ -261,7 +313,11 @@ ratings <- ratings |>
 # Identify current conference leaders. This is the provisional AQ list until
 # conference tournaments produce actual champions. Standings are separate
 # from the resume snapshot, so no resume rank is misrepresented as a title.
-conference_codes <- sort(unique(stats::na.omit(ratings$conf)))
+# Use the conference abbreviations supplied by the current-season
+# toRvik ratings table; CBBData's display labels are not guaranteed to use
+# the abbreviations accepted by bart_conf_stats().
+conference_codes <- sort(unique(stats::na.omit(ratings$fresh_conf)))
+conference_codes <- conference_codes[nzchar(conference_codes)]
 conference_tables <- purrr::map_dfr(conference_codes, function(conf_code) {
   x <- tryCatch(
     toRvik::bart_conf_stats(year = season_year, conf = conf_code),
@@ -277,6 +333,7 @@ conference_tables <- purrr::map_dfr(conference_codes, function(conf_code) {
   }
   x |>
     mutate(
+      team_key = team_key(team),
       conf = conf_code,
       conf_win_pct = {
         m <- stringr::str_match(as.character(conf_rec),
@@ -294,14 +351,14 @@ conference_leaders <- conference_tables |>
   arrange(desc(conf_win_pct), desc(conf_barthag), .by_group = TRUE) |>
   slice_head(n = 1) |>
   ungroup() |>
-  select(team, conf, conf_win_pct, conf_barthag) |>
+  select(team, team_key, conf, conf_win_pct, conf_barthag) |>
   distinct(conf, .keep_all = TRUE)
 if (nrow(conference_leaders) != 32L) {
   stop("Expected 32 conference leaders but found ", nrow(conference_leaders),
        ". Do not generate a bracket with an incomplete provisional AQ list.")
 }
 ratings <- ratings |>
-  left_join(conference_leaders |> transmute(team, is_auto = TRUE), by = "team") |>
+  left_join(conference_leaders |> transmute(team_key, is_auto = TRUE), by = "team_key") |>
   mutate(is_auto = if_else(is.na(is_auto), FALSE, is_auto))
 
 # Match the model's historical feature schema and impute with training medians.
