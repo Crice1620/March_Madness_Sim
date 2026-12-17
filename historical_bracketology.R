@@ -816,6 +816,9 @@ selection_model <- stats::glm(
 if (!isTRUE(selection_model$converged)) {
   stop("At-large selection model did not converge.")
 }
+if (any(!is.finite(stats::coef(selection_model)))) {
+  stop("At-large selection model contains non-finite coefficients.")
+}
 
 # Stage 2: train seed prediction only on the 68 actual tournament teams
 # from each historical season.
