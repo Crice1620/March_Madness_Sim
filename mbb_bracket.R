@@ -232,28 +232,35 @@ if (nrow(field) != 76L) {
   stop("Expected a 76-team field but generated ", nrow(field), " unique teams.")
 }
 
-# Allocate the 76 teams into four balanced regions using predicted seed,
-# then selection probability as a tie-breaker. The top 60 receive byes;
-# the bottom 16 are marked as First Four participants.
+# Rank all 76 teams on one overall seed list before regional placement.
+# The 12 lowest-ranked automatic qualifiers and 12 lowest-ranked at-large
+# teams enter the 12-game Opening Round (six AQ games, six at-large games).
+# The remaining 52 teams receive direct places in the 64-team first round.
 regions <- c("South", "Midwest", "East", "West")
+
 field <- field %>%
   arrange(predicted_seed, desc(selection_probability), team) %>%
+  group_by(bid_type) %>%
   mutate(
-    overall_order = row_number(),
-    region = regions[((overall_order - 1L) %% 4L) + 1L]
+    bid_type_rank = row_number(),
+    bid_type_n = n(),
+    opening_round = bid_type_rank > bid_type_n - 12L
+  ) %>%
+  ungroup() %>%
+  arrange(predicted_seed, desc(selection_probability), team) %>%
+  mutate(
+    overall_seed = row_number(),
+    # Interleave the overall list across regions to balance the top of the bracket.
+    region = regions[((overall_seed - 1L) %% 4L) + 1L]
   ) %>%
   group_by(region) %>%
-  arrange(predicted_seed, desc(selection_probability), .by_group = TRUE) %>%
+  arrange(overall_seed, .by_group = TRUE) %>%
   mutate(
-    regional_order = row_number(),
-    seed = if_else(regional_order <= 15L, regional_order, 16L),
-    opening_round = regional_order > 15L,
-    opening_round_slot = case_when(
-      regional_order == 16L ~ "First Four A",
-      regional_order == 17L ~ "First Four B",
-      regional_order == 18L ~ "First Four C",
-      regional_order == 19L ~ "First Four D",
-      TRUE ~ NA_character_
+    regional_seed = row_number(),
+    opening_round_slot = if_else(
+      opening_round,
+      paste0("Opening Round - ", bid_type),
+      NA_character_
     )
   ) %>%
   ungroup() %>%
@@ -263,13 +270,21 @@ field <- field %>%
     logo = NA_character_
   ) %>%
   select(
-    team, seed, region, bid_type, opening_round, opening_round_slot,
+    team, overall_seed, regional_seed, region, bid_type,
+    opening_round, opening_round_slot, bid_type_rank,
     selection_probability, predicted_seed,
     net, kpi, sor, res_avg, bpi, kp, sag, qual_avg,
     q1a, q1, q2, q1_2, q3, q4,
     logo, season_year, season
   ) %>%
-  arrange(factor(region, levels = regions), seed, desc(selection_probability))
+  arrange(overall_seed)
+
+if (sum(field$opening_round & field$bid_type == "Automatic") != 12L ||
+    sum(field$opening_round & field$bid_type == "At-Large") != 12L ||
+    sum(!field$opening_round) != 52L) {
+  stop("Opening Round validation failed: expected 12 AQ, 12 at-large, and 52 direct-entry teams.")
+}
+
 
 bubble <- ratings %>%
   filter(!team %in% field$team) %>%
