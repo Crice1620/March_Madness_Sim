@@ -415,40 +415,21 @@ conference_games <- game_rows |>
   mutate(team_key = team_key(team)) |>
   distinct(team_key, .keep_all = TRUE)
 
-# Compare tournament games against the full conference membership from
-# the current ratings table. Counting only teams that have already played
-# would incorrectly mark an opening-round game as a completed tournament.
-conference_sizes <- archive_latest |>
-  transmute(conf = as.character(conf), team = as.character(team)) |>
-  filter(!is.na(conf), nzchar(conf), !is.na(team), nzchar(team)) |>
-  distinct(conf, team) |>
-  count(conf, name = "conference_teams")
-
-conference_tournament_games <- game_rows |>
-  filter(is_conf_tournament, !is.na(game_id), nzchar(game_id))
-
-conference_tournament <- conference_tournament_games |>
+# In a single-elimination conference tournament, the eventual champion
+# is the only team with tournament wins and zero tournament losses. This
+# works with limited-field tournaments and first-round byes; it does not
+# assume every member of the conference participates.
+conference_tournament <- game_rows |>
+  filter(is_conf_tournament, !is.na(game_id), nzchar(game_id)) |>
   group_by(conf, team) |>
   summarise(
     tournament_wins = sum(points_for > points_against),
     tournament_losses = sum(points_for < points_against),
     .groups = "drop"
   ) |>
+  filter(tournament_wins > 0L, tournament_losses == 0L) |>
   group_by(conf) |>
-  mutate(
-    tournament_games = n_distinct(
-      conference_tournament_games$game_id[
-        conference_tournament_games$conf == first(conf)
-      ]
-    )
-  ) |>
-  ungroup() |>
-  left_join(conference_sizes, by = "conf") |>
-  mutate(tournament_complete = tournament_games == conference_teams - 1L) |>
-  filter(tournament_complete) |>
-  arrange(conf, tournament_losses, desc(tournament_wins), team) |>
-  group_by(conf) |>
-  slice_head(n = 1) |>
+  filter(n() == 1L) |>
   ungroup() |>
   transmute(
     conf,
