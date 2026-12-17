@@ -324,11 +324,19 @@ ratings <- ratings |>
 conference_codes <- sort(unique(stats::na.omit(ratings$conf)))
 conference_codes <- conference_codes[nzchar(conference_codes)]
 conference_tables <- purrr::map_dfr(conference_codes, function(conf_code) {
-  # toRvik's current validation list still calls the former WAC code "WAC".
-  # Beginning in 2026-27, that league is branded as the UAC. Use the legacy
-  # endpoint code only for retrieval; retain the actual current conference
-  # code in the output and validate the resulting team matches below.
-  lookup_conf_code <- if (identical(conf_code, "UAC")) "WAC" else conf_code
+  # The installed toRvik release validates its historical conference
+  # abbreviations. Translate 2026-27 branding back to the endpoint codes:
+  # UAC -> WAC, Metro -> MAAC, and Pac-12 -> P12. The current team list and
+  # ratings retain their modern labels; this mapping is only for the lookup.
+  lookup_conf_code <- dplyr::recode(
+    conf_code,
+    "UAC" = "WAC",
+    "United" = "WAC",
+    "Metro" = "MAAC",
+    "Pac-12" = "P12",
+    "PAC-12" = "P12",
+    .default = conf_code
+  )
 
   x <- tryCatch(
     toRvik::bart_conf_stats(year = season_year, conf = lookup_conf_code),
