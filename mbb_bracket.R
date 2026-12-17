@@ -459,6 +459,63 @@ conference_leaders <- fresh_ratings |>
   slice_head(n = 1) |>
   ungroup()
 
+# Optional manual overrides let an actual conference tournament champion
+# replace the regular-season leader without scraping or reconstructing games.
+# Leave this file empty during the regular season; add conf/team/reason rows
+# as tournaments finish.
+current_aq_override_file <- file.path(
+  base_dir, "processed", "current_aq_overrides.csv"
+)
+dir.create(dirname(current_aq_override_file), recursive = TRUE, showWarnings = FALSE)
+if (!file.exists(current_aq_override_file)) {
+  readr::write_csv(
+    tibble(conf = character(), team = character(), reason = character()),
+    current_aq_override_file
+  )
+}
+current_aq_overrides <- readr::read_csv(
+  current_aq_override_file,
+  col_types = readr::cols(.default = readr::col_character()),
+  show_col_types = FALSE
+)
+if (nrow(current_aq_overrides)) {
+  required_override_columns <- c("conf", "team", "reason")
+  missing_override_columns <- setdiff(required_override_columns, names(current_aq_overrides))
+  if (length(missing_override_columns)) {
+    stop(
+      "Current AQ override file is missing columns: ",
+      paste(missing_override_columns, collapse = ", "),
+      ". Expected conf, team, reason."
+    )
+  }
+  current_aq_overrides <- current_aq_overrides |>
+    mutate(
+      conf = trimws(conf),
+      team = trimws(team),
+      team_key = team_key(team)
+    )
+  if (anyDuplicated(current_aq_overrides$conf)) {
+    stop("Current AQ override file has more than one champion for a conference.")
+  }
+  override_matches <- current_aq_overrides |>
+    left_join(fresh_ratings |> select(team_key, actual_conf = conf), by = "team_key")
+  if (any(is.na(override_matches$actual_conf)) ||
+      any(override_matches$actual_conf != override_matches$conf)) {
+    bad <- override_matches |>
+      filter(is.na(actual_conf) | actual_conf != conf)
+    stop(
+      "Current AQ override team/conference mismatch: ",
+      paste(paste0(bad$conf, "=", bad$team), collapse = "; "),
+      ". Check spelling and conference abbreviations."
+    )
+  }
+  overridden_leaders <- current_aq_overrides |>
+    left_join(fresh_ratings, by = c("team_key", "conf"))
+  conference_leaders <- conference_leaders |>
+    filter(!conf %in% current_aq_overrides$conf) |>
+    bind_rows(overridden_leaders)
+}
+
 if (nrow(conference_leaders) != 32L) {
   stop(
     "Expected 32 conference leaders for the 32 automatic bids, but found ",
