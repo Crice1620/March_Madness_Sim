@@ -122,17 +122,8 @@ regions <- c("East", "West", "South", "Midwest")
 # database fallback instead of opening an interactive login prompt.
 has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
 has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
-if (!has_cbb_api_key && has_cbb_login) {
-  tryCatch(
-    cbbdata::cbd_login(),
-    error = function(e) {
-      message(
-        "CBBData login failed (", conditionMessage(e),
-        "); the script will try the public resume database fallback."
-      )
-    }
-  )
-}
+# cbd_torvik_current_resume() accepts either CBD_API_KEY or CBD_USER/CBD_PW.
+# No interactive login prompt is used by this scheduled script.
 
 # College basketball seasons are labeled by ending year.
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
@@ -176,7 +167,7 @@ if (file.exists(raw_resume_file)) {
   )
 } else {
   message("Retrieving current Bart Torvik resume via cbd_torvik_current_resume()...")
-  use_current_resume <- nzchar(Sys.getenv("CBD_API_KEY"))
+  use_current_resume <- has_cbb_api_key || has_cbb_login
   raw_resume <- if (use_current_resume) {
     tryCatch(
       cbbdata::cbd_torvik_current_resume(),
