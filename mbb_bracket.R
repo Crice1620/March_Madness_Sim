@@ -415,6 +415,15 @@ if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 
+# Build a 76-team field as 64 main-bracket slots: 52 direct-entry
+# teams plus 12 play-in games (24 teams).
+automatic <- automatic |>
+  arrange(desc(selection_probability), predicted_seed, team) |>
+  mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 20L)
+at_large <- at_large |>
+  arrange(desc(selection_probability), predicted_seed, team) |>
+  mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 32L)
+
 field <- bind_rows(
   automatic |> mutate(bid_type = "Automatic"),
   at_large |> mutate(bid_type = "At-Large")
@@ -422,43 +431,79 @@ field <- bind_rows(
   distinct(team, .keep_all = TRUE)
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
 
-regions <- c("South", "Midwest", "East", "West")
-field <- field |>
-  arrange(predicted_seed, desc(selection_probability), team) |>
+# Pair each bid type's 12 lowest-ranked teams into six games (weakest vs
+# strongest, working inward). This produces six AQ and six at-large games.
+play_in <- field |>
+  filter(opening_round) |>
   group_by(bid_type) |>
+  arrange(bid_type_rank, .by_group = TRUE) |>
   mutate(
-    bid_type_rank = row_number(),
-    bid_type_n = n(),
-    opening_round = bid_type_rank > bid_type_n - 12L
+    play_in_order = row_number(),
+    play_in_game_in_type = pmin(play_in_order, 13L - play_in_order)
   ) |>
   ungroup() |>
+  mutate(
+    game_offset = if_else(bid_type == "Automatic", 0L, 6L),
+    opening_round_game_number = game_offset + play_in_game_in_type,
+    opening_round_game = paste0(if_else(bid_type == "Automatic", "AQ", "AL"),
+                                "-", play_in_game_in_type),
+    region_index = ((opening_round_game_number - 1L) %% 4L) + 1L,
+    region = regions[region_index],
+    regional_seed = 14L + ((opening_round_game_number - 1L) %/% 4L),
+    opening_round_slot = paste0("Play-In for ", regional_seed, "-seed")
+  ) |>
+  select(team, opening_round_game, opening_round_game_number,
+         region, regional_seed, opening_round_slot)
+
+# The 52 direct-entry teams are distributed in seed order, four per seed
+# line, giving each region 13 direct-entry seeds (1-13).
+direct <- field |>
+  filter(!opening_round) |>
   arrange(predicted_seed, desc(selection_probability), team) |>
+  mutate(
+    direct_rank = row_number(),
+    region_index = ((direct_rank - 1L) %% 4L) + 1L,
+    region = regions[region_index],
+    regional_seed = ((direct_rank - 1L) %/% 4L) + 1L,
+    opening_round_game = NA_character_,
+    opening_round_game_number = NA_integer_,
+    opening_round_slot = NA_character_
+  ) |>
+  select(team, opening_round_game, opening_round_game_number,
+         region, regional_seed, opening_round_slot)
+
+field <- field |>
+  left_join(bind_rows(direct, play_in), by = "team") |>
+  arrange(match(region, regions), regional_seed, opening_round_game, team) |>
   mutate(
     overall_seed = row_number(),
-    region = regions[((overall_seed - 1L) %% 4L) + 1L]
+    logo = NA_character_,
+    season_year = season_year,
+    season = season_label
   ) |>
-  group_by(region) |>
-  arrange(overall_seed, .by_group = TRUE) |>
-  mutate(
-    regional_seed = row_number(),
-    opening_round_slot = if_else(opening_round,
-      paste0("Opening Round - ", bid_type), NA_character_)
-  ) |>
-  ungroup() |>
-  mutate(season_year = season_year, season = season_label, logo = NA_character_) |>
   select(
     team, overall_seed, regional_seed, region, bid_type, opening_round,
-    opening_round_slot, bid_type_rank, selection_probability, predicted_seed,
+    opening_round_game, opening_round_game_number, opening_round_slot,
+    bid_type_rank, selection_probability, predicted_seed,
     net, t_rank, barthag, elo, resume, wab_rk, wab,
     quad1, quad2, quad3, quad4, adj_o, adj_d, adj_t,
     logo, season_year, season
   ) |>
-  arrange(overall_seed)
+  arrange(match(region, regions), regional_seed, opening_round_game, team)
 
-if (sum(field$opening_round & field$bid_type == "Automatic") != 12L ||
-    sum(field$opening_round & field$bid_type == "At-Large") != 12L ||
-    sum(!field$opening_round) != 52L) {
-  stop("Opening Round validation failed: expected 12 AQ, 12 at-large, and 52 direct-entry teams.")
+if (
+  sum(field$opening_round & field$bid_type == "Automatic") != 12L ||
+  sum(field$opening_round & field$bid_type == "At-Large") != 12L ||
+  sum(!field$opening_round) != 52L ||
+  dplyr::n_distinct(field$opening_round_game[!is.na(field$opening_round_game)]) != 12L
+) {
+  stop("Opening Round validation failed: expected 12 AQ teams, 12 at-large teams, 52 direct-entry teams, and 12 play-in games.")
+}
+slot_audit <- field |>
+  distinct(region, regional_seed) |>
+  count(region, name = "slots")
+if (nrow(slot_audit) != 4L || any(slot_audit$slots != 16L)) {
+  stop("Regional slot validation failed: expected 16 bracket slots per region.")
 }
 
 bubble <- ratings |>
