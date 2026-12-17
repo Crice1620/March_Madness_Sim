@@ -548,7 +548,8 @@ resume <- resume |>
       select(
         team_key, fresh_conf = conf, fresh_t_rank, fresh_barthag,
         fresh_wab, fresh_adj_o, fresh_adj_o_rk, fresh_adj_d,
-        fresh_adj_d_rk, fresh_adj_t, fresh_adj_t_rk
+        fresh_adj_d_rk, fresh_adj_t, fresh_adj_t_rk,
+        conf_wins, conf_losses, proj_conf_wins, proj_conf_losses
       ),
     by = "team_key"
   )
@@ -624,10 +625,9 @@ for (q in c("quad1", "quad2", "quad3", "quad4")) {
   ratings[[paste0("q", sub("quad", "", q), "_wins")]] <- rec$wins
   ratings[[paste0("q", sub("quad", "", q), "_losses")]] <- rec$losses
 }
-# Match the historical Selection Sunday resume database's feature schema.
-# It reports Q1 wins, Q2 wins, and combined Q3/Q4 losses.
-ratings$q1_wins <- ratings$q1_wins
-ratings$q2_wins <- ratings$q2_wins
+# Match the historical Selection Sunday model's feature schema.
+# The daily resume contributes NET/quadrant results; the dated ratings archive
+# and game stats contribute efficiencies, WAB, and conference records.
 ratings$q3q4_losses <- ratings$q3_losses + ratings$q4_losses
 ratings <- ratings |>
   mutate(
@@ -844,7 +844,7 @@ jsonlite::write_json(
     torvik_ratings_file = ratings_cache_file,
     torvik_game_stats_file = game_stats_cache_file,
     torvik_ratings_as_of = as.character(latest_archive_date),
-    source = "CBBData cbd_torvik_current_resume plus CBBData day-to-day Torvik ratings archive",
+    source = "CBBData cbd_torvik_current_resume plus dated CBBData ratings archive and game stats",
     team_sheet_function = "cbbdata::cbd_torvik_current_resume",
     conference_function = "CBBData game stats: regular-season conference records; completed conf_t tournaments replace regular-season leaders with champions",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
