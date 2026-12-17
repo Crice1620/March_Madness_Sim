@@ -626,7 +626,7 @@ field <- field |>
     team, overall_seed, regional_seed, region, bid_type, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
-    net, t_rank, barthag, wab, q1_w, q2_w, q3q4_l,
+    net, t_rank, barthag, wab, q1_wins, q2_wins, q3q4_losses,
     adj_o, adj_d, adj_t,
     logo, season_year, season
   ) |>
