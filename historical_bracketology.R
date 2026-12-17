@@ -358,7 +358,7 @@ for (yr in years) {
 # 6. Read raw sheets and standardize the shared model features
 # ---------------------------------------------------------------------------
 
-standardize_torvik_sheet <- function(path, yr) {
+standardize_torvik_resume <- function(path, yr) {
   x <- readr::read_csv(
     path,
     col_types = readr::cols(.default = readr::col_character()),
@@ -466,7 +466,7 @@ standardize_torvik_sheet <- function(path, yr) {
 }
 sheets <- setNames(
   lapply(years, function(yr) {
-    standardize_torvik_sheet(
+    standardize_torvik_resume(
       file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv")),
       yr
     )
