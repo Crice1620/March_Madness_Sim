@@ -325,6 +325,7 @@ if (!is.finite(ratings_match) || ratings_match < 0.98) {
        "% of resume teams match direct BartTorvik ratings. Fix aliases first.")
 }
 resume <- resume |>
+  select(-any_of(c("conf_wins", "conf_losses", "proj_conf_wins", "proj_conf_losses"))) |>
   mutate(team_key = team_key(team)) |>
   left_join(
     fresh_ratings |>
