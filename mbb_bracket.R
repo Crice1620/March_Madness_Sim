@@ -1,6 +1,6 @@
 # Daily NCAA bracketology projection.
-# Retrieves the CBBData current resume plus same-season resume metrics, caches both,
-# then uses the latest valid snapshot to update the 76-team projection.
+# Retrieves CBBData's documented current resume and season-specific T-Rank
+# ratings, caches both raw responses, and updates the 76-team projection.
 # The external scheduler controls when this script runs; no cron is configured here.
 
 cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes")
@@ -151,6 +151,16 @@ if (!file.exists(model_file)) {
   stop("Model file not found. Run historical_bracketology.R first: ", model_file)
 }
 models <- readRDS(model_file)
+expected_feature_columns <- c(
+  "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
+  "t_rank", "barthag", "adj_o", "adj_d", "adj_t", "wab"
+)
+if (!identical(models$feature_columns, expected_feature_columns)) {
+  stop(
+    "The saved historical model uses an outdated feature schema. ",
+    "Run the updated historical_bracketology workflow first."
+  )
+}
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
 } else {
@@ -419,9 +429,9 @@ ratings <- ratings |>
            ~ suppressWarnings(as.numeric(.x)))
   )
 
-# Identify one provisional AQ per conference. Use actual conference win
-# percentage first, projected conference record when available, and BARTHAG
-# as the final tie-breaker. Before conference play starts, BARTHAG breaks ties.
+# Identify one provisional AQ per conference. The current_resume schema does
+# not expose team-level conference standings, so use best T-Rank (then BARTHAG
+# and WAB) until actual conference tournament champions are entered below.
 conference_leaders <- fresh_ratings |>
   filter(!is.na(conf), nzchar(conf)) |>
   group_by(conf) |>
