@@ -1,12 +1,12 @@
 # Historical NCAA bracketology data and model training.
 #
 # Data architecture:
-#   raw/       Untouched CBBData team-sheet downloads and NCAA source PDF.
+#   raw/       Untouched CBBData Selection Sunday resume downloads and NCAA source PDF.
 #   processed/ AQ labels, selection labels, cleaned features, training data.
 #   model/     Selection and seeding models.
 #
 # IMPORTANT:
-#   - Each CBBData season is downloaded only when its raw CSV is missing.
+#   - Each CBBData season's Selection Sunday resume is downloaded only when its raw CSV is missing.
 #   - The raw CSV is written immediately after the function returns.
 #   - All seasons are downloaded/cached BEFORE AQ parsing or model training.
 #   - Processing is rebuilt from raw files on every run, so fixes do not
@@ -222,19 +222,19 @@ parse_record <- function(x) {
 # Do not move AQ processing or model training above this section.
 # Every successful CBBData response is saved before any later processing.
 for (yr in years) {
-  raw_file <- file.path(raw_dir, paste0("torvik_sheets_", yr, ".csv"))
+  raw_file <- file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv"))
 
   if (file.exists(raw_file) && !refresh_torvik) {
     message("Using cached raw Torvik sheet for ", yr, ": ", raw_file)
     next
   }
 
-  message("Downloading CBBData Torvik team sheets for ", yr, "...")
+  message("Downloading CBBData Selection Sunday Torvik resumes for ", yr, "...")
   raw_sheet <- tryCatch(
-    cbbdata::cbd_torvik_ncaa_sheets(year = yr),
+    cbbdata::cbd_torvik_resume_database(n = 500, min_year = yr, max_year = yr),
     error = function(e) {
       stop(
-        "CBBData Torvik team-sheet retrieval failed for ", yr, ": ",
+        "CBBData Selection Sunday resume retrieval failed for ", yr, ": ",
         conditionMessage(e),
         ". No response was returned, so no raw file could be saved.",
         call. = FALSE
@@ -262,7 +262,7 @@ for (yr in years) {
   # only when deliberately replacing a cached response.
   write_csv_atomic(raw_sheet, raw_file)
   message(
-    "RAW RESPONSE SAVED immediately for ", yr, " (", nrow(raw_sheet),
+    "RAW SELECTION SUNDAY RESUME SAVED immediately for ", yr, " (", nrow(raw_sheet),
     " rows, ", ncol(raw_sheet), " columns): ", raw_file
   )
 
@@ -280,7 +280,7 @@ for (yr in years) {
   names(checked_sheet) <- tolower(names(checked_sheet))
   if (
     nrow(checked_sheet) < 300L ||
-    !all(c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4") %in% names(checked_sheet))
+    !all(c("team", "year", "seed", "net", "q1_w", "q2_w", "q3q4_l") %in% names(checked_sheet))
   ) {
     stop(
       "Cached Torvik response for ", yr, " has an unexpected schema (",
@@ -292,9 +292,9 @@ for (yr in years) {
     )
   }
 
-  # This is a BartTorvik team-sheet scrape performed by the CBBData helper,
-  # not a metered authenticated CBBData API endpoint. It is still cached
-  # exactly once per season to avoid unnecessary repeat retrievals.
+  # This is the CBBData Selection Sunday resume database, cached exactly once
+  # per season. It provides the same resume-time perspective used for model
+  # training rather than relying on a separately scraped team-sheet table.
 }
 
 # ---------------------------------------------------------------------------
@@ -343,33 +343,15 @@ standardize_torvik_sheet <- function(path, yr) {
   )
   names(x) <- tolower(names(x))
 
-  required <- c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4")
+  required <- c("team", "year", "seed", "net", "q1_w", "q2_w", "q3q4_l")
   missing <- setdiff(required, names(x))
   if (length(missing)) {
     stop(
-      "Raw Torvik sheet ", yr, " is missing columns: ",
+      "Raw Selection Sunday resume ", yr, " is missing columns: ",
       paste(missing, collapse = ", "),
-      ". Raw file is preserved; no API call is needed to fix this.",
+      ". Raw file is preserved; no additional CBBData request is needed.",
       call. = FALSE
     )
-  }
-
-  find_quad_column <- function(n) {
-    candidates <- c(
-      paste0("quad_", n),
-      paste0("q", n),
-      paste0("quad", n)
-    )
-    hit <- candidates[candidates %in% names(x)]
-    if (!length(hit)) {
-      stop(
-        "Raw Torvik sheet ", yr, " is missing quadrant column ",
-        n, ". Available columns: ", paste(names(x), collapse = ", "),
-        ". Raw file is preserved.",
-        call. = FALSE
-      )
-    }
-    hit[[1]]
   }
 
   out <- tibble(
@@ -377,16 +359,11 @@ standardize_torvik_sheet <- function(path, yr) {
     team = trimws(as.character(x$team)),
     team_key = team_key(x$team),
     seed = suppressWarnings(readr::parse_number(as.character(x$seed))),
-    net_rank = suppressWarnings(readr::parse_number(as.character(x$net)))
+    net_rank = suppressWarnings(readr::parse_number(as.character(x$net))),
+    q1_wins = suppressWarnings(readr::parse_number(as.character(x$q1_w))),
+    q2_wins = suppressWarnings(readr::parse_number(as.character(x$q2_w))),
+    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x$q3q4_l)))
   )
-
-  for (q in 1:4) {
-    record_col <- find_quad_column(q)
-    rec <- parse_record(x[[record_col]])
-    out[[paste0("q", q, "_wins")]] <- rec$wins
-    out[[paste0("q", q, "_losses")]] <- rec$losses
-    out[[paste0("q", q, "_record")]] <- as.character(x[[record_col]])
-  }
 
   out <- out |>
     filter(!is.na(team), nzchar(team), !is.na(team_key), nzchar(team_key)) |>
@@ -797,10 +774,7 @@ historical <- bind_rows(processed_by_year) |>
 # data, so the daily script can use the fitted models without a schema change.
 feature_columns <- c(
   "net_rank",
-  "q1_wins", "q1_losses",
-  "q2_wins", "q2_losses",
-  "q3_wins", "q3_losses",
-  "q4_wins", "q4_losses"
+  "q1_wins", "q2_wins", "q3q4_losses"
 )
 
 for (feature in feature_columns) {
@@ -886,14 +860,14 @@ model_meta <- list(
   trained_at_utc = format(Sys.time(), tz = "UTC", usetz = TRUE),
   historical_years = as.integer(years),
   excluded_year = 2020L,
-  raw_torvik_source = "cbbdata::cbd_torvik_ncaa_sheets(year)",
+  raw_torvik_source = "cbbdata::cbd_torvik_resume_database(n=500, min_year=year, max_year=year)",
   aq_source = aq_pdf_url,
-  raw_torvik_files = paste0("raw/torvik_sheets_", years, ".csv"),
+  raw_torvik_files = paste0("raw/torvik_resumes_", years, ".csv"),
   raw_aq_source_file = "raw/ncaa_di_conference_history.pdf",
   processed_directory = "processed/",
   aq_method = paste(
     "NCAA Division I conference tournament champions, matched to the",
-    "68 seeded teams in the Torvik committee sheets; explicit overrides",
+    "68 selected teams in the Torvik Selection Sunday resume database; explicit overrides",
     "are stored in processed/aq_overrides.csv."
   ),
   selection_model = "Logistic regression; AQ teams excluded from training.",
