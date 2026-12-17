@@ -123,7 +123,15 @@ regions <- c("East", "West", "South", "Midwest")
 has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
 has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
 if (!has_cbb_api_key && has_cbb_login) {
-  cbbdata::cbd_login()
+  tryCatch(
+    cbbdata::cbd_login(),
+    error = function(e) {
+      message(
+        "CBBData login failed (", conditionMessage(e),
+        "); the script will try the public resume database fallback."
+      )
+    }
+  )
 }
 
 # College basketball seasons are labeled by ending year.
