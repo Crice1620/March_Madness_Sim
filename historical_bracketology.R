@@ -12,7 +12,7 @@
 #   - Processing is rebuilt from raw files on every run, so fixes do not
 #     require another CBBData request.
 #   - Set REFRESH_TORVIK=TRUE only when you intentionally want new raw files.
-#   - Set REFRESH_TORVIK=TRUE only to refresh cached CBBData source files.
+#   - Set REFRESH_TORVIK=TRUE only to refresh cached resume and game-stat files.
 #
 # This script intentionally has no schedule. Run it manually / annually in June.
 
@@ -671,7 +671,7 @@ for (yr in years) {
   missing_aq <- is.na(aq_match)
   if (any(missing_aq)) {
     stop(
-      "Could not match AQ recipient(s) to the Torvik team sheet for ", yr,
+      "Could not match AQ recipient(s) to the Torvik Selection Sunday resume for ", yr,
       ": ", paste(champs$aq_team[missing_aq], collapse = "; "),
       ". Add an explicit team-name alias or AQ override. Raw data is preserved."
     )
@@ -696,7 +696,7 @@ for (yr in years) {
     stop(
       "AQ count for ", yr, " is ", aq_count, "; expected ",
       unname(known_aq_counts[[ys]]),
-      ". Check the NCAA PDF parser / AQ overrides before training."
+      ". Check the BartTorvik game-type mapping / AQ overrides before training."
     )
   }
 
