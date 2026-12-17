@@ -1,5 +1,5 @@
 # Daily NCAA bracketology projection.
-# Retrieves one CBBData current resume snapshot, archives it by date,
+# Retrieves the CBBData current resume plus same-season resume metrics, caches both,
 # then uses the latest valid snapshot to update the 76-team projection.
 # The external scheduler controls when this script runs; no cron is configured here.
 
