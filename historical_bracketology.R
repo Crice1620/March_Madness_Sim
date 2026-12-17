@@ -860,6 +860,7 @@ models <- list(
   feature_columns = feature_columns,
   impute_values = impute_values,
   historical_years = years,
+  field_sizes = setNames(ifelse(years >= 2027L, 76L, 68L), years),
   aq_counts = vapply(processed_by_year, function(x) sum(x$is_aq), integer(1)),
   selection_training_rows = nrow(selection_training),
   selection_training_at_large = sum(selection_training$selected == 1L),
@@ -890,7 +891,8 @@ model_meta <- list(
   selected_non_aq = sum(selection_training$selected == 1L),
   not_selected_non_aq = sum(selection_training$selected == 0L),
   seed_training_rows = nrow(seed_training),
-  aq_counts = as.list(models$aq_counts)
+  aq_counts = as.list(models$aq_counts),
+  field_sizes = as.list(models$field_sizes)
 )
 
 jsonlite::write_json(
