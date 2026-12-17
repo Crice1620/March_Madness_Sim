@@ -117,6 +117,17 @@ team_key <- function(x) {
 
 regions <- c("East", "West", "South", "Midwest")
 
+# cbd_torvik_current_resume() checks for CBBData credentials before scraping.
+has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
+has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
+if (!has_cbb_api_key && !has_cbb_login) {
+  stop(
+    "CBBData authentication is not configured. Set CBD_API_KEY or both ",
+    "CBD_USER and CBD_PW in the environment used by the daily scheduler.",
+    call. = FALSE
+  )
+}
+
 # College basketball seasons are labeled by ending year.
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
 year_now <- as.integer(format(today_et, "%Y"))
@@ -158,11 +169,11 @@ if (file.exists(raw_resume_file)) {
     progress = FALSE
   )
 } else {
-  message("Retrieving current-season Bart Torvik resume from the live resume database...")
+  message("Retrieving current Bart Torvik resume via cbd_torvik_current_resume()...")
   raw_resume <- tryCatch(
-    cbbdata::cbd_torvik_resume_database(n = 500, min_year = season_year, max_year = season_year),
+    cbbdata::cbd_torvik_current_resume(),
     error = function(e) {
-      stop("CBBData current resume request failed: ", conditionMessage(e), call. = FALSE)
+      stop("CBBData cbd_torvik_current_resume() failed: ", conditionMessage(e), call. = FALSE)
     }
   )
   raw_resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
@@ -180,7 +191,7 @@ if (file.exists(raw_resume_file)) {
 resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
 names(resume) <- tolower(names(resume))
 required_resume_columns <- c(
-  "team", "conf", "net", "q1_w", "q2_w", "q3q4_l"
+  "team", "conf", "net", "quad1", "quad2", "quad3", "quad4"
 )
 missing_resume_columns <- setdiff(required_resume_columns, names(resume))
 if (length(missing_resume_columns)) {
@@ -378,14 +389,27 @@ latest_file <- snapshot_files[which.max(snapshot_dates)]
 ratings <- readr::read_csv(latest_file, show_col_types = FALSE)
 message("Using latest resume snapshot: ", latest_file)
 
-# The Selection Sunday resume database already supplies the
-# historical model's quadrant summary fields.
+# Convert the current-resume quadrant records into the same
+# Selection Sunday feature definitions used in historical training.
+parse_quad_record <- function(x) {
+  m <- stringr::str_match(
+    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+  )
+  tibble(
+    wins = suppressWarnings(as.numeric(m[, 2])),
+    losses = suppressWarnings(as.numeric(m[, 3]))
+  )
+}
+quad1_record <- parse_quad_record(ratings$quad1)
+quad2_record <- parse_quad_record(ratings$quad2)
+quad3_record <- parse_quad_record(ratings$quad3)
+quad4_record <- parse_quad_record(ratings$quad4)
 ratings <- ratings |>
   mutate(
     net_rank = suppressWarnings(readr::parse_number(as.character(net))),
-    q1_wins = suppressWarnings(readr::parse_number(as.character(q1_w))),
-    q2_wins = suppressWarnings(readr::parse_number(as.character(q2_w))),
-    q3q4_losses = suppressWarnings(readr::parse_number(as.character(q3q4_l)))
+    q1_wins = quad1_record$wins,
+    q2_wins = quad2_record$wins,
+    q3q4_losses = quad3_record$losses + quad4_record$losses
   )
 ratings <- ratings |>
   mutate(
@@ -599,8 +623,8 @@ jsonlite::write_json(
     torvik_ratings_file = ratings_cache_file,
     torvik_game_stats_file = game_stats_cache_file,
     torvik_ratings_as_of = date_tag,
-    source = "CBBData live resume database plus direct BartTorvik ratings via hoopR",
-    team_sheet_function = "cbbdata::cbd_torvik_resume_database + hoopR::torvik_ratings",
+    source = "CBBData cbd_torvik_current_resume plus direct BartTorvik ratings via hoopR",
+    team_sheet_function = "cbbdata::cbd_torvik_current_resume + hoopR::torvik_ratings",
     conference_function = "BartTorvik ratings con_rec and pro_con_w/pro_con_l; game-stat tournament champion check",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
