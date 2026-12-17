@@ -388,9 +388,24 @@ game_rows <- tibble(
     points_for != points_against
   )
 
+# BartTorvik game-stat type is a source label, not a guaranteed enum in
+# CBBData's dictionary. Normalize known regular-season and tournament forms,
+# and retain the raw labels in the cached file for auditing.
+game_rows <- game_rows |>
+  mutate(
+    game_type = str_replace_all(type, "[^a-z0-9]+", "_"),
+    is_conf_tournament = str_detect(
+      game_type, "conf.*(tourn|tourney|postseason|\u005ft$)"
+    ) | game_type %in% c("conf_t", "conference_tournament"),
+    is_regular_conf = (
+      str_detect(game_type, "conf") &
+        !is_conf_tournament
+    )
+  )
+
 # Regular-season standings exclude conference tournament games.
 conference_games <- game_rows |>
-  filter(type == "conf") |>
+  filter(is_regular_conf) |>
   group_by(team, conf) |>
   summarise(
     conf_wins = sum(points_for > points_against),
@@ -400,11 +415,13 @@ conference_games <- game_rows |>
   mutate(team_key = team_key(team)) |>
   distinct(team_key, .keep_all = TRUE)
 
-# A completed single-elimination conference tournament has exactly one fewer
-# completed games than participating teams. Only then do we replace the
-# regular-season leader with the tournament champion as the provisional AQ.
-conference_tournament <- game_rows |>
-  filter(type == "conf_t", !is.na(game_id), nzchar(game_id)) |>
+# A completed single-elimination conference tournament has one fewer
+# completed games than participating teams. Each game appears once per team,
+# so count unique game IDs rather than rows.
+conference_tournament_games <- game_rows |>
+  filter(is_conf_tournament, !is.na(game_id), nzchar(game_id))
+
+conference_tournament <- conference_tournament_games |>
   group_by(conf, team) |>
   summarise(
     tournament_wins = sum(points_for > points_against),
@@ -415,11 +432,8 @@ conference_tournament <- game_rows |>
   mutate(
     tournament_teams = n_distinct(team),
     tournament_games = n_distinct(
-      game_rows$game_id[
-        game_rows$type == "conf_t" &
-          game_rows$conf == first(conf) &
-          !is.na(game_rows$game_id) &
-          nzchar(game_rows$game_id)
+      conference_tournament_games$game_id[
+        conference_tournament_games$conf == first(conf)
       ]
     ),
     tournament_complete = tournament_games == tournament_teams - 1L
@@ -435,6 +449,15 @@ conference_tournament <- game_rows |>
     champion_team = team,
     champion_key = team_key(team)
   )
+
+if (month_now >= 2L && !any(game_rows$is_regular_conf)) {
+  stop(
+    "CBBData game-stat type values did not identify regular-season ",
+    "conference games. Available type values: ",
+    paste(sort(unique(game_rows$type)), collapse = ", "),
+    ". Raw game stats are cached; update the type mapping before running."
+  )
+}
 
 
 
@@ -619,6 +642,20 @@ ratings <- ratings |>
 # Identify one provisional AQ per conference. Use actual conference win
 # percentage first, projected conference record when available, and BARTHAG
 # as the final tie-breaker. Before conference play starts, BARTHAG breaks ties.
+unmatched_tournament_champions <- conference_tournament |>
+  anti_join(
+    fresh_ratings |> select(team_key, conf),
+    by = c("champion_key" = "team_key", "conf" = "conf")
+  )
+if (nrow(unmatched_tournament_champions)) {
+  stop(
+    "Completed conference tournament champion(s) could not be matched ",
+    "to the current ratings: ",
+    paste(unmatched_tournament_champions$champion_team, collapse = ", "),
+    ". Raw CBBData responses are cached; add an alias before rerunning."
+  )
+}
+
 conference_leaders <- fresh_ratings |>
   left_join(
     conference_tournament |>
