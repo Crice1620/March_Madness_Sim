@@ -393,15 +393,45 @@ standardize_torvik_resume <- function(path, yr) {
   )
   names(x) <- tolower(names(x))
 
-  column_alias <- function(candidates, label) {
+  column_alias <- function(candidates, label, required = TRUE) {
     found <- candidates[candidates %in% names(x)]
     if (!length(found)) {
-      stop("Raw Selection Sunday resume ", yr, " is missing ", label,
-           ". Available columns: ", paste(names(x), collapse = ", "),
-           ". Raw file is preserved.")
+      if (required) {
+        stop("Raw Selection Sunday resume ", yr, " is missing ", label,
+             ". Available columns: ", paste(names(x), collapse = ", "),
+             ". Raw file is preserved.")
+      }
+      return(NULL)
     }
     found[[1]]
   }
+
+  value_num <- function(candidates, required = FALSE, label = candidates[[1]]) {
+    col <- column_alias(candidates, label, required)
+    if (is.null(col)) return(rep(NA_real_, nrow(x)))
+    suppressWarnings(readr::parse_number(as.character(x[[col]])))
+  }
+
+  value_chr <- function(candidates, required = FALSE, label = candidates[[1]]) {
+    col <- column_alias(candidates, label, required)
+    if (is.null(col)) return(rep(NA_character_, nrow(x)))
+    as.character(x[[col]])
+  }
+
+  make_record <- function(existing_candidates, win_candidates, loss_candidates) {
+    existing <- column_alias(existing_candidates, "quadrant record", required = FALSE)
+    if (!is.null(existing)) return(as.character(x[[existing]]))
+    wins_col <- column_alias(win_candidates, "quadrant wins", required = FALSE)
+    losses_col <- column_alias(loss_candidates, "quadrant losses", required = FALSE)
+    if (is.null(wins_col) || is.null(losses_col)) {
+      return(rep(NA_character_, nrow(x)))
+    }
+    wins <- suppressWarnings(readr::parse_number(as.character(x[[wins_col]])))
+    losses <- suppressWarnings(readr::parse_number(as.character(x[[losses_col]])))
+    ifelse(is.na(wins) | is.na(losses), NA_character_,
+           paste0(wins, "-", losses))
+  }
+
   team_col <- column_alias(c("team"), "team")
   seed_col <- column_alias(c("seed"), "seed")
   net_col <- column_alias(c("net"), "NET rank")
@@ -410,38 +440,58 @@ standardize_torvik_resume <- function(path, yr) {
   q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
 
   conf_col <- column_alias(c("conf"), "conference")
-  conf_record_col <- column_alias(c("con_rec", "conf_rec", "conference_record"), "conference record")
-  projected_conf_w_col <- column_alias(c("pro_con_w", "proj_conf_wins", "projected_conf_wins"), "projected conference wins")
-  projected_conf_l_col <- column_alias(c("pro_con_l", "proj_conf_losses", "projected_conf_losses"), "projected conference losses")
-  barthag_col <- column_alias(c("barthag"), "BARTHAG")
-  adj_o_col <- column_alias(c("adjoe", "adj_o"), "adjusted offense")
-  adj_d_col <- column_alias(c("adjde", "adj_d"), "adjusted defense")
-  adj_t_col <- column_alias(c("adjt", "adj_t", "adj_tempo"), "adjusted tempo")
-  wab_col <- column_alias(c("wab"), "WAB")
-  t_rank_col <- column_alias(c("rank", "t_rank", "barthag_rk"), "T-Rank")
+  conf_record_col <- column_alias(
+    c("con_rec", "conf_rec", "conference_record"), "conference record"
+  )
+  projected_conf_w_col <- column_alias(
+    c("pro_con_w", "proj_conf_wins", "projected_conf_wins"),
+    "projected conference wins"
+  )
+  projected_conf_l_col <- column_alias(
+    c("pro_con_l", "proj_conf_losses", "projected_conf_losses"),
+    "projected conference losses"
+  )
   conf_record <- parse_record(x[[conf_record_col]])
 
-  out <- tibble(
-    tournament_year = as.integer(yr),
-    team = trimws(as.character(x[[team_col]])),
-    team_key = team_key(x[[team_col]]),
+  # Match cbd_torvik_current_resume()'s documented 20-column schema.
+  # Historical-only values unavailable from the Selection Sunday source are
+  # retained as NA rather than fabricated.
+  canonical <- tibble(
     seed = suppressWarnings(readr::parse_number(as.character(x[[seed_col]]))),
-    net_rank = suppressWarnings(readr::parse_number(as.character(x[[net_col]]))),
-    q1_wins = suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
-    q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
-    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]]))),
+    team = trimws(as.character(x[[team_col]])),
     conf = as.character(x[[conf_col]]),
-    conf_wins = conf_record$wins,
-    conf_losses = conf_record$losses,
-    proj_conf_wins = suppressWarnings(as.numeric(x[[projected_conf_w_col]])),
-    proj_conf_losses = suppressWarnings(as.numeric(x[[projected_conf_l_col]])),
-    t_rank = suppressWarnings(readr::parse_number(as.character(x[[t_rank_col]]))),
-    barthag = suppressWarnings(as.numeric(x[[barthag_col]])),
-    adj_o = suppressWarnings(as.numeric(x[[adj_o_col]])),
-    adj_d = suppressWarnings(as.numeric(x[[adj_d_col]])),
-    adj_t = suppressWarnings(as.numeric(x[[adj_t_col]])),
-    wab = suppressWarnings(as.numeric(x[[wab_col]]))
-  ) |>
+    barthag = value_num(c("barthag")),
+    t_rank = value_num(c("t_rank", "rank", "barthag_rk")),
+    net = suppressWarnings(readr::parse_number(as.character(x[[net_col]]))),
+    elo = value_num(c("elo")),
+    resume = value_num(c("resume")),
+    wab_rk = value_num(c("wab_rk")),
+    wab = value_num(c("wab")),
+    quad1 = make_record(c("quad1", "q1"), c("q1_w", "q1w"), c("q1_l", "q1l")),
+    quad2 = make_record(c("quad2", "q2"), c("q2_w", "q2w"), c("q2_l", "q2l")),
+    quad3 = make_record(c("quad3", "q3"), c("q3_w", "q3w"), c("q3_l", "q3l")),
+    quad4 = make_record(c("quad4", "q4"), c("q4_w", "q4w"), c("q4_l", "q4l")),
+    adj_o = value_num(c("adj_o", "adjoe")),
+    adj_o_rk = value_num(c("adj_o_rk", "adjoe_rk", "oe_rank")),
+    adj_d = value_num(c("adj_d", "adjde")),
+    adj_d_rk = value_num(c("adj_d_rk", "adjde_rk", "de_rank")),
+    adj_t = value_num(c("adj_t", "adjt", "adj_tempo")),
+    adj_t_rk = value_num(c("adj_t_rk", "adjt_rk", "tempo_rank"))
+  )
+
+  out <- canonical |>
+    mutate(
+      tournament_year = as.integer(yr),
+      team_key = team_key(team),
+      net_rank = net,
+      q1_wins = suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
+      q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
+      q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]]))),
+      conf_wins = conf_record$wins,
+      conf_losses = conf_record$losses,
+      proj_conf_wins = suppressWarnings(as.numeric(x[[projected_conf_w_col]])),
+      proj_conf_losses = suppressWarnings(as.numeric(x[[projected_conf_l_col]]))
+    ) |>
     filter(
       !is.na(team), nzchar(team),
       !str_detect(team, regex("^first teams out$", ignore_case = TRUE)),
@@ -461,6 +511,24 @@ standardize_torvik_resume <- function(path, yr) {
     stop("Torvik Selection Sunday resume ", yr, " identifies ",
          sum(out$selected), " seeded teams; expected ", expected_field_size, ".")
   }
+
+  # Save the historical season in the same current-resume column layout,
+  # plus explicit year and model-training fields. This is rebuilt from raw
+  # cache on every run and never changes the raw response.
+  current_resume_columns <- c(
+    "seed", "team", "conf", "barthag", "t_rank", "net", "elo", "resume",
+    "wab_rk", "wab", "quad1", "quad2", "quad3", "quad4", "adj_o",
+    "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk"
+  )
+  schema_output <- out |>
+    select(all_of(current_resume_columns), tournament_year,
+           team_key, net_rank, q1_wins, q2_wins, q3q4_losses,
+           conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
+           selected)
+  write_csv_atomic(
+    schema_output,
+    file.path(processed_dir, paste0("historical_resume_schema_", yr, ".csv"))
+  )
 
   out
 }
