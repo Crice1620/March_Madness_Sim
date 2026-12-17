@@ -308,14 +308,14 @@ archive_latest <- raw_torvik_archive[archive_date == latest_archive_date, , drop
 
 team_col <- first_existing(archive_latest, c("team"))
 conf_col <- first_existing(archive_latest, c("conf"))
-rank_col <- first_existing(archive_latest, c("rank", "barthag_rk", "t_rank"), label = "the BARTHAG/T-Rank rank")
+rank_col <- first_existing(archive_latest, c("rk", "rank", "barthag_rk", "t_rank"), label = "the BARTHAG/T-Rank rank")
 barthag_col <- first_existing(archive_latest, c("barthag"))
 adj_o_col <- first_existing(archive_latest, c("adjoe", "adj_o"))
 adj_o_rank_col <- first_existing(archive_latest, c("oe_rank", "adj_o_rk"), required = FALSE)
 adj_d_col <- first_existing(archive_latest, c("adjde", "adj_d"))
 adj_d_rank_col <- first_existing(archive_latest, c("de_rank", "adj_d_rk"), required = FALSE)
-adj_t_col <- first_existing(archive_latest, c("adjt", "adj_t"))
-adj_t_rank_col <- first_existing(archive_latest, c("adjt_rk", "adj_t_rk"), required = FALSE)
+adj_t_col <- first_existing(archive_latest, c("adj_tempo", "adjt", "adj_t"))
+adj_t_rank_col <- first_existing(archive_latest, c("adj_tempo_rk", "adjt_rk", "adj_t_rk"), required = FALSE)
 wab_col <- first_existing(archive_latest, c("wab"))
 # Conference records are derived from CBBData's season game stats rather
 # than assuming the day-to-day ratings archive contains standings fields.
@@ -438,14 +438,26 @@ conference_tournament <- game_rows |>
 
 
 
-projected_conf_w_col <- first_existing(
-  archive_latest, c("pro_con_w", "proj_conf_wins", "projected_conf_wins"),
+# The archive provides projected conference record as a W-L string.
+projected_conf_record_col <- first_existing(
+  archive_latest, c("proj_conf_rec", "projected_conf_record"),
   required = FALSE
 )
-projected_conf_l_col <- first_existing(
-  archive_latest, c("pro_con_l", "proj_conf_losses", "projected_conf_losses"),
-  required = FALSE
-)
+projected_conf_record <- if (!is.null(projected_conf_record_col)) {
+  m <- stringr::str_match(
+    as.character(archive_latest[[projected_conf_record_col]]),
+    "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+  )
+  tibble(
+    proj_conf_wins = suppressWarnings(as.numeric(m[, 2])),
+    proj_conf_losses = suppressWarnings(as.numeric(m[, 3]))
+  )
+} else {
+  tibble(
+    proj_conf_wins = rep(NA_real_, nrow(archive_latest)),
+    proj_conf_losses = rep(NA_real_, nrow(archive_latest))
+  )
+}
 
 fresh_ratings <- tibble(
   team = trimws(as.character(archive_latest[[team_col]])),
@@ -461,8 +473,8 @@ fresh_ratings <- tibble(
   fresh_wab = suppressWarnings(as.numeric(archive_latest[[wab_col]])),
   conf_wins = NA_real_,
   conf_losses = NA_real_,
-  proj_conf_wins = if (!is.null(projected_conf_w_col)) suppressWarnings(as.numeric(archive_latest[[projected_conf_w_col]])) else NA_real_,
-  proj_conf_losses = if (!is.null(projected_conf_l_col)) suppressWarnings(as.numeric(archive_latest[[projected_conf_l_col]])) else NA_real_,
+  proj_conf_wins = projected_conf_record$proj_conf_wins,
+  proj_conf_losses = projected_conf_record$proj_conf_losses,
   as_of_date = as.character(latest_archive_date)
 ) |>
   mutate(
