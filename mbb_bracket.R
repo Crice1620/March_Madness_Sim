@@ -173,7 +173,23 @@ if (file.exists(raw_resume_file)) {
   raw_resume <- tryCatch(
     cbbdata::cbd_torvik_current_resume(),
     error = function(e) {
-      stop("CBBData cbd_torvik_current_resume() failed: ", conditionMessage(e), call. = FALSE)
+      message(
+        "cbd_torvik_current_resume() failed (", conditionMessage(e),
+        "). Falling back to the same-season CBBData resume database."
+      )
+      tryCatch(
+        cbbdata::cbd_torvik_resume_database(
+          n = 500, min_year = season_year, max_year = season_year
+        ),
+        error = function(fallback_error) {
+          stop(
+            "Both CBBData resume sources failed. Current-resume error: ",
+            conditionMessage(e), ". Resume-database error: ",
+            conditionMessage(fallback_error),
+            call. = FALSE
+          )
+        }
+      )
     }
   )
   raw_resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
@@ -190,16 +206,19 @@ if (file.exists(raw_resume_file)) {
 }
 resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
 names(resume) <- tolower(names(resume))
-required_resume_columns <- c(
-  "team", "conf", "net", "quad1", "quad2", "quad3", "quad4"
-)
-missing_resume_columns <- setdiff(required_resume_columns, names(resume))
-if (length(missing_resume_columns)) {
+# Accept the full current-resume schema or the fallback Selection Sunday
+# resume-database schema. Convert both to one shared feature representation.
+current_resume_columns <- c("team", "conf", "net", "quad1", "quad2", "quad3", "quad4")
+database_resume_columns <- c("team", "conf", "net", "q1_w", "q2_w", "q3q4_l")
+if (all(current_resume_columns %in% names(resume))) {
+  resume_source_schema <- "current_resume"
+} else if (all(database_resume_columns %in% names(resume))) {
+  resume_source_schema <- "resume_database_fallback"
+} else {
   stop(
-    "Cached CBBData current resume is missing expected columns: ",
-    paste(missing_resume_columns, collapse = ", "),
-    ". Raw response is preserved at ", raw_resume_file,
-    "; fix the processing code and rerun without another CBBData request."
+    "Cached CBBData resume has neither supported schema. Available columns: ",
+    paste(names(resume), collapse = ", "),
+    ". Raw response is preserved at ", raw_resume_file, "."
   )
 }
 resume$team <- trimws(as.character(resume$team))
