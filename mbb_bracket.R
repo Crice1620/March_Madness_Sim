@@ -213,11 +213,18 @@ names(resume) <- tolower(names(resume))
 # Accept the full current-resume schema or the fallback Selection Sunday
 # resume-database schema. Convert both to one shared feature representation.
 current_resume_columns <- c("team", "conf", "net", "quad1", "quad2", "quad3", "quad4")
-database_resume_columns <- c("team", "conf", "net", "q1_w", "q2_w", "q3q4_l")
+database_resume_columns_present <-
+  all(c("team", "conf", "net") %in% names(resume)) &&
+  any(c("q1_w", "q1w") %in% names(resume)) &&
+  any(c("q2_w", "q2w") %in% names(resume)) &&
+  any(c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(resume))
 if (all(current_resume_columns %in% names(resume))) {
   resume_source_schema <- "current_resume"
-} else if (all(database_resume_columns %in% names(resume))) {
+} else if (database_resume_columns_present) {
   resume_source_schema <- "resume_database_fallback"
+  resume_q1_col <- c("q1_w", "q1w")[c("q1_w", "q1w") %in% names(resume)][[1]]
+  resume_q2_col <- c("q2_w", "q2w")[c("q2_w", "q2w") %in% names(resume)][[1]]
+  resume_q34_col <- c("q3q4_l", "q3q4l", "q3_q4_l")[c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(resume)][[1]]
 } else {
   stop(
     "Cached CBBData resume has neither supported schema. Available columns: ",
@@ -442,9 +449,9 @@ if (identical(resume_source_schema, "current_resume")) {
   ratings$q2_wins <- quad2_record$wins
   ratings$q3q4_losses <- quad3_record$losses + quad4_record$losses
 } else {
-  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings$q1_w)))
-  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings$q2_w)))
-  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings$q3q4_l)))
+  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q1_col]])))
+  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q2_col]])))
+  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings[[resume_q34_col]])))
 }
 ratings <- ratings |>
   mutate(net_rank = suppressWarnings(readr::parse_number(as.character(net))))
