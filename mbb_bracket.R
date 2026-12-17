@@ -117,20 +117,6 @@ team_key <- function(x) {
 
 regions <- c("East", "West", "South", "Midwest")
 
-# CBBData needs persistent credentials in the environment used by the
-# external scheduler. Do not put credentials in this script or repository.
-has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
-has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
-if (!has_cbb_api_key && !has_cbb_login) {
-  stop(
-    "CBBData authentication is not configured. Provide either CBD_API_KEY, ",
-    "or both CBD_USER and CBD_PW, in the .Renviron/environment used by ",
-    "your external scheduler. An existing API key does not require the ",
-    "username/password variables.",
-    call. = FALSE
-  )
-}
-
 # College basketball seasons are labeled by ending year.
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
 year_now <- as.integer(format(today_et, "%Y"))
@@ -215,9 +201,9 @@ if (nrow(resume) < 300L) {
        " teams; expected a full Division I resume table. Snapshot not saved.")
 }
 
-# BartTorvik current ratings are retrieved directly through hoopR. This
-# replaces the defunct CBBData ratings archive and provides current BARTHAG,
-# efficiencies, WAB, and projected conference records.
+# BartTorvik current ratings are retrieved directly through hoopR.
+# The current resume table remains the NET/quadrant source; ratings supply
+# current efficiencies, WAB, and actual/projected conference records.
 ratings_cache_file <- file.path(
   daily_year_dir, paste0("raw_torvik_ratings_", date_tag, ".csv")
 )
@@ -311,6 +297,55 @@ resume <- resume |>
     adj_t = fresh_adj_t
   ) |>
   select(-starts_with("fresh_"), -team_key)
+
+# Cache direct BartTorvik game stats for conference tournament champions.
+game_stats_cache_file <- file.path(
+  daily_year_dir, paste0("raw_torvik_game_stats_", date_tag, ".csv")
+)
+if (file.exists(game_stats_cache_file)) {
+  raw_game_stats <- readr::read_csv(
+    game_stats_cache_file, col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE, progress = FALSE
+  )
+} else {
+  raw_game_stats <- hoopR::torvik_game_stats(year = season_year)
+  raw_game_stats <- as.data.frame(raw_game_stats, stringsAsFactors = FALSE)
+  temp_game_stats <- paste0(game_stats_cache_file, ".tmp")
+  readr::write_csv(raw_game_stats, temp_game_stats)
+  if (!file.rename(temp_game_stats, game_stats_cache_file)) {
+    if (file.exists(temp_game_stats)) unlink(temp_game_stats)
+    stop("Could not save raw BartTorvik game stats immediately: ", game_stats_cache_file)
+  }
+}
+names(raw_game_stats) <- tolower(names(raw_game_stats))
+required_game_stats <- c("type", "team", "conf", "opp_conf", "result")
+missing_game_stats <- setdiff(required_game_stats, names(raw_game_stats))
+if (length(missing_game_stats)) {
+  stop("BartTorvik game stats missing: ", paste(missing_game_stats, collapse = ", "),
+       ". Raw response is preserved at ", game_stats_cache_file, ".")
+}
+game_type <- suppressWarnings(as.integer(raw_game_stats$type))
+result_code <- toupper(substr(trimws(as.character(raw_game_stats$result)), 1, 1))
+conference_tournament <- tibble(
+  type = game_type,
+  team = trimws(as.character(raw_game_stats$team)),
+  conf = trimws(as.character(raw_game_stats$conf)),
+  opp_conf = trimws(as.character(raw_game_stats$opp_conf)),
+  result = result_code
+) |>
+  filter(type == 2L, !is.na(conf), conf == opp_conf,
+         result %in% c("W", "L")) |>
+  group_by(conf, team) |>
+  summarise(
+    tournament_wins = sum(result == "W"),
+    tournament_losses = sum(result == "L"),
+    .groups = "drop"
+  ) |>
+  filter(tournament_wins > 0L, tournament_losses == 0L) |>
+  group_by(conf) |>
+  filter(n() == 1L) |>
+  ungroup() |>
+  transmute(conf, champion_team = team, champion_key = team_key(team))
 
 # Add reproducible snapshot metadata and write atomically. Never overwrite an
 # existing date's snapshot; the first successful run for that date is retained.
