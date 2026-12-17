@@ -426,7 +426,7 @@ conference_tournament <- game_rows |>
   ) |>
   ungroup() |>
   filter(tournament_complete) |>
-  arrange(conf, desc(tournament_wins), tournament_losses, team) |>
+  arrange(conf, tournament_losses, desc(tournament_wins), team) |>
   group_by(conf) |>
   slice_head(n = 1) |>
   ungroup() |>
