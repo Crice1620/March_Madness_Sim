@@ -103,7 +103,8 @@ selection_sunday_dates <- c(
   "2023" = "2023-03-12",
   "2024" = "2024-03-17",
   "2025" = "2025-03-16",
-  "2026" = "2026-03-15"
+  "2026" = "2026-03-15",
+  "2027" = "2027-03-14"
 )
 missing_selection_dates <- setdiff(as.character(years), names(selection_sunday_dates))
 if (length(missing_selection_dates)) {
@@ -415,9 +416,10 @@ standardize_torvik_resume <- function(path, yr) {
   dupes <- out |> count(team_key) |> filter(n > 1L)
   if (nrow(dupes)) stop("Duplicate normalized team keys in ", yr, ": ",
                         paste(dupes$team_key, collapse = "; "))
-  if (sum(out$selected) != 68L) {
+  expected_field_size <- if (as.integer(yr) >= 2027L) 76L else 68L
+  if (sum(out$selected) != expected_field_size) {
     stop("Torvik Selection Sunday resume ", yr, " identifies ",
-         sum(out$selected), " seeded teams; expected 68.")
+         sum(out$selected), " seeded teams; expected ", expected_field_size, ".")
   }
 
   selection_date <- as.Date(unname(selection_sunday_dates[as.character(yr)]))
@@ -617,7 +619,8 @@ known_aq_counts <- c(
   "2023" = 32L,
   "2024" = 32L,
   "2025" = 31L,
-  "2026" = 31L
+  "2026" = 31L,
+  "2027" = 32L
 )
 
 # ---------------------------------------------------------------------------
@@ -632,8 +635,9 @@ for (yr in years) {
   champs <- aq_champions |> filter(tournament_year == yr)
 
   if (!nrow(champs)) {
-    stop("No NCAA conference tournament champion rows found for ", yr, ".")
+    stop("No BartTorvik conference tournament champion rows found for ", yr, ".")
   }
+  expected_field_size <- if (yr >= 2027L) 76L else 68L
 
   # Apply only explicit exceptions. If a champion is absent from the selected
   # field and no override exists, stop rather than guessing the AQ recipient.
@@ -683,7 +687,7 @@ for (yr in years) {
   if (any(not_selected_aq)) {
     bad <- champs[not_selected_aq, , drop = FALSE]
     stop(
-      "AQ recipient(s) are not among the 68 seeded teams for ", yr, ": ",
+      "AQ recipient(s) are not among the ", expected_field_size, " seeded teams for ", yr, ": ",
       paste(bad$aq_team, collapse = "; "),
       ". Do not guess a replacement. Add/correct an AQ override."
     )
@@ -727,13 +731,13 @@ for (yr in years) {
     ) |>
     arrange(desc(selected), seed, net_rank)
 
-  if (sum(processed$selected) != 68L) {
-    stop("Selected-team count failed for ", yr, ".")
+  if (sum(processed$selected) != expected_field_size) {
+    stop("Selected-team count failed for ", yr, ": expected ", expected_field_size, ".")
   }
   if (sum(processed$is_aq) != aq_count) {
     stop("AQ labels did not reconcile for ", yr, ".")
   }
-  if (sum(processed$selected == 1L & processed$is_aq == 0L) != 68L - aq_count) {
+  if (sum(processed$selected == 1L & processed$is_aq == 0L) != expected_field_size - aq_count) {
     stop("At-large count did not reconcile for ", yr, ".")
   }
 
@@ -822,12 +826,12 @@ if (any(!is.finite(stats::coef(selection_model)))) {
   stop("At-large selection model contains non-finite coefficients.")
 }
 
-# Stage 2: train seed prediction only on the 68 actual tournament teams
-# from each historical season.
+# Stage 2: train seed prediction only on the actual tournament field
+# (68 teams through 2026; 76 teams beginning in 2027).
 seed_training <- historical |>
   filter(selected == 1L, !is.na(seed))
 
-expected_seed_rows <- length(years) * 68L
+expected_seed_rows <- sum(ifelse(years >= 2027L, 76L, 68L))
 if (nrow(seed_training) != expected_seed_rows) {
   stop(
     "Seed training has ", nrow(seed_training),
@@ -876,7 +880,7 @@ model_meta <- list(
   processed_directory = "processed/",
   aq_method = paste(
     "BartTorvik conference-tournament game results, matched to the",
-    "68 selected teams in the Torvik Selection Sunday resume database; explicit overrides",
+    "season-appropriate selected teams in the Torvik Selection Sunday resume database; explicit overrides",
     "are stored in processed/aq_overrides.csv."
   ),
   selection_model = "Logistic regression; AQ teams excluded from training.",
