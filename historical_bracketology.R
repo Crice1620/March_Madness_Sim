@@ -474,19 +474,33 @@ standardize_torvik_sheet <- function(path, yr) {
     show_col_types = FALSE, progress = FALSE
   )
   names(archive) <- tolower(names(archive))
-  archive_required <- c(
-    "date", "team", "conf", "rk", "barthag", "adj_o", "adj_o_rk",
-    "adj_d", "adj_d_rk", "adj_tempo", "adj_tempo_rk",
-    "proj_conf_rec", "wab"
-  )
-  archive_missing <- setdiff(archive_required, names(archive))
-  if (length(archive_missing)) {
-    stop("Historical ratings archive for ", yr, " is missing: ",
-         paste(archive_missing, collapse = ", "),
-         ". Raw archive is preserved; fix processing and rerun.")
+  archive_column <- function(candidates, label) {
+    found <- candidates[candidates %in% names(archive)]
+    if (!length(found)) {
+      stop(
+        "Historical ratings archive for ", yr, " is missing ", label,
+        ". Expected one of: ", paste(candidates, collapse = ", "),
+        ". Available columns: ", paste(names(archive), collapse = ", "),
+        ". Raw archive is preserved; fix processing and rerun."
+      )
+    }
+    found[[1]]
   }
+  archive_date_col <- archive_column(c("date", "as_of_date", "snapshot_date"), "snapshot date")
+  archive_team_col <- archive_column(c("team"), "team")
+  archive_conf_col <- archive_column(c("conf"), "conference")
+  archive_rank_col <- archive_column(c("rk", "rank", "barthag_rk"), "T-Rank")
+  archive_barthag_col <- archive_column(c("barthag"), "BARTHAG")
+  archive_adjo_col <- archive_column(c("adjoe", "adj_o"), "adjusted offense")
+  archive_adjo_rank_col <- archive_column(c("oe_rank", "adj_o_rk"), "adjusted offense rank")
+  archive_adjd_col <- archive_column(c("adjde", "adj_d"), "adjusted defense")
+  archive_adjd_rank_col <- archive_column(c("de_rank", "adj_d_rk"), "adjusted defense rank")
+  archive_adjt_col <- archive_column(c("adj_tempo", "adjt", "adj_t"), "adjusted tempo")
+  archive_adjt_rank_col <- archive_column(c("adj_tempo_rk", "adjt_rk", "adj_t_rk"), "adjusted tempo rank")
+  archive_proj_conf_col <- archive_column(c("proj_conf_rec", "projected_conf_record"), "projected conference record")
+  archive_wab_col <- archive_column(c("wab"), "WAB")
   archive_date <- suppressWarnings(as.Date(
-    as.character(archive$date),
+    as.character(archive[[archive_date_col]]),
     tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
   ))
   usable_archive <- archive |>
@@ -500,18 +514,18 @@ standardize_torvik_sheet <- function(path, yr) {
   archive_latest <- usable_archive |>
     filter(snapshot_date == latest_date) |>
     transmute(
-      team_key = team_key(team),
-      conf = as.character(conf),
-      t_rank = suppressWarnings(as.numeric(rk)),
-      barthag = suppressWarnings(as.numeric(barthag)),
-      adj_o = suppressWarnings(as.numeric(adj_o)),
-      adj_o_rk = suppressWarnings(as.numeric(adj_o_rk)),
-      adj_d = suppressWarnings(as.numeric(adj_d)),
-      adj_d_rk = suppressWarnings(as.numeric(adj_d_rk)),
-      adj_t = suppressWarnings(as.numeric(adj_tempo)),
-      adj_t_rk = suppressWarnings(as.numeric(adj_tempo_rk)),
-      wab = suppressWarnings(as.numeric(wab)),
-      proj_conf_rec = as.character(proj_conf_rec)
+      team_key = team_key(.data[[archive_team_col]]),
+      conf = as.character(.data[[archive_conf_col]]),
+      t_rank = suppressWarnings(as.numeric(.data[[archive_rank_col]])),
+      barthag = suppressWarnings(as.numeric(.data[[archive_barthag_col]])),
+      adj_o = suppressWarnings(as.numeric(.data[[archive_adjo_col]])),
+      adj_o_rk = suppressWarnings(as.numeric(.data[[archive_adjo_rank_col]])),
+      adj_d = suppressWarnings(as.numeric(.data[[archive_adjd_col]])),
+      adj_d_rk = suppressWarnings(as.numeric(.data[[archive_adjd_rank_col]])),
+      adj_t = suppressWarnings(as.numeric(.data[[archive_adjt_col]])),
+      adj_t_rk = suppressWarnings(as.numeric(.data[[archive_adjt_rank_col]])),
+      wab = suppressWarnings(as.numeric(.data[[archive_wab_col]])),
+      proj_conf_rec = as.character(.data[[archive_proj_conf_col]])
     ) |>
     distinct(team_key, .keep_all = TRUE)
 
