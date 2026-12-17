@@ -411,8 +411,21 @@ standardize_torvik_sheet <- function(path, yr) {
   )
   names(x) <- tolower(names(x))
 
-  required <- c("team", "year", "seed", "net", "q1_w", "q2_w", "q3q4_l")
-  missing <- setdiff(required, names(x))
+  column_alias <- function(candidates, label) {
+    found <- candidates[candidates %in% names(x)]
+    if (!length(found)) {
+      stop("Raw Selection Sunday resume ", yr, " is missing ", label,
+           ". Available columns: ", paste(names(x), collapse = ", "),
+           ". Raw file is preserved.")
+    }
+    found[[1]]
+  }
+  team_col <- column_alias(c("team"), "team")
+  seed_col <- column_alias(c("seed"), "seed")
+  net_col <- column_alias(c("net"), "NET rank")
+  q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins")
+  q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins")
+  q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
   if (length(missing)) {
     stop(
       "Raw Selection Sunday resume ", yr, " is missing columns: ",
@@ -424,13 +437,13 @@ standardize_torvik_sheet <- function(path, yr) {
 
   out <- tibble(
     tournament_year = as.integer(yr),
-    team = trimws(as.character(x$team)),
-    team_key = team_key(x$team),
-    seed = suppressWarnings(readr::parse_number(as.character(x$seed))),
-    net_rank = suppressWarnings(readr::parse_number(as.character(x$net))),
-    q1_wins = suppressWarnings(readr::parse_number(as.character(x$q1_w))),
-    q2_wins = suppressWarnings(readr::parse_number(as.character(x$q2_w))),
-    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x$q3q4_l)))
+    team = trimws(as.character(x[[team_col]])),
+    team_key = team_key(x[[team_col]]),
+    seed = suppressWarnings(readr::parse_number(as.character(x[[seed_col]]))),
+    net_rank = suppressWarnings(readr::parse_number(as.character(x[[net_col]]))),
+    q1_wins = suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
+    q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
+    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]])))
   ) |>
     filter(!is.na(team), nzchar(team), !is.na(team_key), nzchar(team_key)) |>
     mutate(
@@ -673,12 +686,18 @@ aq_champions <- extract_conference_tournament_champions(years)
 override_file <- file.path(processed_dir, "aq_overrides.csv")
 if (!file.exists(override_file)) {
   default_overrides <- tibble(
-    tournament_year = 2022L,
-    conference_champion = "Bellarmine",
-    aq_team = "Jacksonville State",
-    reason = paste(
-      "Bellarmine won the ASUN tournament but was ineligible during",
-      "its Division I reclassification; Jacksonville State received the AQ."
+    tournament_year = c(2022L, 2023L),
+    conference_champion = c("Bellarmine", "Merrimack"),
+    aq_team = c("Jacksonville State", "Fairleigh Dickinson"),
+    reason = c(
+      paste(
+        "Bellarmine won the ASUN tournament but was ineligible during",
+        "its Division I reclassification; Jacksonville State received the AQ."
+      ),
+      paste(
+        "Merrimack won the 2023 NEC tournament but was ineligible during",
+        "its Division I reclassification; Fairleigh Dickinson received the AQ."
+      )
     )
   )
   write_csv_atomic(default_overrides, override_file)
