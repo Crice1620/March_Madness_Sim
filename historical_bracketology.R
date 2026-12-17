@@ -409,6 +409,18 @@ standardize_torvik_resume <- function(path, yr) {
   q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins")
   q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
 
+  conf_col <- column_alias(c("conf"), "conference")
+  conf_record_col <- column_alias(c("con_rec", "conf_rec", "conference_record"), "conference record")
+  projected_conf_w_col <- column_alias(c("pro_con_w", "proj_conf_wins", "projected_conf_wins"), "projected conference wins")
+  projected_conf_l_col <- column_alias(c("pro_con_l", "proj_conf_losses", "projected_conf_losses"), "projected conference losses")
+  barthag_col <- column_alias(c("barthag"), "BARTHAG")
+  adj_o_col <- column_alias(c("adjoe", "adj_o"), "adjusted offense")
+  adj_d_col <- column_alias(c("adjde", "adj_d"), "adjusted defense")
+  adj_t_col <- column_alias(c("adjt", "adj_t", "adj_tempo"), "adjusted tempo")
+  wab_col <- column_alias(c("wab"), "WAB")
+  t_rank_col <- column_alias(c("rank", "t_rank", "barthag_rk"), "T-Rank")
+  conf_record <- parse_record(x[[conf_record_col]])
+
   out <- tibble(
     tournament_year = as.integer(yr),
     team = trimws(as.character(x[[team_col]])),
@@ -417,9 +429,24 @@ standardize_torvik_resume <- function(path, yr) {
     net_rank = suppressWarnings(readr::parse_number(as.character(x[[net_col]]))),
     q1_wins = suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
     q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
-    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]])))
+    q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]]))),
+    conf = as.character(x[[conf_col]]),
+    conf_wins = conf_record$wins,
+    conf_losses = conf_record$losses,
+    proj_conf_wins = suppressWarnings(as.numeric(x[[projected_conf_w_col]])),
+    proj_conf_losses = suppressWarnings(as.numeric(x[[projected_conf_l_col]])),
+    t_rank = suppressWarnings(readr::parse_number(as.character(x[[t_rank_col]]))),
+    barthag = suppressWarnings(as.numeric(x[[barthag_col]])),
+    adj_o = suppressWarnings(as.numeric(x[[adj_o_col]])),
+    adj_d = suppressWarnings(as.numeric(x[[adj_d_col]])),
+    adj_t = suppressWarnings(as.numeric(x[[adj_t_col]])),
+    wab = suppressWarnings(as.numeric(x[[wab_col]]))
   ) |>
-    filter(!is.na(team), nzchar(team), !str_detect(team, regex("^first teams out$", ignore_case = TRUE)), !is.na(team_key), nzchar(team_key)) |>
+    filter(
+      !is.na(team), nzchar(team),
+      !str_detect(team, regex("^first teams out$", ignore_case = TRUE)),
+      !is.na(team_key), nzchar(team_key)
+    ) |>
     mutate(
       selected = !is.na(seed) & seed >= 1 & seed <= 16,
       seed = if_else(selected, seed, NA_real_)
@@ -434,33 +461,6 @@ standardize_torvik_resume <- function(path, yr) {
     stop("Torvik Selection Sunday resume ", yr, " identifies ",
          sum(out$selected), " seeded teams; expected ", expected_field_size, ".")
   }
-
-  conf_col <- column_alias(c("conf"), "conference")
-  conf_record_col <- column_alias(c("con_rec", "conf_rec", "conference_record"), "conference record")
-  projected_conf_w_col <- column_alias(c("pro_con_w", "proj_conf_wins", "projected_conf_wins"), "projected conference wins")
-  projected_conf_l_col <- column_alias(c("pro_con_l", "proj_conf_losses", "projected_conf_losses"), "projected conference losses")
-  barthag_col <- column_alias(c("barthag"), "BARTHAG")
-  adj_o_col <- column_alias(c("adjoe", "adj_o"), "adjusted offense")
-  adj_d_col <- column_alias(c("adjde", "adj_d"), "adjusted defense")
-  adj_t_col <- column_alias(c("adjt", "adj_t", "adj_tempo"), "adjusted tempo")
-  wab_col <- column_alias(c("wab"), "WAB")
-  t_rank_col <- column_alias(c("rank", "t_rank", "barthag_rk"), "T-Rank")
-  conf_record <- parse_record(x[[conf_record_col]])
-
-  out <- out |>
-    mutate(
-      conf = as.character(x[[conf_col]]),
-      conf_wins = conf_record$wins,
-      conf_losses = conf_record$losses,
-      proj_conf_wins = suppressWarnings(as.numeric(x[[projected_conf_w_col]])),
-      proj_conf_losses = suppressWarnings(as.numeric(x[[projected_conf_l_col]])),
-      t_rank = suppressWarnings(readr::parse_number(as.character(x[[t_rank_col]]))),
-      barthag = suppressWarnings(as.numeric(x[[barthag_col]])),
-      adj_o = suppressWarnings(as.numeric(x[[adj_o_col]])),
-      adj_d = suppressWarnings(as.numeric(x[[adj_d_col]])),
-      adj_t = suppressWarnings(as.numeric(x[[adj_t_col]])),
-      wab = suppressWarnings(as.numeric(x[[wab_col]]))
-    )
 
   out
 }
