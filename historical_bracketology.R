@@ -47,7 +47,7 @@ if (!requireNamespace("cbbdata", quietly = TRUE)) {
   )
 }
 
-required_packages <- c(cran_packages, "cbbdata")
+required_packages <- c(cran_packages, "cbbdata", "hoopR")
 still_missing <- required_packages[
   !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
@@ -58,21 +58,6 @@ if (length(still_missing)) {
     call. = FALSE
   )
 }
-
-# The daily ratings archive and game-stats endpoints require a CBBData API key.
-# cbd_login() can populate it from CBD_USER/CBD_PW without interactive prompts.
-if (!nzchar(Sys.getenv("CBD_API_KEY"))) {
-  has_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
-  if (!has_login) {
-    stop(
-      "CBBData API authentication is missing. Set CBD_API_KEY or both ",
-      "CBD_USER and CBD_PW in your .Renviron before running historical backfill.",
-      call. = FALSE
-    )
-  }
-  cbbdata::cbd_login()
-}
-
 
 suppressPackageStartupMessages({
   library(dplyr)
@@ -361,30 +346,16 @@ for (yr in years) {
     stop("Missing Selection Sunday date for historical year ", yr, ".")
   }
 
-  archive_file <- file.path(raw_dir, paste0("torvik_ratings_archive_", yr, ".csv"))
-  if (!file.exists(archive_file) || refresh_torvik) {
-    message("Downloading CBBData daily ratings archive for ", yr, "...")
-    archive_raw <- cbbdata::cbd_torvik_ratings_archive(year = yr)
-    archive_raw <- as.data.frame(archive_raw, stringsAsFactors = FALSE)
-    if (ncol(archive_raw) == 0L) {
-      stop("CBBData ratings archive returned no columns for ", yr, ".")
-    }
-    write_csv_atomic(archive_raw, archive_file)
-    message("Saved raw ratings archive immediately: ", archive_file)
-  } else {
-    message("Using cached raw ratings archive for ", yr, ": ", archive_file)
-  }
-
   games_file <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
   if (!file.exists(games_file) || refresh_torvik) {
-    message("Downloading CBBData game stats for ", yr, "...")
-    games_raw <- cbbdata::cbd_torvik_game_stats(year = yr)
+    message("Downloading direct BartTorvik game stats via hoopR for ", yr, "...")
+    games_raw <- hoopR::torvik_game_stats(year = yr)
     games_raw <- as.data.frame(games_raw, stringsAsFactors = FALSE)
     if (ncol(games_raw) == 0L) {
       stop("CBBData game stats returned no columns for ", yr, ".")
     }
     write_csv_atomic(games_raw, games_file)
-    message("Saved raw game stats immediately: ", games_file)
+    message("Saved raw BartTorvik game stats immediately: ", games_file)
   } else {
     message("Using cached raw game stats for ", yr, ": ", games_file)
   }
@@ -468,120 +439,70 @@ standardize_torvik_sheet <- function(path, yr) {
   }
 
   selection_date <- as.Date(unname(selection_sunday_dates[as.character(yr)]))
-  archive_path <- file.path(raw_dir, paste0("torvik_ratings_archive_", yr, ".csv"))
-  archive <- readr::read_csv(
-    archive_path, col_types = readr::cols(.default = readr::col_character()),
-    show_col_types = FALSE, progress = FALSE
-  )
-  names(archive) <- tolower(names(archive))
-  archive_column <- function(candidates, label) {
-    found <- candidates[candidates %in% names(archive)]
-    if (!length(found)) {
-      stop(
-        "Historical ratings archive for ", yr, " is missing ", label,
-        ". Expected one of: ", paste(candidates, collapse = ", "),
-        ". Available columns: ", paste(names(archive), collapse = ", "),
-        ". Raw archive is preserved; fix processing and rerun."
-      )
-    }
-    found[[1]]
-  }
-  archive_date_col <- archive_column(c("date", "as_of_date", "snapshot_date"), "snapshot date")
-  archive_team_col <- archive_column(c("team"), "team")
-  archive_conf_col <- archive_column(c("conf"), "conference")
-  archive_rank_col <- archive_column(c("rk", "rank", "barthag_rk"), "T-Rank")
-  archive_barthag_col <- archive_column(c("barthag"), "BARTHAG")
-  archive_adjo_col <- archive_column(c("adjoe", "adj_o"), "adjusted offense")
-  archive_adjo_rank_col <- archive_column(c("oe_rank", "adj_o_rk"), "adjusted offense rank")
-  archive_adjd_col <- archive_column(c("adjde", "adj_d"), "adjusted defense")
-  archive_adjd_rank_col <- archive_column(c("de_rank", "adj_d_rk"), "adjusted defense rank")
-  archive_adjt_col <- archive_column(c("adj_tempo", "adjt", "adj_t"), "adjusted tempo")
-  archive_adjt_rank_col <- archive_column(c("adj_tempo_rk", "adjt_rk", "adj_t_rk"), "adjusted tempo rank")
-  archive_proj_conf_col <- archive_column(c("proj_conf_rec", "projected_conf_record"), "projected conference record")
-  archive_wab_col <- archive_column(c("wab"), "WAB")
-  archive_date <- suppressWarnings(as.Date(
-    as.character(archive[[archive_date_col]]),
-    tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
-  ))
-  usable_archive <- archive |>
-    mutate(snapshot_date = archive_date) |>
-    filter(!is.na(snapshot_date), snapshot_date <= selection_date)
-  if (!nrow(usable_archive)) {
-    stop("No historical ratings archive snapshot on/before Selection Sunday ",
-         yr, ". Raw archive is preserved.")
-  }
-  latest_date <- max(usable_archive$snapshot_date)
-  archive_latest <- usable_archive |>
-    filter(snapshot_date == latest_date) |>
-    transmute(
-      team_key = team_key(.data[[archive_team_col]]),
-      conf = as.character(.data[[archive_conf_col]]),
-      t_rank = suppressWarnings(as.numeric(.data[[archive_rank_col]])),
-      barthag = suppressWarnings(as.numeric(.data[[archive_barthag_col]])),
-      adj_o = suppressWarnings(as.numeric(.data[[archive_adjo_col]])),
-      adj_o_rk = suppressWarnings(as.numeric(.data[[archive_adjo_rank_col]])),
-      adj_d = suppressWarnings(as.numeric(.data[[archive_adjd_col]])),
-      adj_d_rk = suppressWarnings(as.numeric(.data[[archive_adjd_rank_col]])),
-      adj_t = suppressWarnings(as.numeric(.data[[archive_adjt_col]])),
-      adj_t_rk = suppressWarnings(as.numeric(.data[[archive_adjt_rank_col]])),
-      wab = suppressWarnings(as.numeric(.data[[archive_wab_col]])),
-      proj_conf_rec = as.character(.data[[archive_proj_conf_col]])
-    ) |>
-    distinct(team_key, .keep_all = TRUE)
-
-  parse_projected_record <- function(z) {
-    m <- stringr::str_match(as.character(z), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
-    tibble(
-      proj_conf_wins = suppressWarnings(as.numeric(m[, 2])),
-      proj_conf_losses = suppressWarnings(as.numeric(m[, 3]))
-    )
-  }
-  projected <- parse_projected_record(archive_latest$proj_conf_rec)
-  archive_latest <- bind_cols(archive_latest, projected) |>
-    select(-proj_conf_rec)
-
   games_path <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
   games <- readr::read_csv(
     games_path, col_types = readr::cols(.default = readr::col_character()),
     show_col_types = FALSE, progress = FALSE
   )
   names(games) <- tolower(names(games))
-  game_required <- c("date", "type", "team", "conf", "opp_conf", "pts_scored", "pts_allowed")
+  game_required <- c("date", "type", "team", "conf", "opp_conf", "result")
   game_missing <- setdiff(game_required, names(games))
   if (length(game_missing)) {
-    stop("Historical game stats for ", yr, " are missing: ",
-         paste(game_missing, collapse = ", "),
-         ". Raw game stats are preserved; fix processing and rerun.")
+    stop(
+      "Historical BartTorvik game stats for ", yr, " are missing: ",
+      paste(game_missing, collapse = ", "),
+      ". Raw game stats are preserved; fix processing and rerun."
+    )
   }
   game_date <- suppressWarnings(as.Date(
     as.character(games$date),
-    tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
+    tryFormats = c("%m/%d/%y", "%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
   ))
+  game_type <- suppressWarnings(as.integer(games$type))
+  result_code <- toupper(substr(trimws(as.character(games$result)), 1, 1))
   conference_records <- tibble(
     date = game_date,
-    type = tolower(trimws(as.character(games$type))),
+    type = game_type,
     team_key = team_key(games$team),
     conf = as.character(games$conf),
     opp_conf = as.character(games$opp_conf),
-    points_for = suppressWarnings(as.numeric(games$pts_scored)),
-    points_against = suppressWarnings(as.numeric(games$pts_allowed))
+    result = result_code
   ) |>
     filter(
-      !is.na(date), date <= selection_date, type == "conf",
+      !is.na(date), date <= selection_date, type == 1L,
       !is.na(conf), conf == opp_conf,
-      is.finite(points_for), is.finite(points_against),
-      points_for != points_against
+      result %in% c("W", "L")
     ) |>
     group_by(team_key) |>
     summarise(
-      conf_wins = sum(points_for > points_against),
-      conf_losses = sum(points_for < points_against),
+      conf_wins = sum(result == "W"),
+      conf_losses = sum(result == "L"),
       .groups = "drop"
     )
 
+  # The Selection Sunday resume database may expose projected conference
+  # records. Parse them when present; otherwise the model median-imputes them.
+  projected_w_col <- c("pro_con_w", "proj_conf_wins", "projected_conf_wins")
+  projected_l_col <- c("pro_con_l", "proj_conf_losses", "projected_conf_losses")
+  projected_w_col <- projected_w_col[projected_w_col %in% names(x)]
+  projected_l_col <- projected_l_col[projected_l_col %in% names(x)]
+  if (length(projected_w_col)) {
+    out$proj_conf_wins <- suppressWarnings(readr::parse_number(as.character(x[[projected_w_col[[1]]]])))
+  } else {
+    out$proj_conf_wins <- NA_real_
+  }
+  if (length(projected_l_col)) {
+    out$proj_conf_losses <- suppressWarnings(readr::parse_number(as.character(x[[projected_l_col[[1]]]])))
+  } else {
+    out$proj_conf_losses <- NA_real_
+  }
+
   out <- out |>
-    left_join(archive_latest, by = "team_key") |>
-    left_join(conference_records, by = "team_key")
+    left_join(conference_records, by = "team_key") |>
+    mutate(
+      conf_wins = as.numeric(conf_wins),
+      conf_losses = as.numeric(conf_losses)
+    )
 
   out
 }
@@ -925,8 +846,6 @@ historical <- bind_rows(processed_by_year) |>
 # data, so the daily script can use the fitted models without a schema change.
 feature_columns <- c(
   "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
-  "t_rank", "barthag", "wab",
-  "adj_o", "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk",
   "conf_wins", "conf_losses", "proj_conf_wins", "proj_conf_losses"
 )
 
@@ -1014,7 +933,7 @@ model_meta <- list(
   historical_years = as.integer(years),
   excluded_year = 2020L,
   raw_torvik_source = "cbbdata::cbd_torvik_resume_database(n=500, min_year=year, max_year=year)",
-  aq_source = "CBBData cbd_torvik_game_stats(type = conf_t)",
+  aq_source = "BartTorvik game stats via hoopR; game-type code 2 = conference tournament",
   raw_torvik_files = paste0("raw/torvik_resumes_", years, ".csv"),
   raw_aq_source_files = paste0("raw/torvik_game_stats_", years, ".csv"),
   processed_directory = "processed/",
