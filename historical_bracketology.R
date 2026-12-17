@@ -468,10 +468,10 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
 
       if (!in_division_one) next
 
-      # Conference headings are uppercase and end in CONFERENCE or LEAGUE.
+      # Conference headings include CONFERENCE, LEAGUE, and ASSOCIATION names.\n      # The NCAA renamed the CAA to Coastal Athletic Association, so ASSOCIATION\n      # must be recognized or its champions would inherit the prior conference.
       if (
         nchar(upper) < 90L &&
-        grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE)$", upper)
+        grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", upper)
       ) {
         current_conference <- stringr::str_to_title(stringr::str_to_lower(z))
         in_conference_tournament <- FALSE
