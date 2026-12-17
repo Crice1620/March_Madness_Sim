@@ -514,7 +514,7 @@ extract_conference_tournament_champions <- function(requested_years) {
       group_by(conf, team) |>
       summarise(wins = sum(result == "W"), losses = sum(result == "L"),
                 .groups = "drop") |>
-      filter(wins > 0L, losses == 0L) |>
+      filter(wins >= 2L, losses == 0L) |>
       group_by(conf) |>
       filter(n() == 1L) |>
       ungroup() |>
