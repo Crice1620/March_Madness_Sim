@@ -36,6 +36,20 @@ if (length(missing_packages)) {
   install.packages(missing_packages, dependencies = TRUE)
 }
 
+# The daily ratings archive and game-stats endpoints require a CBBData API key.
+# cbd_login() can populate it from CBD_USER/CBD_PW without interactive prompts.
+if (!nzchar(Sys.getenv("CBD_API_KEY"))) {
+  has_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
+  if (!has_login) {
+    stop(
+      "CBBData API authentication is missing. Set CBD_API_KEY or both ",
+      "CBD_USER and CBD_PW in your .Renviron before running historical backfill.",
+      call. = FALSE
+    )
+  }
+  cbbdata::cbd_login()
+}
+
 if (!requireNamespace("cbbdata", quietly = TRUE)) {
   if (!requireNamespace("remotes", quietly = TRUE)) {
     install.packages("remotes", repos = "https://cloud.r-project.org")
