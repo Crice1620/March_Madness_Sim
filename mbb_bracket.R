@@ -292,8 +292,18 @@ fresh_ratings <- tibble(
       proj_conf_games > 0, proj_conf_wins / proj_conf_games, NA_real_
     )
   ) |>
+  filter(!is.na(team_key), nzchar(team_key)) |>
   distinct(team_key, .keep_all = TRUE)
 
+if (nrow(fresh_ratings) < 300L ||
+    dplyr::n_distinct(fresh_ratings$conf) < 30L) {
+  stop(
+    "Direct BartTorvik ratings returned incomplete coverage: ",
+    nrow(fresh_ratings), " teams across ",
+    dplyr::n_distinct(fresh_ratings$conf), " conferences. ",
+    "Raw ratings are cached; fix processing and rerun."
+  )
+}
 ratings_match <- mean(team_key(resume$team) %in% fresh_ratings$team_key)
 if (!is.finite(ratings_match) || ratings_match < 0.98) {
   stop("Only ", round(100 * ratings_match, 1),
