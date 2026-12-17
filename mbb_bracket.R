@@ -324,10 +324,17 @@ ratings <- ratings |>
 conference_codes <- sort(unique(stats::na.omit(ratings$conf)))
 conference_codes <- conference_codes[nzchar(conference_codes)]
 conference_tables <- purrr::map_dfr(conference_codes, function(conf_code) {
+  # toRvik's current validation list still calls the former WAC code "WAC".
+  # Beginning in 2026-27, that league is branded as the UAC. Use the legacy
+  # endpoint code only for retrieval; retain the actual current conference
+  # code in the output and validate the resulting team matches below.
+  lookup_conf_code <- if (identical(conf_code, "UAC")) "WAC" else conf_code
+
   x <- tryCatch(
-    toRvik::bart_conf_stats(year = season_year, conf = conf_code),
+    toRvik::bart_conf_stats(year = season_year, conf = lookup_conf_code),
     error = function(e) {
-      stop("Could not retrieve conference standings for ", conf_code, ": ",
+      stop("Could not retrieve conference standings for ", conf_code,
+           " (lookup code ", lookup_conf_code, "): ",
            conditionMessage(e), call. = FALSE)
     }
   )
