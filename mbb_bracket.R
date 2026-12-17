@@ -117,15 +117,13 @@ team_key <- function(x) {
 
 regions <- c("East", "West", "South", "Midwest")
 
-# cbd_torvik_current_resume() checks for CBBData credentials before scraping.
+# Authenticate only when credentials are available. Without a key/login,
+# skip the helper that requires authentication and use its public resume
+# database fallback instead of opening an interactive login prompt.
 has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
 has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
-if (!has_cbb_api_key && !has_cbb_login) {
-  stop(
-    "CBBData authentication is not configured. Set CBD_API_KEY or both ",
-    "CBD_USER and CBD_PW in the environment used by the daily scheduler.",
-    call. = FALSE
-  )
+if (!has_cbb_api_key && has_cbb_login) {
+  cbbdata::cbd_login()
 }
 
 # College basketball seasons are labeled by ending year.
@@ -170,28 +168,26 @@ if (file.exists(raw_resume_file)) {
   )
 } else {
   message("Retrieving current Bart Torvik resume via cbd_torvik_current_resume()...")
-  raw_resume <- tryCatch(
-    cbbdata::cbd_torvik_current_resume(),
-    error = function(e) {
-      message(
-        "cbd_torvik_current_resume() failed (", conditionMessage(e),
-        "). Falling back to the same-season CBBData resume database."
-      )
-      tryCatch(
+  use_current_resume <- nzchar(Sys.getenv("CBD_API_KEY"))
+  raw_resume <- if (use_current_resume) {
+    tryCatch(
+      cbbdata::cbd_torvik_current_resume(),
+      error = function(e) {
+        message(
+          "cbd_torvik_current_resume() failed (", conditionMessage(e),
+          "). Falling back to the same-season public resume database."
+        )
         cbbdata::cbd_torvik_resume_database(
           n = 500, min_year = season_year, max_year = season_year
-        ),
-        error = function(fallback_error) {
-          stop(
-            "Both CBBData resume sources failed. Current-resume error: ",
-            conditionMessage(e), ". Resume-database error: ",
-            conditionMessage(fallback_error),
-            call. = FALSE
-          )
-        }
-      )
-    }
-  )
+        )
+      }
+    )
+  } else {
+    message("No CBBData API key is configured; using the public same-season resume database.")
+    cbbdata::cbd_torvik_resume_database(
+      n = 500, min_year = season_year, max_year = season_year
+    )
+  }
   raw_resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
   if (ncol(raw_resume) == 0L) {
     stop("CBBData returned an object with no columns; no raw resume can be cached.")
