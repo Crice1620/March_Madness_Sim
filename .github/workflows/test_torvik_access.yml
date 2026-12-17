@@ -1,0 +1,65 @@
+
+name: Test BartTorvik Access
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-access:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check BartTorvik archived team sheets
+        shell: bash
+        run: |
+          mkdir -p torvik_test
+
+          test_url() {
+            YEAR="$1"
+            DATE="$2"
+
+            URL="https://barttorvik.com/teamsheets/${DATE}_teamsheets.html"
+            FILE="torvik_test/${YEAR}.html"
+
+            echo ""
+            echo "======================================"
+            echo "Testing season: ${YEAR}"
+            echo "URL: ${URL}"
+
+            STATUS=$(curl -sS -L \
+              --max-time 45 \
+              -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
+              -o "$FILE" \
+              -w "%{http_code}" \
+              "$URL")
+
+            SIZE=$(wc -c < "$FILE")
+            TABLES=$(grep -oi "<table" "$FILE" | wc -l)
+
+            echo "HTTP status: ${STATUS}"
+            echo "Response size: ${SIZE} bytes"
+            echo "HTML tables: ${TABLES}"
+
+            if grep -qi "Verifying Browser" "$FILE"; then
+              echo "RESULT: Browser verification challenge"
+            elif [ "$STATUS" = "200" ] && [ "$TABLES" -gt 0 ]; then
+              echo "RESULT: SUCCESS - Team sheet retrieved"
+            else
+              echo "RESULT: FAILED - No usable team sheet"
+            fi
+          }
+
+          test_url 2019 20190317
+          test_url 2025 20250316
+          test_url 2026 20260315
+
+      - name: Save HTML responses for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: torvik-access-test
+          path: torvik_test/
+          if-no-files-found: warn
