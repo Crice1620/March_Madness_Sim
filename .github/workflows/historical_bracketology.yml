@@ -30,12 +30,11 @@ jobs:
           sudo apt-get install -y \
             libcurl4-openssl-dev \
             libssl-dev \
-            libxml2-dev \
-            libpoppler-cpp-dev
+            libxml2-dev
 
       - name: Install CRAN packages
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite", "httr2", "pdftools", "remotes"), dependencies = TRUE)'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite", "httr2", "remotes"), dependencies = TRUE)'
 
       - name: Install CBBData from GitHub
         run: |
