@@ -405,7 +405,7 @@ standardize_torvik_resume <- function(path, yr) {
     q2_wins = suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
     q3q4_losses = suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]])))
   ) |>
-    filter(!is.na(team), nzchar(team), !is.na(team_key), nzchar(team_key)) |>
+    filter(!is.na(team), nzchar(team), !str_detect(team, regex("^first teams out$", ignore_case = TRUE)), !is.na(team_key), nzchar(team_key)) |>
     mutate(
       selected = !is.na(seed) & seed >= 1 & seed <= 16,
       seed = if_else(selected, seed, NA_real_)
