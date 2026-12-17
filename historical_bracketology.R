@@ -326,10 +326,7 @@ for (yr in years) {
   # training rather than relying on a separately scraped team-sheet table.
 }
 
-# Cache the daily ratings archive and game-level results for each historical
-# season. These enrich the Selection Sunday resume with same-day BARTHAG,
-# adjusted efficiencies, WAB, projected conference record, and actual
-# conference record. Raw API responses are persisted before processing.
+# Cache direct BartTorvik team-game data once per historical season.
 selection_sunday_dates <- c(
   "2019" = "2019-03-17",
   "2021" = "2021-03-14",
@@ -339,21 +336,13 @@ selection_sunday_dates <- c(
   "2025" = "2025-03-16",
   "2026" = "2026-03-15"
 )
-
 for (yr in years) {
-  date_tag <- gsub("-", "", unname(selection_sunday_dates[as.character(yr)]))
-  if (is.na(date_tag) || !nzchar(date_tag)) {
-    stop("Missing Selection Sunday date for historical year ", yr, ".")
-  }
-
   games_file <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
   if (!file.exists(games_file) || refresh_torvik) {
-    message("Downloading direct BartTorvik game stats via hoopR for ", yr, "...")
+    message("Downloading BartTorvik game stats via hoopR for ", yr, "...")
     games_raw <- hoopR::torvik_game_stats(year = yr)
     games_raw <- as.data.frame(games_raw, stringsAsFactors = FALSE)
-    if (ncol(games_raw) == 0L) {
-      stop("CBBData game stats returned no columns for ", yr, ".")
-    }
+    if (ncol(games_raw) == 0L) stop("BartTorvik game stats returned no columns for ", yr, ".")
     write_csv_atomic(games_raw, games_file)
     message("Saved raw BartTorvik game stats immediately: ", games_file)
   } else {
@@ -397,14 +386,6 @@ standardize_torvik_sheet <- function(path, yr) {
   q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins")
   q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins")
   q34_loss_col <- column_alias(c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses")
-  if (length(missing)) {
-    stop(
-      "Raw Selection Sunday resume ", yr, " is missing columns: ",
-      paste(missing, collapse = ", "),
-      ". Raw file is preserved; no additional CBBData request is needed.",
-      call. = FALSE
-    )
-  }
 
   out <- tibble(
     tournament_year = as.integer(yr),
@@ -422,20 +403,13 @@ standardize_torvik_sheet <- function(path, yr) {
       seed = if_else(selected, seed, NA_real_)
     )
 
-  if (nrow(out) < 300L) {
-    stop("Torvik Selection Sunday resume ", yr, " has only ", nrow(out),
-         " teams; expected a full Division I team list. Raw file is preserved.")
-  }
+  if (nrow(out) < 300L) stop("Torvik resume ", yr, " has fewer than 300 teams.")
   dupes <- out |> count(team_key) |> filter(n > 1L)
-  if (nrow(dupes)) {
-    stop("Team-name normalization created duplicate keys in ", yr, ": ",
-         paste(dupes$team_key, collapse = "; "),
-         ". Add/fix an explicit alias. Raw file is preserved.")
-  }
-  selected_n <- sum(out$selected)
-  if (selected_n != 68L) {
-    stop("Torvik Selection Sunday resume ", yr, " identifies ", selected_n,
-         " seeded tournament teams; expected 68. Raw file is preserved.")
+  if (nrow(dupes)) stop("Duplicate normalized team keys in ", yr, ": ",
+                        paste(dupes$team_key, collapse = "; "))
+  if (sum(out$selected) != 68L) {
+    stop("Torvik Selection Sunday resume ", yr, " identifies ",
+         sum(out$selected), " seeded teams; expected 68.")
   }
 
   selection_date <- as.Date(unname(selection_sunday_dates[as.character(yr)]))
@@ -448,11 +422,8 @@ standardize_torvik_sheet <- function(path, yr) {
   game_required <- c("date", "type", "team", "conf", "opp_conf", "result")
   game_missing <- setdiff(game_required, names(games))
   if (length(game_missing)) {
-    stop(
-      "Historical BartTorvik game stats for ", yr, " are missing: ",
-      paste(game_missing, collapse = ", "),
-      ". Raw game stats are preserved; fix processing and rerun."
-    )
+    stop("BartTorvik game stats missing fields for ", yr, ": ",
+         paste(game_missing, collapse = ", "), ". Raw file preserved.")
   }
   game_date <- suppressWarnings(as.Date(
     as.character(games$date),
@@ -479,30 +450,12 @@ standardize_torvik_sheet <- function(path, yr) {
       conf_losses = sum(result == "L"),
       .groups = "drop"
     )
-
-  # The Selection Sunday resume database may expose projected conference
-  # records. Parse them when present; otherwise the model median-imputes them.
-  projected_w_col <- c("pro_con_w", "proj_conf_wins", "projected_conf_wins")
-  projected_l_col <- c("pro_con_l", "proj_conf_losses", "projected_conf_losses")
-  projected_w_col <- projected_w_col[projected_w_col %in% names(x)]
-  projected_l_col <- projected_l_col[projected_l_col %in% names(x)]
-  if (length(projected_w_col)) {
-    out$proj_conf_wins <- suppressWarnings(readr::parse_number(as.character(x[[projected_w_col[[1]]]])))
-  } else {
-    out$proj_conf_wins <- NA_real_
-  }
-  if (length(projected_l_col)) {
-    out$proj_conf_losses <- suppressWarnings(readr::parse_number(as.character(x[[projected_l_col[[1]]]])))
-  } else {
-    out$proj_conf_losses <- NA_real_
-  }
-
   out <- out |>
     left_join(conference_records, by = "team_key") |>
-    mutate(
-      conf_wins = as.numeric(conf_wins),
-      conf_losses = as.numeric(conf_losses)
-    )
+    mutate(conf_wins = as.numeric(conf_wins),
+           conf_losses = as.numeric(conf_losses),
+           proj_conf_wins = NA_real_,
+           proj_conf_losses = NA_real_)
 
   out
 }
@@ -522,96 +475,55 @@ sheets <- setNames(
 
 extract_conference_tournament_champions <- function(requested_years) {
   result <- list()
-
   for (yr in requested_years) {
-    games_path <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
     games <- readr::read_csv(
-      games_path,
+      file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv")),
       col_types = readr::cols(.default = readr::col_character()),
-      show_col_types = FALSE,
-      progress = FALSE
+      show_col_types = FALSE, progress = FALSE
     )
     names(games) <- tolower(names(games))
-
-    required <- c(
-      "game_id", "date", "type", "team", "conf", "opp_conf",
-      "pts_scored", "pts_allowed"
-    )
+    required <- c("type", "team", "conf", "opp_conf", "result")
     missing <- setdiff(required, names(games))
-    if (length(missing)) {
-      stop(
-        "Cached CBBData game stats for ", yr, " are missing: ",
-        paste(missing, collapse = ", "),
-        ". Raw file is preserved; fix processing and rerun."
-      )
-    }
-
-    game_date <- suppressWarnings(as.Date(
-      as.character(games$date),
-      tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
-    ))
+    if (length(missing)) stop("BartTorvik game stats missing fields: ",
+                              paste(missing, collapse = ", "))
+    game_type <- suppressWarnings(as.integer(games$type))
+    result_code <- toupper(substr(trimws(as.character(games$result)), 1, 1))
     tournament_rows <- tibble(
-      game_id = as.character(games$game_id),
-      date = game_date,
-      type = tolower(trimws(as.character(games$type))),
+      type = game_type,
       team = trimws(as.character(games$team)),
       conf = trimws(as.character(games$conf)),
       opp_conf = trimws(as.character(games$opp_conf)),
-      points_for = suppressWarnings(as.numeric(games$pts_scored)),
-      points_against = suppressWarnings(as.numeric(games$pts_allowed))
+      result = result_code
     ) |>
-      filter(
-        type == "conf_t",
-        !is.na(date),
-        !is.na(team), nzchar(team),
-        !is.na(conf), nzchar(conf),
-        conf == opp_conf,
-        is.finite(points_for), is.finite(points_against),
-        points_for != points_against
-      )
-
+      filter(type == 2L, !is.na(team), nzchar(team),
+             !is.na(conf), nzchar(conf), conf == opp_conf,
+             result %in% c("W", "L"))
     if (!nrow(tournament_rows)) {
-      stop(
-        "No conf_t games found in cached CBBData game stats for ", yr,
-        ". Raw file is preserved. Check the CBBData type values before training."
-      )
+      stop("No type-2 conference tournament games in ", yr,
+           "; raw data cached. Verify Torvik game-type codes.")
     }
-
     champions <- tournament_rows |>
       group_by(conf, team) |>
-      summarise(
-        tournament_wins = sum(points_for > points_against),
-        tournament_losses = sum(points_for < points_against),
-        .groups = "drop"
-      ) |>
-      filter(tournament_losses == 0L, tournament_wins > 0L) |>
+      summarise(wins = sum(result == "W"), losses = sum(result == "L"),
+                .groups = "drop") |>
+      filter(wins > 0L, losses == 0L) |>
       group_by(conf) |>
       filter(n() == 1L) |>
       ungroup() |>
       transmute(
-        tournament_year = as.integer(yr),
-        conference = conf,
-        conference_champion = team,
-        champion_key = team_key(team),
+        tournament_year = as.integer(yr), conference = conf,
+        conference_champion = team, champion_key = team_key(team),
         source_page = NA_integer_
       )
-
     if (nrow(champions) < 30L || nrow(champions) > 33L) {
-      stop(
-        "CBBData game stats identified ", nrow(champions),
-        " undefeated conference-tournament winners for ", yr,
-        "; expected roughly 31-32. Raw game stats are preserved. ",
-        "Review type values, duplicated games, and conference labels."
-      )
+      stop("Type-2 game records identified ", nrow(champions),
+           " conference champions for ", yr, "; expected 30-33.")
     }
-
     result[[as.character(yr)]] <- champions
   }
-
   bind_rows(result) |>
     distinct(tournament_year, conference, champion_key, .keep_all = TRUE)
 }
-
 aq_champions <- extract_conference_tournament_champions(years)
 
 # The only historical exception currently required:
@@ -933,12 +845,12 @@ model_meta <- list(
   historical_years = as.integer(years),
   excluded_year = 2020L,
   raw_torvik_source = "cbbdata::cbd_torvik_resume_database(n=500, min_year=year, max_year=year)",
-  aq_source = "BartTorvik game stats via hoopR; game-type code 2 = conference tournament",
+  aq_source = "BartTorvik game stats via hoopR; type 2 is treated as conference tournament and audited by AQ count",
   raw_torvik_files = paste0("raw/torvik_resumes_", years, ".csv"),
   raw_aq_source_files = paste0("raw/torvik_game_stats_", years, ".csv"),
   processed_directory = "processed/",
   aq_method = paste(
-    "CBBData conference-tournament game results, matched to the",
+    "BartTorvik conference-tournament game results, matched to the",
     "68 selected teams in the Torvik Selection Sunday resume database; explicit overrides",
     "are stored in processed/aq_overrides.csv."
   ),
