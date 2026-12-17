@@ -484,8 +484,11 @@ extract_conference_tournament_champions <- function(requested_years) {
     names(games) <- tolower(names(games))
     required <- c("type", "team", "conf", "opp_conf", "result")
     missing <- setdiff(required, names(games))
-    if (length(missing)) stop("BartTorvik game stats missing fields: ",
-                              paste(missing, collapse = ", "))
+    if (length(missing)) {
+      stop("BartTorvik game stats for ", yr, " are missing: ",
+           paste(missing, collapse = ", "),
+           ". Raw game stats are preserved.")
+    }
     game_type <- suppressWarnings(as.integer(games$type))
     result_code <- toupper(substr(trimws(as.character(games$result)), 1, 1))
     tournament_rows <- tibble(
@@ -500,7 +503,7 @@ extract_conference_tournament_champions <- function(requested_years) {
              result %in% c("W", "L"))
     if (!nrow(tournament_rows)) {
       stop("No type-2 conference tournament games in ", yr,
-           "; raw data cached. Verify Torvik game-type codes.")
+           "; raw data cached. Confirm BartTorvik's numeric type mapping.")
     }
     champions <- tournament_rows |>
       group_by(conf, team) |>
@@ -517,7 +520,7 @@ extract_conference_tournament_champions <- function(requested_years) {
       )
     if (nrow(champions) < 30L || nrow(champions) > 33L) {
       stop("Type-2 game records identified ", nrow(champions),
-           " conference champions for ", yr, "; expected 30-33.")
+           " champions for ", yr, "; expected 30-33.")
     }
     result[[as.character(yr)]] <- champions
   }
