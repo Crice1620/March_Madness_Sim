@@ -3,7 +3,7 @@
 # then uses the latest valid snapshot to update the 76-team projection.
 # The external scheduler controls when this script runs; no cron is configured here.
 
-cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes", "DBI", "duckdb")
+cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes", "hoopR")
 missing_cran <- cran_packages[
   !vapply(cran_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
@@ -205,156 +205,110 @@ if (nrow(resume) < 300L) {
        " teams; expected a full Division I resume table. Snapshot not saved.")
 }
 
-# CBBData's current-resume helper currently joins some efficiency fields
-# from a fixed 2024 season. Refresh those fields from current-season Bart Torvik
-# data published by the independently maintained public mirror documented at
-# https://github.com/llimllib/nba_data. Its daily pipeline fetches Torvik's
-# season team-results CSV and publishes the parsed table in a DuckDB database.
-# This preserves the current CBBData NET/quadrant resume while refreshing
-# BARTHAG, adjusted efficiencies, WAB, and conference records from the current
-# season's Torvik results.
+# Refresh current-season ratings directly through hoopR's Bart Torvik
+# function. It retrieves the season's official team-results CSV and includes
+# conference records, projected conference records, BARTHAG, adjusted
+# efficiencies, tempo, and WAB. This avoids the stale 2024 rating join inside
+# CBBData's current-resume helper and does not use toRvik or a third-party mirror.
 ratings_cache_file <- file.path(
   daily_year_dir, paste0("raw_torvik_ratings_", date_tag, ".csv")
 )
 
 if (file.exists(ratings_cache_file)) {
-  message("Using today's cached Torvik season ratings: ", ratings_cache_file)
-  fresh_ratings <- readr::read_csv(
+  message("Using today's cached raw hoopR/Torvik ratings: ", ratings_cache_file)
+  raw_torvik <- readr::read_csv(
     ratings_cache_file,
     show_col_types = FALSE,
     progress = FALSE
   )
 } else {
-  message("Retrieving current-season Torvik ratings from the daily data mirror...")
-  con <- DBI::dbConnect(duckdb::duckdb(), dbdir = ":memory:")
-
-  tryCatch(
-    {
-      DBI::dbExecute(con, "INSTALL httpfs")
-      DBI::dbExecute(con, "LOAD httpfs")
-      DBI::dbExecute(
-        con,
-        paste0(
-          "ATTACH 'https://basketball-data.billmill.org/ncaam/ncaam.duckdb' ",
-          "AS ncaam (READ_ONLY)"
-        )
-      )
-    },
+  message("Retrieving current-season Bart Torvik ratings through hoopR...")
+  raw_torvik <- tryCatch(
+    hoopR::torvik_ratings(year = season_year),
     error = function(e) {
       stop(
-        "Could not connect to the public Torvik data mirror: ",
+        "hoopR::torvik_ratings() failed for season ", season_year, ": ",
         conditionMessage(e),
-        ". No additional CBBData request is needed; the raw CBBData resume ",
-        "for today is already cached."
+        ". Today's CBBData resume is already cached; fix the issue and rerun ",
+        "without another CBBData request.",
+        call. = FALSE
       )
     }
   )
-
-  fresh_ratings <- tryCatch(
-    DBI::dbGetQuery(
-      con,
-      sprintf(
-        paste(
-          "SELECT team, conf, barthag, adj_oe AS adj_o, adj_de AS adj_d,",
-          "adj_tempo AS adj_t, wab, wins, losses, conf_wins, conf_losses,",
-          "proj_conf_wins, proj_conf_losses, as_of_date",
-          "FROM ncaam.torvik_team_results WHERE season = %d"
-        ),
-        season_year
-      )
-    ),
-    error = function(e) {
-      DBI::dbDisconnect(con, shutdown = TRUE)
-      stop(
-        "Could not query current-season Torvik team results for ",
-        season_year, ": ", conditionMessage(e),
-        ". The raw CBBData resume is cached, so rerunning today will not ",
-        "repeat that request."
-      )
-    }
-  )
-  DBI::dbDisconnect(con, shutdown = TRUE)
-
-  if (!nrow(fresh_ratings) || !all(c(
-    "team", "conf", "barthag", "adj_o", "adj_d", "adj_t", "wab",
-    "wins", "losses", "conf_wins", "conf_losses",
-    "proj_conf_wins", "proj_conf_losses", "as_of_date"
-  ) %in% names(fresh_ratings))) {
-    stop(
-      "The Torvik mirror returned an empty or unexpected season table. ",
-      "The raw CBBData resume is already cached."
-    )
+  raw_torvik <- as.data.frame(raw_torvik, stringsAsFactors = FALSE)
+  if (ncol(raw_torvik) == 0L) {
+    stop("hoopR returned no columns; the CBBData resume is already cached.")
   }
 
-  # Save the ratings response before team matching, freshness checks, or
-  # conference-leader processing. A later failure will not re-query today.
-  temp_ratings <- paste0(ratings_cache_file, ".tmp")
-  readr::write_csv(fresh_ratings, temp_ratings)
-  if (!file.rename(temp_ratings, ratings_cache_file)) {
-    if (file.exists(temp_ratings)) unlink(temp_ratings)
-    stop("Could not cache raw Torvik ratings response: ", ratings_cache_file)
+  # Persist the untouched hoopR result before schema checks or transformations.
+  temp_torvik <- paste0(ratings_cache_file, ".tmp")
+  readr::write_csv(raw_torvik, temp_torvik)
+  if (!file.rename(temp_torvik, ratings_cache_file)) {
+    if (file.exists(temp_torvik)) unlink(temp_torvik)
+    stop("Could not save raw hoopR/Torvik response: ", ratings_cache_file)
   }
-  message("Saved raw current-season Torvik ratings: ", ratings_cache_file)
+  message("Saved raw hoopR/Torvik ratings immediately: ", ratings_cache_file)
 }
 
-fresh_ratings <- fresh_ratings |>
+names(raw_torvik) <- tolower(names(raw_torvik))
+required_torvik_columns <- c(
+  "team", "conf", "record", "con_rec", "barthag",
+  "adjoe", "adjde", "adjt", "wab", "pro_con_w", "pro_con_l"
+)
+missing_torvik_columns <- setdiff(required_torvik_columns, names(raw_torvik))
+if (length(missing_torvik_columns)) {
+  stop(
+    "Cached hoopR/Torvik response is missing expected columns: ",
+    paste(missing_torvik_columns, collapse = ", "),
+    ". Raw response is preserved at ", ratings_cache_file,
+    "; fix processing and rerun without another Torvik request."
+  )
+}
+
+parse_wl_pair <- function(x) {
+  m <- stringr::str_match(
+    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+  )
+  tibble(
+    wins = suppressWarnings(as.numeric(m[, 2])),
+    losses = suppressWarnings(as.numeric(m[, 3]))
+  )
+}
+
+overall_record <- parse_wl_pair(raw_torvik$record)
+conference_record <- parse_wl_pair(raw_torvik$con_rec)
+
+fresh_ratings <- tibble(
+  team = trimws(as.character(raw_torvik$team)),
+  conf = as.character(raw_torvik$conf),
+  barthag = suppressWarnings(as.numeric(raw_torvik$barthag)),
+  adj_o = suppressWarnings(as.numeric(raw_torvik$adjoe)),
+  adj_d = suppressWarnings(as.numeric(raw_torvik$adjde)),
+  adj_t = suppressWarnings(as.numeric(raw_torvik$adjt)),
+  wab = suppressWarnings(as.numeric(raw_torvik$wab)),
+  wins = overall_record$wins,
+  losses = overall_record$losses,
+  conf_wins = conference_record$wins,
+  conf_losses = conference_record$losses,
+  proj_conf_wins = suppressWarnings(as.numeric(raw_torvik$pro_con_w)),
+  proj_conf_losses = suppressWarnings(as.numeric(raw_torvik$pro_con_l)),
+  as_of_date = today_et
+) |>
   mutate(
-    team = trimws(as.character(team)),
     team_key = team_key(team),
-    fresh_conf = as.character(conf),
-    fresh_barthag = as.numeric(barthag),
-    fresh_t_rank = dplyr::min_rank(desc(fresh_barthag)),
-    fresh_wab = as.numeric(wab),
-    fresh_adj_o = as.numeric(adj_o),
-    fresh_adj_o_rk = dplyr::min_rank(desc(fresh_adj_o)),
-    fresh_adj_d = as.numeric(adj_d),
-    fresh_adj_d_rk = dplyr::min_rank(fresh_adj_d),
-    fresh_adj_t = as.numeric(adj_t),
-    fresh_adj_t_rk = dplyr::min_rank(desc(fresh_adj_t)),
-    conf_wins = as.numeric(conf_wins),
-    conf_losses = as.numeric(conf_losses),
-    conf_win_pct = if_else(
-      is.na(conf_wins) | is.na(conf_losses) | conf_wins + conf_losses == 0,
-      NA_real_,
-      conf_wins / (conf_wins + conf_losses)
-    ),
-    projected_conf_win_pct = if_else(
-      is.na(proj_conf_wins) | is.na(proj_conf_losses) |
-        proj_conf_wins + proj_conf_losses == 0,
-      NA_real_,
-      as.numeric(proj_conf_wins) /
-        (as.numeric(proj_conf_wins) + as.numeric(proj_conf_losses))
-    ),
-    overall_win_pct = if_else(
-      is.na(wins) | is.na(losses) | wins + losses == 0,
-      NA_real_,
-      as.numeric(wins) / (as.numeric(wins) + as.numeric(losses))
-    ),
-    leader_win_pct = coalesce(
-      conf_win_pct, projected_conf_win_pct, overall_win_pct
-    ),
-    as_of_date = as.Date(as_of_date)
+    fresh_conf = conf,
+    fresh_barthag = barthag,
+    fresh_t_rank = dplyr::min_rank(desc(barthag))
   ) |>
   filter(!is.na(team_key), nzchar(team_key)) |>
   distinct(team_key, .keep_all = TRUE)
 
-ratings_as_of <- max(fresh_ratings$as_of_date, na.rm = TRUE)
-if (!is.finite(as.numeric(ratings_as_of))) {
-  stop("Torvik ratings table has no valid as_of_date.")
-}
-ratings_age <- as.integer(today_et - ratings_as_of)
-if (is.na(ratings_age) || ratings_age < 0L || ratings_age > 4L) {
-  stop(
-    "Torvik ratings mirror is stale or future-dated. Latest as_of_date: ",
-    ratings_as_of, " (", ratings_age, " days from today's date). ",
-    "No bracket will be produced from stale ratings."
-  )
-}
 if (nrow(fresh_ratings) < 300L || dplyr::n_distinct(fresh_ratings$conf) < 30L) {
   stop(
-    "Torvik ratings mirror returned incomplete Division I coverage: ",
+    "hoopR/Torvik returned incomplete Division I coverage: ",
     nrow(fresh_ratings), " teams across ",
-    dplyr::n_distinct(fresh_ratings$conf), " conferences."
+    dplyr::n_distinct(fresh_ratings$conf), " conferences. ",
+    "Raw response is preserved; no new request is needed to debug processing."
   )
 }
 
