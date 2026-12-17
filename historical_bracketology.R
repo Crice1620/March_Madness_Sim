@@ -109,28 +109,46 @@ message("Refresh NCAA AQ source PDF: ", refresh_aq_source)
 # 3. Small utilities
 # ---------------------------------------------------------------------------
 
+replace_file_atomic <- function(temp_path, path) {
+  # Windows file.rename() does not replace an existing destination. Move the
+  # old file aside first, then restore it if installing the new file fails.
+  backup_path <- paste0(path, ".bak")
+  had_old <- file.exists(path)
+
+  if (file.exists(backup_path)) unlink(backup_path)
+  if (had_old && !file.rename(path, backup_path)) {
+    if (file.exists(temp_path)) unlink(temp_path)
+    stop("Could not move existing file aside before replacement: ", path,
+         call. = FALSE)
+  }
+
+  if (!file.rename(temp_path, path)) {
+    if (file.exists(temp_path)) unlink(temp_path)
+    if (had_old && file.exists(backup_path)) {
+      file.rename(backup_path, path)
+    }
+    stop("Could not finalize file: ", path, call. = FALSE)
+  }
+
+  if (file.exists(backup_path)) unlink(backup_path)
+  invisible(path)
+}
+
 write_csv_atomic <- function(x, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   temp_path <- paste0(path, ".tmp")
   readr::write_csv(x, temp_path, na = "")
-  if (!file.rename(temp_path, path)) {
-    if (file.exists(temp_path)) unlink(temp_path)
-    stop("Could not finalize file: ", path, call. = FALSE)
-  }
-  invisible(path)
+  replace_file_atomic(temp_path, path)
 }
 
 write_binary_atomic <- function(bytes, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   temp_path <- paste0(path, ".tmp")
   con <- file(temp_path, open = "wb")
+  on.exit(close(con), add = TRUE)
   writeBin(bytes, con)
   close(con)
-  if (!file.rename(temp_path, path)) {
-    if (file.exists(temp_path)) unlink(temp_path)
-    stop("Could not finalize file: ", path, call. = FALSE)
-  }
-  invisible(path)
+  replace_file_atomic(temp_path, path)
 }
 
 team_key <- function(x) {
