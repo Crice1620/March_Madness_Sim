@@ -177,7 +177,19 @@ team_key <- function(x) {
     "prairie view a and m" = "prairie view",
     "prairie view am" = "prairie view",
     "north ala" = "north alabama",
+    "saint marys ca" = "saint marys",
     "saint marys california" = "saint marys",
+    "st johns ny" = "st johns",
+    "saint johns ny" = "st johns",
+    "fla atlantic" = "florida atlantic",
+    "sfa" = "stephen f austin",
+    "a and m corpus christi" = "texas am corpus christi",
+    "northern colo" = "northern colorado",
+    "northern ky" = "northern kentucky",
+    "n dakota st" = "north dakota st",
+    "se missouri" = "se missouri st",
+    "charleston so" = "charleston southern",
+    "usc upstate" = "south carolina upstate",
     "miami florida" = "miami fl",
     "cal state northridge" = "csun",
     "california state northridge" = "csun",
@@ -508,7 +520,7 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
 
       if (!season %in% requested_years) next
       if (grepl(
-        "not played|incomplete|canceled|cancelled|no champion",
+        "not played|no tournament|incomplete|canceled|cancelled|no champion",
         champion_text,
         ignore.case = TRUE
       )) next
