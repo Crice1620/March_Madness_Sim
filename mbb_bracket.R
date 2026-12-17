@@ -403,6 +403,11 @@ for (q in c("quad1", "quad2", "quad3", "quad4")) {
   ratings[[paste0("q", sub("quad", "", q), "_wins")]] <- rec$wins
   ratings[[paste0("q", sub("quad", "", q), "_losses")]] <- rec$losses
 }
+# Match the historical Selection Sunday resume database's feature schema.
+# It reports Q1 wins, Q2 wins, and combined Q3/Q4 losses.
+ratings$q1_wins <- ratings$q1_wins
+ratings$q2_wins <- ratings$q2_wins
+ratings$q3q4_losses <- ratings$q3_losses + ratings$q4_losses
 ratings <- ratings |>
   mutate(
     net_rank = suppressWarnings(as.numeric(net)),
