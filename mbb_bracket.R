@@ -510,6 +510,7 @@ if (nrow(current_aq_overrides)) {
     )
   }
   overridden_leaders <- current_aq_overrides |>
+    select(conf, team_key) |>
     left_join(fresh_ratings, by = c("team_key", "conf"))
   conference_leaders <- conference_leaders |>
     filter(!conf %in% current_aq_overrides$conf) |>
