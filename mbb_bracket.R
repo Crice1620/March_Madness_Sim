@@ -408,28 +408,32 @@ latest_file <- snapshot_files[which.max(snapshot_dates)]
 ratings <- readr::read_csv(latest_file, show_col_types = FALSE)
 message("Using latest resume snapshot: ", latest_file)
 
-# Convert the current-resume quadrant records into the same
-# Selection Sunday feature definitions used in historical training.
-parse_quad_record <- function(x) {
-  m <- stringr::str_match(
-    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
-  )
-  tibble(
-    wins = suppressWarnings(as.numeric(m[, 2])),
-    losses = suppressWarnings(as.numeric(m[, 3]))
-  )
+# Convert either supported resume schema into the shared historical
+# feature columns.
+if (identical(resume_source_schema, "current_resume")) {
+  parse_quad_record <- function(x) {
+    m <- stringr::str_match(
+      as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+    )
+    tibble(
+      wins = suppressWarnings(as.numeric(m[, 2])),
+      losses = suppressWarnings(as.numeric(m[, 3]))
+    )
+  }
+  quad1_record <- parse_quad_record(ratings$quad1)
+  quad2_record <- parse_quad_record(ratings$quad2)
+  quad3_record <- parse_quad_record(ratings$quad3)
+  quad4_record <- parse_quad_record(ratings$quad4)
+  ratings$q1_wins <- quad1_record$wins
+  ratings$q2_wins <- quad2_record$wins
+  ratings$q3q4_losses <- quad3_record$losses + quad4_record$losses
+} else {
+  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings$q1_w)))
+  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings$q2_w)))
+  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings$q3q4_l)))
 }
-quad1_record <- parse_quad_record(ratings$quad1)
-quad2_record <- parse_quad_record(ratings$quad2)
-quad3_record <- parse_quad_record(ratings$quad3)
-quad4_record <- parse_quad_record(ratings$quad4)
 ratings <- ratings |>
-  mutate(
-    net_rank = suppressWarnings(readr::parse_number(as.character(net))),
-    q1_wins = quad1_record$wins,
-    q2_wins = quad2_record$wins,
-    q3q4_losses = quad3_record$losses + quad4_record$losses
-  )
+  mutate(net_rank = suppressWarnings(readr::parse_number(as.character(net))))
 ratings <- ratings |>
   mutate(
     across(c(barthag, t_rank, net, wab, adj_o, adj_o_rk,
