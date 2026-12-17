@@ -392,7 +392,7 @@ parse_wl_pair <- function(x) {
   )
 }
 
-conference_record <- parse_wl_pair(archive_latest[[conf_record_col]])
+conference_record <- if (!is.null(conf_record_col)) parse_wl_pair(archive_latest[[conf_record_col]]) else tibble(wins = rep(NA_real_, nrow(archive_latest)), losses = rep(NA_real_, nrow(archive_latest)))
 fresh_ratings <- tibble(
   team = trimws(as.character(archive_latest[[team_col]])),
   conf = as.character(archive_latest[[conf_col]]),
