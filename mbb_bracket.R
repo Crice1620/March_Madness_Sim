@@ -385,7 +385,7 @@ conference_tournament <- tibble(
     tournament_losses = sum(result == "L"),
     .groups = "drop"
   ) |>
-  filter(tournament_wins > 0L, tournament_losses == 0L) |>
+  filter(tournament_wins >= 2L, tournament_losses == 0L) |>
   group_by(conf) |>
   filter(n() == 1L) |>
   ungroup() |>
