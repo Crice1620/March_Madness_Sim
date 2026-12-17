@@ -441,9 +441,7 @@ standardize_torvik_sheet <- function(path, yr) {
     q1_wins = suppressWarnings(readr::parse_number(as.character(x$q1_w))),
     q2_wins = suppressWarnings(readr::parse_number(as.character(x$q2_w))),
     q3q4_losses = suppressWarnings(readr::parse_number(as.character(x$q3q4_l)))
-  )
-
-  out <- out |>
+  ) |>
     filter(!is.na(team), nzchar(team), !is.na(team_key), nzchar(team_key)) |>
     mutate(
       selected = !is.na(seed) & seed >= 1 & seed <= 16,
@@ -451,32 +449,125 @@ standardize_torvik_sheet <- function(path, yr) {
     )
 
   if (nrow(out) < 300L) {
-    stop(
-      "Torvik Selection Sunday resume ", yr, " has only ", nrow(out),
-      " teams; expected a full Division I team list. Raw file is preserved."
-    )
+    stop("Torvik Selection Sunday resume ", yr, " has only ", nrow(out),
+         " teams; expected a full Division I team list. Raw file is preserved.")
   }
-
   dupes <- out |> count(team_key) |> filter(n > 1L)
   if (nrow(dupes)) {
-    stop(
-      "Team-name normalization created duplicate keys in ", yr, ": ",
-      paste(dupes$team_key, collapse = "; "),
-      ". Add/fix an explicit alias. Raw file is preserved."
-    )
+    stop("Team-name normalization created duplicate keys in ", yr, ": ",
+         paste(dupes$team_key, collapse = "; "),
+         ". Add/fix an explicit alias. Raw file is preserved.")
   }
-
   selected_n <- sum(out$selected)
   if (selected_n != 68L) {
-    stop(
-      "Torvik Selection Sunday resume ", yr, " identifies ", selected_n,
-      " seeded tournament teams; expected 68. Raw file is preserved."
+    stop("Torvik Selection Sunday resume ", yr, " identifies ", selected_n,
+         " seeded tournament teams; expected 68. Raw file is preserved.")
+  }
+
+  selection_date <- as.Date(unname(selection_sunday_dates[as.character(yr)]))
+  archive_path <- file.path(raw_dir, paste0("torvik_ratings_archive_", yr, ".csv"))
+  archive <- readr::read_csv(
+    archive_path, col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE, progress = FALSE
+  )
+  names(archive) <- tolower(names(archive))
+  archive_required <- c(
+    "date", "team", "conf", "rk", "barthag", "adj_o", "adj_o_rk",
+    "adj_d", "adj_d_rk", "adj_tempo", "adj_tempo_rk",
+    "proj_conf_rec", "wab"
+  )
+  archive_missing <- setdiff(archive_required, names(archive))
+  if (length(archive_missing)) {
+    stop("Historical ratings archive for ", yr, " is missing: ",
+         paste(archive_missing, collapse = ", "),
+         ". Raw archive is preserved; fix processing and rerun.")
+  }
+  archive_date <- suppressWarnings(as.Date(
+    as.character(archive$date),
+    tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
+  ))
+  usable_archive <- archive |>
+    mutate(snapshot_date = archive_date) |>
+    filter(!is.na(snapshot_date), snapshot_date <= selection_date)
+  if (!nrow(usable_archive)) {
+    stop("No historical ratings archive snapshot on/before Selection Sunday ",
+         yr, ". Raw archive is preserved.")
+  }
+  latest_date <- max(usable_archive$snapshot_date)
+  archive_latest <- usable_archive |>
+    filter(snapshot_date == latest_date) |>
+    transmute(
+      team_key = team_key(team),
+      conf = as.character(conf),
+      t_rank = suppressWarnings(as.numeric(rk)),
+      barthag = suppressWarnings(as.numeric(barthag)),
+      adj_o = suppressWarnings(as.numeric(adj_o)),
+      adj_o_rk = suppressWarnings(as.numeric(adj_o_rk)),
+      adj_d = suppressWarnings(as.numeric(adj_d)),
+      adj_d_rk = suppressWarnings(as.numeric(adj_d_rk)),
+      adj_t = suppressWarnings(as.numeric(adj_tempo)),
+      adj_t_rk = suppressWarnings(as.numeric(adj_tempo_rk)),
+      wab = suppressWarnings(as.numeric(wab)),
+      proj_conf_rec = as.character(proj_conf_rec)
+    ) |>
+    distinct(team_key, .keep_all = TRUE)
+
+  parse_projected_record <- function(z) {
+    m <- stringr::str_match(as.character(z), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
+    tibble(
+      proj_conf_wins = suppressWarnings(as.numeric(m[, 2])),
+      proj_conf_losses = suppressWarnings(as.numeric(m[, 3]))
     )
   }
+  projected <- parse_projected_record(archive_latest$proj_conf_rec)
+  archive_latest <- bind_cols(archive_latest, projected) |>
+    select(-proj_conf_rec)
+
+  games_path <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
+  games <- readr::read_csv(
+    games_path, col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE, progress = FALSE
+  )
+  names(games) <- tolower(names(games))
+  game_required <- c("date", "type", "team", "conf", "opp_conf", "pts_scored", "pts_allowed")
+  game_missing <- setdiff(game_required, names(games))
+  if (length(game_missing)) {
+    stop("Historical game stats for ", yr, " are missing: ",
+         paste(game_missing, collapse = ", "),
+         ". Raw game stats are preserved; fix processing and rerun.")
+  }
+  game_date <- suppressWarnings(as.Date(
+    as.character(games$date),
+    tryFormats = c("%Y-%m-%d", "%Y%m%d", "%m/%d/%Y")
+  ))
+  conference_records <- tibble(
+    date = game_date,
+    type = tolower(trimws(as.character(games$type))),
+    team_key = team_key(games$team),
+    conf = as.character(games$conf),
+    opp_conf = as.character(games$opp_conf),
+    points_for = suppressWarnings(as.numeric(games$pts_scored)),
+    points_against = suppressWarnings(as.numeric(games$pts_allowed))
+  ) |>
+    filter(
+      !is.na(date), date <= selection_date, type == "conf",
+      !is.na(conf), conf == opp_conf,
+      is.finite(points_for), is.finite(points_against),
+      points_for != points_against
+    ) |>
+    group_by(team_key) |>
+    summarise(
+      conf_wins = sum(points_for > points_against),
+      conf_losses = sum(points_for < points_against),
+      .groups = "drop"
+    )
+
+  out <- out |>
+    left_join(archive_latest, by = "team_key") |>
+    left_join(conference_records, by = "team_key")
 
   out
 }
-
 sheets <- setNames(
   lapply(years, function(yr) {
     standardize_torvik_sheet(
@@ -851,8 +942,10 @@ historical <- bind_rows(processed_by_year) |>
 # These features are intentionally shared with mbb_bracket.R's current-resume
 # data, so the daily script can use the fitted models without a schema change.
 feature_columns <- c(
-  "net_rank",
-  "q1_wins", "q2_wins", "q3q4_losses"
+  "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
+  "t_rank", "barthag", "wab",
+  "adj_o", "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk",
+  "conf_wins", "conf_losses", "proj_conf_wins", "proj_conf_losses"
 )
 
 for (feature in feature_columns) {
