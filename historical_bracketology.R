@@ -450,7 +450,13 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
     )
 
     for (line in page_lines) {
-      z <- stringr::str_squish(line)
+      # Normalize PDF text extraction across pdftools versions. The NCAA
+      # tables are laid out as columns in the PDF; some extractors expose
+      # vertical separators while others return whitespace-aligned columns.
+      # Strip table pipes and Markdown-style decoration before parsing.
+      z <- gsub("\\|", " ", line)
+      z <- gsub("^[[:space:]#*]+|[[:space:]#*]+$", "", z)
+      z <- stringr::str_squish(z)
       if (!nzchar(z)) next
       upper <- toupper(z)
 
@@ -469,9 +475,11 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
       if (!in_division_one) next
 
       # Conference headings include CONFERENCE, LEAGUE, and ASSOCIATION names.\n      # The NCAA renamed the CAA to Coastal Athletic Association, so ASSOCIATION\n      # must be recognized or its champions would inherit the prior conference.
+      heading_text <- gsub("[[:space:]]+", " ", upper)
+      heading_text <- stringr::str_trim(heading_text)
       if (
-        nchar(upper) < 90L &&
-        grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", upper)
+        nchar(heading_text) < 90L &&
+        grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", heading_text)
       ) {
         current_conference <- stringr::str_to_title(stringr::str_to_lower(z))
         in_conference_tournament <- FALSE
