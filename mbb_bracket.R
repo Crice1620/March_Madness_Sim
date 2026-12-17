@@ -669,8 +669,10 @@ jsonlite::write_json(
     torvik_ratings_file = ratings_cache_file,
     torvik_game_stats_file = game_stats_cache_file,
     torvik_ratings_as_of = date_tag,
-    source = "CBBData cbd_torvik_current_resume plus direct BartTorvik ratings via hoopR",
-    team_sheet_function = "cbbdata::cbd_torvik_current_resume + hoopR::torvik_ratings",
+    source = "CBBData current resume (with public resume-database fallback) plus direct BartTorvik ratings via hoopR",
+    resume_source_schema = resume_source_schema,
+    raw_resume_file = raw_resume_file,
+    team_sheet_function = "cbbdata::cbd_torvik_current_resume with cbd_torvik_resume_database fallback; hoopR::torvik_ratings",
     conference_function = "BartTorvik ratings con_rec and pro_con_w/pro_con_l; game-stat tournament champion check",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
