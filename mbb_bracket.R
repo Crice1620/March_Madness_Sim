@@ -415,9 +415,15 @@ conference_games <- game_rows |>
   mutate(team_key = team_key(team)) |>
   distinct(team_key, .keep_all = TRUE)
 
-# A completed single-elimination conference tournament has one fewer
-# completed games than participating teams. Each game appears once per team,
-# so count unique game IDs rather than rows.
+# Compare tournament games against the full conference membership from
+# the current ratings table. Counting only teams that have already played
+# would incorrectly mark an opening-round game as a completed tournament.
+conference_sizes <- archive_latest |>
+  transmute(conf = as.character(conf), team = as.character(team)) |>
+  filter(!is.na(conf), nzchar(conf), !is.na(team), nzchar(team)) |>
+  distinct(conf, team) |>
+  count(conf, name = "conference_teams")
+
 conference_tournament_games <- game_rows |>
   filter(is_conf_tournament, !is.na(game_id), nzchar(game_id))
 
@@ -430,15 +436,15 @@ conference_tournament <- conference_tournament_games |>
   ) |>
   group_by(conf) |>
   mutate(
-    tournament_teams = n_distinct(team),
     tournament_games = n_distinct(
       conference_tournament_games$game_id[
         conference_tournament_games$conf == first(conf)
       ]
-    ),
-    tournament_complete = tournament_games == tournament_teams - 1L
+    )
   ) |>
   ungroup() |>
+  left_join(conference_sizes, by = "conf") |>
+  mutate(tournament_complete = tournament_games == conference_teams - 1L) |>
   filter(tournament_complete) |>
   arrange(conf, tournament_losses, desc(tournament_wins), team) |>
   group_by(conf) |>
