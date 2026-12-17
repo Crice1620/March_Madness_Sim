@@ -94,6 +94,27 @@ if (!length(years)) {
   stop("No completed tournament seasons are available to process.")
 }
 
+# Selection Sunday snapshots are used to compute conference records. Add the
+# official date here when a new completed season is added to the backfill.
+selection_sunday_dates <- c(
+  "2019" = "2019-03-17",
+  "2021" = "2021-03-14",
+  "2022" = "2022-03-13",
+  "2023" = "2023-03-12",
+  "2024" = "2024-03-17",
+  "2025" = "2025-03-16",
+  "2026" = "2026-03-15"
+)
+missing_selection_dates <- setdiff(as.character(years), names(selection_sunday_dates))
+if (length(missing_selection_dates)) {
+  stop(
+    "Add the official Selection Sunday date(s) to selection_sunday_dates before ",
+    "running historical backfill for: ",
+    paste(missing_selection_dates, collapse = ", "),
+    ". No data requests have been made."
+  )
+}
+
 refresh_torvik <- identical(
   toupper(Sys.getenv("REFRESH_TORVIK", "FALSE")), "TRUE"
 )
@@ -324,15 +345,6 @@ for (yr in years) {
 }
 
 # Cache direct BartTorvik team-game data once per historical season.
-selection_sunday_dates <- c(
-  "2019" = "2019-03-17",
-  "2021" = "2021-03-14",
-  "2022" = "2022-03-13",
-  "2023" = "2023-03-12",
-  "2024" = "2024-03-17",
-  "2025" = "2025-03-16",
-  "2026" = "2026-03-15"
-)
 for (yr in years) {
   games_file <- file.path(raw_dir, paste0("torvik_game_stats_", yr, ".csv"))
   if (!file.exists(games_file) || refresh_torvik) {
