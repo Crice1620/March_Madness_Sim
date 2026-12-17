@@ -236,39 +236,52 @@ for (yr in years) {
       stop(
         "CBBData Torvik team-sheet retrieval failed for ", yr, ": ",
         conditionMessage(e),
-        ". Existing raw files were left untouched.",
+        ". No response was returned, so no raw file could be saved.",
         call. = FALSE
       )
     }
   )
 
-  # Reject an empty/partial response rather than caching it as a successful
-  # download. This function currently reads BartTorvik's team-sheet page
-  # through the CBBData package; it is not one of CBBData's authenticated API
-  # endpoints and does not consume the account's API-call allowance.
+  # CRITICAL CACHE RULE:
+  # Persist the function's returned data frame immediately, before changing
+  # column names, checking the schema, parsing records, matching AQs, or
+  # fitting models. If any of those later steps fail, the original response
+  # is already on disk and the next run will reuse it without another call.
   raw_sheet <- as.data.frame(raw_sheet, stringsAsFactors = FALSE)
-  names(raw_sheet) <- tolower(names(raw_sheet))
-  if (
-    nrow(raw_sheet) < 300L ||
-    !all(c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4") %in% names(raw_sheet))
-  ) {
+  if (nrow(raw_sheet) == 0L || ncol(raw_sheet) == 0L) {
     stop(
-      "CBBData returned an incomplete Torvik sheet for ", yr,
-      " (", nrow(raw_sheet), " rows; columns: ",
-      paste(names(raw_sheet), collapse = ", "),
-      "). It was NOT cached. Existing raw files were left untouched.",
+      "CBBData returned an empty response for ", yr,
+      "; no usable raw data could be cached.",
       call. = FALSE
     )
   }
 
-  # Save immediately after basic response validation. Even if AQ matching,
-  # processing, or model fitting fails later, the workflow's always-run
-  # commit step preserves this untouched raw CSV.
   write_csv_atomic(raw_sheet, raw_file)
   message(
-    "RAW FILE SAVED for ", yr, " (", nrow(raw_sheet),
-    " rows): ", raw_file
+    "RAW RESPONSE SAVED immediately for ", yr, " (", nrow(raw_sheet),
+    " rows, ", ncol(raw_sheet), " columns): ", raw_file
   )
+
+  # Validation happens ONLY after the untouched response has been saved.
+  checked_sheet <- raw_sheet
+  names(checked_sheet) <- tolower(names(checked_sheet))
+  if (
+    nrow(checked_sheet) < 300L ||
+    !all(c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4") %in% names(checked_sheet))
+  ) {
+    stop(
+      "Cached Torvik response for ", yr, " has an unexpected schema (",
+      nrow(checked_sheet), " rows; columns: ",
+      paste(names(checked_sheet), collapse = ", "),
+      "). The raw CSV has already been saved at ", raw_file,
+      ". Fix the processing code and rerun; this season will NOT be downloaded again.",
+      call. = FALSE
+    )
+  }
+
+  # This is a BartTorvik team-sheet scrape performed by the CBBData helper,
+  # not a metered authenticated CBBData API endpoint. It is still cached
+  # exactly once per season to avoid unnecessary repeat retrievals.
 }
 
 # ---------------------------------------------------------------------------
