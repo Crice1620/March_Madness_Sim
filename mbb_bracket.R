@@ -375,6 +375,8 @@ if (length(missing_game_stats)) {
   stop("BartTorvik game stats missing: ", paste(missing_game_stats, collapse = ", "),
        ". Raw response is preserved at ", game_stats_cache_file, ".")
 }
+# BartTorvik game-type codes: 0 = non-conference, 1 = conference,
+# 2 = conference tournament, 3 = postseason, 99 = non-DI.
 game_type <- suppressWarnings(as.integer(raw_game_stats$type))
 result_code <- toupper(substr(trimws(as.character(raw_game_stats$result)), 1, 1))
 conference_tournament <- tibble(
