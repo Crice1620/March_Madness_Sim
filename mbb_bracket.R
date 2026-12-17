@@ -384,7 +384,7 @@ projected_conf_l_col <- first_existing(
 
 parse_wl_pair <- function(x) {
   m <- stringr::str_match(
-    as.character(x), "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$"
+    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
   )
   tibble(
     wins = suppressWarnings(as.numeric(m[, 2])),
