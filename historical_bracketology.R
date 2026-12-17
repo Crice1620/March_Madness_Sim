@@ -113,7 +113,6 @@ write_csv_atomic <- function(x, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   temp_path <- paste0(path, ".tmp")
   readr::write_csv(x, temp_path, na = "")
-  if (file.exists(path)) unlink(path)
   if (!file.rename(temp_path, path)) {
     if (file.exists(temp_path)) unlink(temp_path)
     stop("Could not finalize file: ", path, call. = FALSE)
@@ -127,7 +126,6 @@ write_binary_atomic <- function(bytes, path) {
   con <- file(temp_path, open = "wb")
   writeBin(bytes, con)
   close(con)
-  if (file.exists(path)) unlink(path)
   if (!file.rename(temp_path, path)) {
     if (file.exists(temp_path)) unlink(temp_path)
     stop("Could not finalize file: ", path, call. = FALSE)
@@ -155,7 +153,13 @@ team_key <- function(x) {
     "boise state" = "boise st",
     "wichita state" = "wichita st",
     "north carolina state" = "nc state",
+    "north carolina st" = "nc state",
     "st marys" = "saint marys",
+    "south fla" = "south florida",
+    "queens nc" = "queens",
+    "prairie view a and m" = "prairie view",
+    "prairie view am" = "prairie view",
+    "north ala" = "north alabama",
     "saint marys california" = "saint marys",
     "miami florida" = "miami fl",
     "cal state northridge" = "csun",
@@ -230,7 +234,7 @@ for (yr in years) {
     cbbdata::cbd_torvik_ncaa_sheets(year = yr),
     error = function(e) {
       stop(
-        "CBBData download failed for ", yr, ": ",
+        "CBBData Torvik team-sheet retrieval failed for ", yr, ": ",
         conditionMessage(e),
         ". Existing raw files were left untouched.",
         call. = FALSE
@@ -238,9 +242,29 @@ for (yr in years) {
     }
   )
 
-  # Save immediately. Even if validation, AQ matching, or model fitting fails
-  # later, the workflow's always-run commit step preserves this raw file.
-  write_csv_atomic(as.data.frame(raw_sheet), raw_file)
+  # Reject an empty/partial response rather than caching it as a successful
+  # download. This function currently reads BartTorvik's team-sheet page
+  # through the CBBData package; it is not one of CBBData's authenticated API
+  # endpoints and does not consume the account's API-call allowance.
+  raw_sheet <- as.data.frame(raw_sheet, stringsAsFactors = FALSE)
+  names(raw_sheet) <- tolower(names(raw_sheet))
+  if (
+    nrow(raw_sheet) < 300L ||
+    !all(c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4") %in% names(raw_sheet))
+  ) {
+    stop(
+      "CBBData returned an incomplete Torvik sheet for ", yr,
+      " (", nrow(raw_sheet), " rows; columns: ",
+      paste(names(raw_sheet), collapse = ", "),
+      "). It was NOT cached. Existing raw files were left untouched.",
+      call. = FALSE
+    )
+  }
+
+  # Save immediately after basic response validation. Even if AQ matching,
+  # processing, or model fitting fails later, the workflow's always-run
+  # commit step preserves this untouched raw CSV.
+  write_csv_atomic(raw_sheet, raw_file)
   message(
     "RAW FILE SAVED for ", yr, " (", nrow(raw_sheet),
     " rows): ", raw_file
