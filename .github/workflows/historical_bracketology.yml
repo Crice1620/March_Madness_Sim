@@ -57,6 +57,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+          mkdir -p data/bracketology/raw data/bracketology/processed data/bracketology/model
           git add -A data/bracketology/raw data/bracketology/processed data/bracketology/model
 
           if git diff --cached --quiet; then
