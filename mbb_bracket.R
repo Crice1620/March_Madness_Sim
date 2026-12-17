@@ -3,7 +3,7 @@
 # then uses the latest valid snapshot to update the 76-team projection.
 # The external scheduler controls when this script runs; no cron is configured here.
 
-cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes")
+cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes", "hoopR")
 missing_cran <- cran_packages[
   !vapply(cran_packages, requireNamespace, logical(1), quietly = TRUE)
 ]
@@ -205,127 +205,93 @@ if (nrow(resume) < 300L) {
        " teams; expected a full Division I resume table. Snapshot not saved.")
 }
 
-# CBBData's current-resume helper supplies the live NET, quadrant, and
-# resume fields, but its source currently joins year-end 2024 efficiency
-# ratings. Use CBBData's documented day-to-day ratings archive to refresh
-# BARTHAG, adjusted efficiencies, WAB, conference records, and projected
-# conference records for the active season. Both raw responses are cached
-# before any schema checks or transformations.
+# CBBData current resume remains the primary daily resume source. Its
+# current-resume helper currently joins some efficiency fields to 2024 ratings,
+# so use hoopR's documented current-season Torvik team-results table only to
+# refresh BARTHAG, efficiencies, WAB, and actual/projected conference records.
+# Save the raw supplemental response before checking or transforming it.
 ratings_cache_file <- file.path(
-  daily_year_dir, paste0("raw_torvik_ratings_archive_", date_tag, ".csv")
+  daily_year_dir, paste0("raw_torvik_ratings_", date_tag, ".csv")
 )
 
 if (file.exists(ratings_cache_file)) {
-  message("Using today's cached raw CBBData ratings archive: ", ratings_cache_file)
+  message("Using today's cached raw Torvik ratings: ", ratings_cache_file)
   raw_torvik <- readr::read_csv(
     ratings_cache_file,
     show_col_types = FALSE,
     progress = FALSE
   )
 } else {
-  message("Retrieving current-season day-to-day Torvik ratings from CBBData...")
+  message("Retrieving current-season Bart Torvik ratings...")
   raw_torvik <- tryCatch(
-    cbbdata::cbd_torvik_ratings_archive(year = season_year),
+    hoopR::torvik_ratings(year = season_year),
     error = function(e) {
       stop(
-        "CBBData ratings archive request failed for season ", season_year, ": ",
+        "Torvik current-season ratings request failed for ", season_year, ": ",
         conditionMessage(e),
-        ". Today's current resume is already cached; fix the issue and rerun ",
-        "without another current-resume request.",
+        ". Today's CBBData current resume is already cached; fix the issue and rerun ",
+        "without another resume request.",
         call. = FALSE
       )
     }
   )
   raw_torvik <- as.data.frame(raw_torvik, stringsAsFactors = FALSE)
   if (ncol(raw_torvik) == 0L) {
-    stop("CBBData ratings archive returned no columns; today's resume is cached.")
+    stop("Torvik ratings returned no columns; today's CBBData resume is cached.")
   }
   temp_torvik <- paste0(ratings_cache_file, ".tmp")
   readr::write_csv(raw_torvik, temp_torvik)
   if (!file.rename(temp_torvik, ratings_cache_file)) {
     if (file.exists(temp_torvik)) unlink(temp_torvik)
-    stop("Could not save raw CBBData ratings archive immediately: ", ratings_cache_file)
+    stop("Could not save raw Torvik ratings immediately: ", ratings_cache_file)
   }
-  message("Saved raw CBBData ratings archive immediately: ", ratings_cache_file)
+  message("Saved raw Torvik ratings immediately: ", ratings_cache_file)
 }
 
 names(raw_torvik) <- tolower(names(raw_torvik))
-pick_column <- function(data, candidates, label, required = TRUE) {
-  hit <- candidates[candidates %in% names(data)]
-  if (!length(hit)) {
-    if (required) {
-      stop(
-        "Cached CBBData ratings archive is missing ", label,
-        ". Available columns: ", paste(names(data), collapse = ", "),
-        ". Raw archive is preserved at ", ratings_cache_file,
-        "; fix processing and rerun without another API request."
-      )
-    }
-    return(NULL)
-  }
-  hit[[1]]
-}
-
-archive_rank_col <- pick_column(raw_torvik, c("rk", "rank", "t_rank"), "T-Rank column")
-archive_date_col <- pick_column(raw_torvik, c("date", "as_of_date"), "date column")
-archive_tempo_col <- pick_column(raw_torvik, c("adj_tempo", "adj_t", "adjt"), "adjusted tempo column")
-archive_proj_conf_col <- pick_column(
-  raw_torvik, c("proj_conf_rec", "projected_conf_record", "proj_con_rec"),
-  "projected conference record"
+required_torvik_columns <- c(
+  "team", "conf", "rank", "con_rec", "barthag",
+  "adjoe", "oe_rank", "adjde", "de_rank", "adjt",
+  "wab", "pro_con_w", "pro_con_l"
 )
-archive_conf_record_col <- pick_column(
-  raw_torvik, c("conf_rec", "con_rec", "conference_record"),
-  "conference record"
-)
-archive_adj_o_col <- pick_column(raw_torvik, c("adj_o", "adjoe"), "adjusted offense")
-archive_adj_o_rank_col <- pick_column(raw_torvik, c("adj_o_rk", "oe_rank"), "adjusted offense rank")
-archive_adj_d_col <- pick_column(raw_torvik, c("adj_d", "adjde"), "adjusted defense")
-archive_adj_d_rank_col <- pick_column(raw_torvik, c("adj_d_rk", "de_rank"), "adjusted defense rank")
-archive_wab_col <- pick_column(raw_torvik, c("wab"), "WAB")
-archive_barthag_col <- pick_column(raw_torvik, c("barthag"), "BARTHAG")
-archive_conf_col <- pick_column(raw_torvik, c("conf"), "conference")
-archive_team_col <- pick_column(raw_torvik, c("team"), "team")
-
-archive_date_raw <- as.character(raw_torvik[[archive_date_col]])
-archive_date_digits <- gsub("[^0-9]", "", archive_date_raw)
-archive_date <- suppressWarnings(as.Date(archive_date_digits, format = "%Y%m%d"))
-if (all(is.na(archive_date))) {
-  archive_date <- suppressWarnings(as.Date(archive_date_raw))
-}
-if (all(is.na(archive_date))) {
+missing_torvik_columns <- setdiff(required_torvik_columns, names(raw_torvik))
+if (length(missing_torvik_columns)) {
   stop(
-    "Could not parse dates in the cached CBBData ratings archive. Raw file is preserved: ",
-    ratings_cache_file
-  )
-}
-latest_ratings_date <- max(archive_date, na.rm = TRUE)
-latest_archive <- raw_torvik[!is.na(archive_date) & archive_date == latest_ratings_date, , drop = FALSE]
-if (nrow(latest_archive) < 300L) {
-  stop(
-    "Latest CBBData ratings archive date (", latest_ratings_date, ") contains only ",
-    nrow(latest_archive), " teams; expected full Division I coverage. Raw file is preserved."
+    "Cached Torvik ratings are missing documented columns: ",
+    paste(missing_torvik_columns, collapse = ", "),
+    ". Raw response is preserved at ", ratings_cache_file,
+    "; fix processing and rerun without another ratings request."
   )
 }
 
-conference_record <- parse_wl_pair(latest_archive[[archive_conf_record_col]])
-projected_conference_record <- parse_wl_pair(latest_archive[[archive_proj_conf_col]])
+parse_wl_pair <- function(x) {
+  m <- stringr::str_match(
+    as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+  )
+  tibble(
+    wins = suppressWarnings(as.numeric(m[, 2])),
+    losses = suppressWarnings(as.numeric(m[, 3]))
+  )
+}
+
+conference_record <- parse_wl_pair(raw_torvik$con_rec)
 
 fresh_ratings <- tibble(
-  team = trimws(as.character(latest_archive[[archive_team_col]])),
-  conf = as.character(latest_archive[[archive_conf_col]]),
-  fresh_t_rank = suppressWarnings(as.numeric(latest_archive[[archive_rank_col]])),
-  fresh_barthag = suppressWarnings(as.numeric(latest_archive[[archive_barthag_col]])),
-  fresh_adj_o = suppressWarnings(as.numeric(latest_archive[[archive_adj_o_col]])),
-  fresh_adj_o_rk = suppressWarnings(as.numeric(latest_archive[[archive_adj_o_rank_col]])),
-  fresh_adj_d = suppressWarnings(as.numeric(latest_archive[[archive_adj_d_col]])),
-  fresh_adj_d_rk = suppressWarnings(as.numeric(latest_archive[[archive_adj_d_rank_col]])),
-  fresh_adj_t = suppressWarnings(as.numeric(latest_archive[[archive_tempo_col]])),
-  fresh_wab = suppressWarnings(as.numeric(latest_archive[[archive_wab_col]])),
+  team = trimws(as.character(raw_torvik$team)),
+  conf = as.character(raw_torvik$conf),
+  fresh_t_rank = suppressWarnings(as.numeric(raw_torvik$rank)),
+  fresh_barthag = suppressWarnings(as.numeric(raw_torvik$barthag)),
+  fresh_adj_o = suppressWarnings(as.numeric(raw_torvik$adjoe)),
+  fresh_adj_o_rk = suppressWarnings(as.numeric(raw_torvik$oe_rank)),
+  fresh_adj_d = suppressWarnings(as.numeric(raw_torvik$adjde)),
+  fresh_adj_d_rk = suppressWarnings(as.numeric(raw_torvik$de_rank)),
+  fresh_adj_t = suppressWarnings(as.numeric(raw_torvik$adjt)),
+  fresh_wab = suppressWarnings(as.numeric(raw_torvik$wab)),
   conf_wins = conference_record$wins,
   conf_losses = conference_record$losses,
-  proj_conf_wins = projected_conference_record$wins,
-  proj_conf_losses = projected_conference_record$losses,
-  as_of_date = as.character(latest_ratings_date)
+  proj_conf_wins = suppressWarnings(as.numeric(raw_torvik$pro_con_w)),
+  proj_conf_losses = suppressWarnings(as.numeric(raw_torvik$pro_con_l)),
+  as_of_date = as.character(today_et)
 ) |>
   mutate(
     team_key = team_key(team),
@@ -348,7 +314,7 @@ fresh_ratings <- tibble(
 
 if (nrow(fresh_ratings) < 300L || dplyr::n_distinct(fresh_ratings$conf) < 30L) {
   stop(
-    "CBBData ratings archive returned incomplete Division I coverage: ",
+    "Torvik returned incomplete Division I coverage: ",
     nrow(fresh_ratings), " teams across ",
     dplyr::n_distinct(fresh_ratings$conf), " conferences. Raw response is preserved."
   )
@@ -371,7 +337,7 @@ if (!is.finite(rating_match_rate) || rating_match_rate < 0.98) {
   unmatched <- resume$team[is.na(resume$fresh_t_rank)]
   stop(
     "Only ", round(100 * rating_match_rate, 1),
-    "% of current resume teams matched to current-season CBBData ratings. ",
+    "% of current resume teams matched to current-season Torvik ratings. ",
     "Unmatched examples: ", paste(head(unmatched, 15), collapse = ", "),
     ". Fix aliases before producing a bracket."
   )
@@ -447,10 +413,9 @@ ratings <- ratings |>
            ~ suppressWarnings(as.numeric(.x)))
   )
 
-# Identify the current leader in each conference. Actual conference records
-# take priority; Torvik's projected conference record breaks ties and provides
-# an early-season fallback before conference play begins. BARTHAG is the final
-# deterministic tie-breaker.
+# Identify one provisional AQ per conference. Use current conference win
+# percentage first; projected conference record is the fallback/tie-breaker
+# when conference play has not started, with BARTHAG as the final tie-breaker.
 conference_leaders <- fresh_ratings |>
   filter(!is.na(conf), nzchar(conf)) |>
   group_by(conf) |>
@@ -469,8 +434,7 @@ if (nrow(conference_leaders) != 32L) {
   stop(
     "Expected 32 conference leaders for the 32 automatic bids, but found ",
     nrow(conference_leaders),
-    ". Check Torvik conference labels / conference alignment before ",
-    "generating a field. The raw daily resume and ratings are cached."
+    ". Check conference labels/alignment. Raw resume and ratings are cached."
   )
 }
 
@@ -627,9 +591,9 @@ jsonlite::write_json(
     snapshot_file = latest_file,
     torvik_ratings_file = ratings_cache_file,
     torvik_ratings_as_of = date_tag,
-    source = "CBBData cbd_torvik_current_resume plus cbd_torvik_ratings_archive",
+    source = "CBBData cbd_torvik_current_resume plus Bart Torvik current-season team ratings",
     team_sheet_function = "cbbdata::cbd_torvik_current_resume",
-    conference_function = "cbbdata::cbd_torvik_ratings_archive: actual and projected conference records",
+    conference_function = "hoopR::torvik_ratings: actual and projected conference records",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     field_size = nrow(field),
