@@ -317,7 +317,7 @@ standardize_torvik_sheet <- function(path, yr) {
   )
   names(x) <- tolower(names(x))
 
-  required <- c("team", "seed", "net")
+  required <- c("team", "seed", "net", "quad_1", "quad_2", "quad_3", "quad_4")
   missing <- setdiff(required, names(x))
   if (length(missing)) {
     stop(
