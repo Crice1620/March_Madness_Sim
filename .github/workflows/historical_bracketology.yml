@@ -34,8 +34,7 @@ jobs:
         env:
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("remotes", "dplyr", "readr", "stringr", "jsonlite", "purrr"))'
-          Rscript -e 'remotes::install_github("andreweatherman/toRvik", dependencies = TRUE, upgrade = "never")'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("httr2", "rvest", "xml2", "dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble"))'
 
       - name: Run historical bracketology backfill and model training
         run: Rscript historical_bracketology.R
