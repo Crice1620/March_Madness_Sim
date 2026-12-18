@@ -511,8 +511,7 @@ if (any(!conference_leaders$team_key %in% sheets$team_key)) {
 ratings <- resume |>
   mutate(
     selection_year = season_year,
-    team = Team,
-    conf = NA_character_
+    team = Team
   ) |>
   left_join(
     conference_leaders |> transmute(team_key, conf, conf_wins, conf_losses, is_auto = TRUE),
