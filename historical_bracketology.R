@@ -20,11 +20,11 @@
 
 options(stringsAsFactors = FALSE)
 
-packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "pdftools")
+packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing, dependencies = TRUE)
+  install.packages(missing, dependencies = NA)
 }
 still_missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still_missing)) {
@@ -321,183 +321,87 @@ standardize_historical_sheet <- function(path, year) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Conference tournament champions (automatic qualifier source)
+# 4. Actual automatic qualifiers from each tournament's published AQ table
 # ---------------------------------------------------------------------------
 
-# Use the canonical S3 endpoint. The legacy virtual-host URL
-# fs.ncaa.org.s3.amazonaws.com presents a certificate whose SAN does not
-# match that hostname in GitHub Actions' curl/OpenSSL stack.
-aq_pdf_url <- paste0(
-  "https://s3.amazonaws.com/fs.ncaa.org/Docs/stats/",
-  "m_basketball_RB/DI_ConfHistory.pdf"
-)
-aq_pdf_file <- file.path(raw_dir, "ncaa_di_conference_history.pdf")
+# The NCAA PDF's visual table layout is not reliably represented by its text
+# layer in GitHub Actions. Instead, use each tournament's published
+# "Automatic qualifiers" table. This table lists the actual AQ recipient,
+# including cases where a conference tournament winner was ineligible.
+get_automatic_qualifiers <- function(year) {
+  raw_html <- file.path(raw_dir, paste0("automatic_qualifiers_", year, ".html"))
+  page_url <- paste0(
+    "https://en.wikipedia.org/wiki/",
+    year,
+    "_NCAA_Division_I_men%27s_basketball_tournament"
+  )
 
-if (file.exists(aq_pdf_file) &&
-    !identical(readBin(aq_pdf_file, "raw", n = 5L), charToRaw("%PDF-"))) {
-  warning("Cached NCAA conference-history file is not a PDF; replacing it.")
-  unlink(aq_pdf_file)
-}
-
-if (!file.exists(aq_pdf_file)) {
-  message("Downloading NCAA Division I conference-history record book...")
-  resp <- httr2::request(aq_pdf_url) |>
-    httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
-    httr2::req_timeout(120) |>
-    httr2::req_retry(max_tries = 3) |>
-    httr2::req_perform()
-  httr2::resp_check_status(resp)
-  bytes <- httr2::resp_body_raw(resp)
-  if (length(bytes) < 10000L ||
-      !identical(bytes[seq_len(5L)], charToRaw("%PDF-"))) {
-    stop("NCAA conference-history response was not a valid PDF. No source file was cached.")
+  if (!file.exists(raw_html)) {
+    message("Downloading published automatic-qualifier table for ", year, "...")
+    resp <- httr2::request(page_url) |>
+      httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
+      httr2::req_timeout(90) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_perform()
+    httr2::resp_check_status(resp)
+    bytes <- httr2::resp_body_raw(resp)
+    if (length(bytes) < 10000L) {
+      stop("Tournament page for ", year, " was unexpectedly small.")
+    }
+    write_raw_bytes(bytes, raw_html)
   }
-  write_raw_bytes(bytes, aq_pdf_file)
-} else {
-  message("Using cached NCAA conference-history PDF: ", aq_pdf_file)
-}
 
-extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
-  # pdf_text() flattens table columns inconsistently across NCAA PDF pages.
-  # Rebuild each visual text row from word coordinates instead, preserving
-  # Season / No. / Conference Tournament as one row before parsing.
-  page_words <- pdftools::pdf_data(pdf_path)
-  page_lines <- lapply(seq_along(page_words), function(page_num) {
-    words <- page_words[[page_num]]
-    if (!nrow(words)) return(character())
-    words |>
-      mutate(y_row = round(y, 1)) |>
-      arrange(desc(y_row), x) |>
-      group_by(y_row) |>
-      summarise(line = str_squish(paste(text, collapse = " ")),
-                .groups = "drop") |>
-      arrange(desc(y_row)) |>
-      pull(line)
+  doc <- rvest::read_html(raw_html)
+  tables <- rvest::html_elements(doc, "table.wikitable")
+  parsed <- lapply(tables, function(tbl) {
+    tryCatch(
+      rvest::html_table(tbl, trim = TRUE, convert = FALSE),
+      error = function(e) NULL
+    )
   })
 
-  in_d1 <- FALSE
-  in_tournament <- FALSE
-  current_conf <- NA_character_
-  rows <- list()
+  is_aq_table <- vapply(parsed, function(tbl) {
+    if (is.null(tbl) || !nrow(tbl)) return(FALSE)
+    hdr <- tolower(gsub("[^a-z]+", " ", names(tbl)))
+    all(c("conference", "team") %in% hdr) &&
+      any(grepl("appearance|last bid", hdr))
+  }, logical(1))
 
-  for (page_num in seq_along(page_lines)) {
-    for (line in page_lines[[page_num]]) {
-      z <- str_squish(gsub("[|]", " ", line))
-      if (!nzchar(z)) next
-      upper <- toupper(z)
-
-      if (grepl("DIVISION I CONFERENCE CHAMPIONS HISTORY", upper, fixed = TRUE)) {
-        in_d1 <- TRUE
-        in_tournament <- FALSE
-        next
-      }
-      if (grepl("DIVISION I CONFERENCE ALIGNMENT HISTORY", upper, fixed = TRUE) ||
-          grepl("DIVISION I ALIGNMENT HISTORY", upper, fixed = TRUE)) {
-        in_d1 <- FALSE
-        in_tournament <- FALSE
-        next
-      }
-      if (!in_d1) next
-
-      # Conference names are not consistently formatted in the PDF's text
-      # layer, so recognize the common suffixes without requiring uppercase.
-      if (nchar(upper) < 100L &&
-          grepl("(CONFERENCE|LEAGUE|ASSOCIATION)$", upper)) {
-        current_conf <- str_trim(z)
-        in_tournament <- FALSE
-      }
-
-      if (grepl("CONFERENCE TOURNAMENT", upper, fixed = TRUE)) {
-        in_tournament <- TRUE
-        next
-      }
-      if (grepl("REGULAR SEASON", upper, fixed = TRUE)) {
-        in_tournament <- FALSE
-        next
-      }
-      if (!in_tournament) next
-
-      # Coordinate-reconstructed rows may have tabs or multiple spaces;
-      # accept a dash in the conference-size column as NCAA prints it.
-      m <- str_match(z, "^\\s*(20\\d{2})\\s+(?:\\d+|[-—])\\s+(.+?)\\s*$")
-      if (is.na(m[1, 2])) next
-      yr <- suppressWarnings(as.integer(m[1, 2]))
-      champ <- str_trim(m[1, 3])
-      if (!yr %in% requested_years ||
-          grepl("not played|incomplete|canceled|cancelled|no champion",
-                champ, ignore.case = TRUE)) next
-
-      champ <- str_trim(gsub("^[*†$]+|[*†$]+$", "", champ))
-      teams <- str_trim(unlist(str_split(champ, "\\s*/\\s*"), use.names = FALSE))
-      teams <- teams[nzchar(teams)]
-      if (!length(teams)) next
-
-      rows[[length(rows) + 1L]] <- tibble(
-        tournament_year = yr,
-        conference = current_conf,
-        conference_champion = teams,
-        champion_key = team_key(teams),
-        source_page = page_num
-      )
-    }
+  if (!any(is_aq_table)) {
+    stop("Could not identify the Automatic qualifiers table on the cached ",
+         year, " tournament page. Cached HTML: ", raw_html,
+         ". Fix the table selector and rerun; no web request is needed.")
   }
 
-  result <- bind_rows(rows) |>
-    filter(!is.na(champion_key), nzchar(champion_key)) |>
-    distinct(tournament_year, champion_key, .keep_all = TRUE)
+  tbl <- parsed[[which(is_aq_table)[1]]]
+  names(tbl) <- tolower(gsub("[^a-z0-9]+", "_", names(tbl)))
+  conference_col <- intersect(c("conference"), names(tbl))[1]
+  team_col <- intersect(c("team"), names(tbl))[1]
+  out <- tibble(
+    tournament_year = as.integer(year),
+    conference = str_squish(tbl[[conference_col]]),
+    conference_champion = str_squish(tbl[[team_col]]),
+    aq_team = str_squish(tbl[[team_col]]),
+    champion_key = team_key(tbl[[team_col]]),
+    aq_team_key = team_key(tbl[[team_col]]),
+    source_url = page_url
+  ) |>
+    filter(!is.na(aq_team), nzchar(aq_team),
+           !grepl("^(team|tbd|to be determined)$", aq_team, ignore.case = TRUE)) |>
+    distinct(aq_team_key, .keep_all = TRUE)
 
-  if (!nrow(result)) {
-    stop("Could not parse conference tournament champions from the cached NCAA PDF. ",
-         "The PDF and all original Team Sheets remain in historical/raw/.")
+  expected_min <- if (year == 2021L || year >= 2025L) 30L else 31L
+  expected_max <- 32L
+  if (nrow(out) < expected_min || nrow(out) > expected_max) {
+    diagnostic <- file.path(raw_dir, paste0("aq_parser_diagnostic_", year, ".csv"))
+    readr::write_csv(out, diagnostic)
+    stop("Automatic-qualifier table produced ", nrow(out), " teams for ", year,
+         " (expected ", expected_min, "-", expected_max,
+         "). Parsed rows saved to ", diagnostic,
+         ". The cached tournament HTML will be reused on rerun.")
   }
-  for (yr in requested_years) {
-    n <- sum(result$tournament_year == yr)
-    if (n < 30L || n > 33L) {
-      diagnostic <- result |>
-        filter(tournament_year == yr) |>
-        select(conference, conference_champion, source_page)
-      diagnostic_path <- file.path(raw_dir, paste0("aq_parser_diagnostic_", yr, ".csv"))
-      readr::write_csv(diagnostic, diagnostic_path)
-      stop("NCAA PDF parser found ", n, " unique conference tournament champions for ",
-           yr, " (expected roughly 31-32). Parsed rows were saved to ",
-           diagnostic_path, ". The cached PDF is reused on the next run.")
-    }
-  }
-  result
+  out
 }
-
-# Explicit historical exceptions where the conference tournament champion
-# could not receive the NCAA bid because of Division I reclassification.
-override_file <- file.path(processed_dir, "aq_overrides.csv")
-if (!file.exists(override_file)) {
-  defaults <- tibble(
-    tournament_year = c(2022L, 2023L),
-    conference_champion = c("Bellarmine", "Merrimack"),
-    aq_team = c("Jacksonville State", "Fairleigh Dickinson"),
-    reason = c(
-      "Bellarmine was ineligible during its Division I reclassification; Jacksonville State received the ASUN AQ.",
-      "Merrimack was ineligible during its Division I reclassification; Fairleigh Dickinson received the NEC AQ."
-    )
-  )
-  write_csv_atomic(defaults, override_file)
-}
-
-overrides <- readr::read_csv(
-  override_file,
-  col_types = readr::cols(.default = readr::col_character()),
-  show_col_types = FALSE
-)
-required_override_cols <- c("tournament_year", "conference_champion", "aq_team", "reason")
-if (length(setdiff(required_override_cols, names(overrides)))) {
-  stop("processed/aq_overrides.csv must contain: ",
-       paste(required_override_cols, collapse = ", "))
-}
-overrides <- overrides |>
-  mutate(
-    tournament_year = as.integer(tournament_year),
-    champion_key = team_key(conference_champion),
-    aq_team_key = team_key(aq_team)
-  )
 
 # ---------------------------------------------------------------------------
 # 5. NCAA bracket response for future seasons (seed labels)
@@ -635,24 +539,12 @@ for (yr in years_to_process) {
     }
   }
 
-  champions_all <- extract_ncaa_conference_champions(aq_pdf_file, yr)
-  champs <- champions_all |> filter(tournament_year == yr)
-  if (!nrow(champs)) stop("No NCAA conference tournament champions parsed for ", yr, ".")
-
-  champs <- champs |>
-    left_join(
-      overrides |> filter(tournament_year == yr) |>
-        select(champion_key, override_aq_team = aq_team,
-               override_aq_key = aq_team_key, override_reason = reason),
-      by = "champion_key"
-    ) |>
+  champs <- get_automatic_qualifiers(yr) |>
     mutate(
-      aq_team = if_else(!is.na(override_aq_team) & nzchar(override_aq_team),
-                        override_aq_team, conference_champion),
-      aq_team_key = if_else(!is.na(override_aq_key) & nzchar(override_aq_key),
-                            override_aq_key, champion_key),
-      is_override = !is.na(override_aq_key) & nzchar(override_aq_key)
+      is_override = FALSE,
+      override_reason = NA_character_
     )
+  if (!nrow(champs)) stop("No automatic qualifiers retrieved for ", yr, ".")
 
   if (anyDuplicated(champs$aq_team_key)) {
     stop("Duplicate AQ recipients for ", yr, ". Review conference source and aq_overrides.csv.")
@@ -702,7 +594,7 @@ for (yr in years_to_process) {
   write_csv_atomic(processed, file.path(processed_dir, paste0("bracketology_", yr, ".csv")))
   write_csv_atomic(
     champs |> transmute(tournament_year, conference, conference_champion,
-                        aq_team, is_override, override_reason, source_page),
+                        aq_team, is_override, override_reason, source_url),
     file.path(processed_dir, paste0("aq_champions_", yr, ".csv"))
   )
   message("Validated ", yr, ": ", sum(processed$selected), " selected; ",
