@@ -1,5 +1,5 @@
 {
-  "trained_at_utc": "2026-12-18 18:56:37 UTC",
+  "trained_at_utc": "2026-12-18 19:18:37 UTC",
   "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
   "excluded_year": 2020,
   "historical_sources": "User-uploaded BartTorvik Team Sheets CSVs; future seasons use the exact Selection Sunday daily resume snapshot.",
@@ -8,8 +8,9 @@
   "processed_directory": "data/bracketology/historical/processed/",
   "model_directory": "data/bracketology/model/",
   "feature_columns": ["NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "WAB", "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct", "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct", "Q4_W", "Q4_L", "Q4_Pct"],
-  "selection_model": "Logistic regression trained on non-AQ teams; target is selected for the tournament.",
-  "seed_model": "Linear regression trained on selected teams with actual tournament seeds.",
+  "seed_feature_columns": ["NET", "Resume_Avg", "Quality_Avg", "WAB", "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct", "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct", "Q4_W", "Q4_L", "Q4_Pct"],
+  "selection_model": "Logistic regression trained on non-AQ teams; target is selected for the tournament, using all 24 résumé features.",
+  "seed_model": "Linear regression trained on selected teams with actual tournament seeds, using 19 features after removing KPI, SOR, BPI, KP, and TRK.",
   "selection_training_rows": 2291,
   "seed_training_rows": 476,
   "aq_counts": {

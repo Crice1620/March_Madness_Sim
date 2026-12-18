@@ -1,7 +1,7 @@
 metric,value
 training_rows,476
-seed_mae,1.0733170594884829
-seed_rmse,1.313049518863087
-seed_mean_error,-7.661459986213062e-17
-predicted_seed_below_1,16
-predicted_seed_above_16,28
+seed_mae,1.0819445712724676
+seed_rmse,1.3274854367014608
+seed_mean_error,-2.8177858125964165e-15
+predicted_seed_below_1,17
+predicted_seed_above_16,30
