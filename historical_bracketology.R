@@ -696,6 +696,25 @@ if (actual_selected != expected_rows) {
        "; expected ", expected_rows, " across seasons ", paste(valid_years, collapse = ", "), ".")
 }
 
+# Keep the three agreed processed outputs distinct:
+#   historical_teamsheets.csv = standardized team-sheet features for all teams
+#   historical_labels.csv     = actual selection / AQ / seed labels
+#   historical_bracketology.csv = joined model-ready training table
+write_csv_atomic(
+  historical |>
+    select(tournament_year, Team, team_key, all_of(setdiff(names(historical),
+      c("tournament_year", "Team", "team_key", "seed", "selected",
+        "is_aq", "selection_type", "aq_conference", "conference_champion",
+        "aq_team", "aq_override", "aq_override_reason")))),
+  file.path(processed_dir, "historical_teamsheets.csv")
+)
+write_csv_atomic(
+  historical |>
+    select(tournament_year, Team, team_key, seed, selected, is_aq,
+           selection_type, any_of(c("aq_conference", "conference_champion",
+                                    "aq_team", "aq_override", "aq_override_reason"))),
+  file.path(processed_dir, "historical_labels.csv")
+)
 write_csv_atomic(historical, file.path(processed_dir, "historical_bracketology.csv"))
 
 feature_columns <- c(
