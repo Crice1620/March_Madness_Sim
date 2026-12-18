@@ -1,0 +1,33 @@
+{
+  "trained_at_utc": "2026-12-18 18:38:48 UTC",
+  "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
+  "excluded_year": 2020,
+  "historical_sources": "User-uploaded BartTorvik Team Sheets CSVs; future seasons use the exact Selection Sunday daily resume snapshot.",
+  "aq_source": "Each tournament Wikipedia article: published Automatic qualifiers table; raw HTML cached by year in historical/raw/automatic_qualifiers_YYYY.html.",
+  "raw_directory": "data/bracketology/historical/raw/",
+  "processed_directory": "data/bracketology/historical/processed/",
+  "model_directory": "data/bracketology/model/",
+  "feature_columns": ["NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "WAB", "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct", "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct", "Q4_W", "Q4_L", "Q4_Pct"],
+  "selection_model": "Logistic regression trained on non-AQ teams; target is selected for the tournament.",
+  "seed_model": "Linear regression trained on selected teams with actual tournament seeds.",
+  "selection_training_rows": 2291,
+  "seed_training_rows": 476,
+  "aq_counts": {
+    "2019": 32,
+    "2021": 31,
+    "2022": 32,
+    "2023": 32,
+    "2024": 32,
+    "2025": 31,
+    "2026": 31
+  },
+  "field_sizes": {
+    "2019": 68,
+    "2021": 68,
+    "2022": 68,
+    "2023": 68,
+    "2024": 68,
+    "2025": 68,
+    "2026": 68
+  }
+}
