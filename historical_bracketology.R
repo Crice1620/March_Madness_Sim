@@ -341,6 +341,9 @@ standardize_historical_sheet <- function(path, year) {
 # layer in GitHub Actions. Instead, use each tournament's published
 # "Automatic qualifiers" table. This table lists the actual AQ recipient,
 # including cases where a conference tournament winner was ineligible.
+# Conferences that did not sponsor/play a season (e.g. the Ivy League in
+# 2020-21) can appear with a placeholder instead of a qualifying team; those
+# rows are excluded rather than counted as AQs.
 get_automatic_qualifiers <- function(year) {
   raw_html <- file.path(raw_dir, paste0("automatic_qualifiers_", year, ".html"))
   page_url <- paste0(
@@ -422,8 +425,15 @@ get_automatic_qualifiers <- function(year) {
     aq_team_key = team_key(aq_rows$aq_team),
     source_url = page_url
   ) |>
-    filter(!is.na(aq_team), nzchar(aq_team),
-           !grepl("^(team|tbd|to be determined)$", aq_team, ignore.case = TRUE)) |>
+    filter(
+      !is.na(aq_team),
+      nzchar(aq_team),
+      !grepl(
+        "^(team|tbd|to be determined|season not played|not played|no team|none|n/a)$",
+        aq_team,
+        ignore.case = TRUE
+      )
+    ) |>
     distinct(aq_team_key, .keep_all = TRUE)
 
   expected_counts <- c("2019" = 32L, "2021" = 31L, "2022" = 32L,
