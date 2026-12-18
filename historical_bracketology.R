@@ -193,7 +193,7 @@ team_key <- function(x) {
     "east tennessee st" = "etsu",
     "saint josephs" = "st josephs",
     "mount saint marys" = "mount st marys",
-    "st francis pa" = "saint francis pa",
+    "st francis pa" = "saint francis university",
     "southeast missouri state" = "se missouri st",
     "southeast missouri st" = "se missouri st",
     "n c state" = "nc state",
@@ -233,7 +233,10 @@ team_key <- function(x) {
     "southeast missouri st" = "se missouri st",
     "southern" = "southern university",
     "uc san diego" = "california san diego",
-    "queens" = "queens university of charlotte"
+    "queens" = "queens university of charlotte",
+    "queens nc" = "queens university of charlotte",
+    "queens north carolina" = "queens university of charlotte",
+    "saint francis u" = "saint francis university"
   )
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
