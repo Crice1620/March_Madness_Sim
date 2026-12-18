@@ -1,44 +1,91 @@
-# Daily NCAA bracketology projection.
-# Retrieves CBBData's documented current resume and season-specific T-Rank
-# ratings, caches both raw responses, and updates the 76-team projection.
-# The external scheduler controls when this script runs; no cron is configured here.
+# Daily NCAA bracketology projection using Bart Torvik Team Sheets.
+#
+# Source files are downloaded once per date and cached untouched:
+#   data/bracketology/daily/<season>/teamsheets_YYYY-MM-DD.csv
+#   data/bracketology/daily/<season>/columns_now_YYYY-MM-DD.json
+#   data/bracketology/daily/<season>/espn_standings_YYYY-MM-DD.json
+#
+# The standardized daily resume uses the same 24 feature columns as the
+# historical model. No CBBData, toRvik, hoopR, or Kaggle dependency.
 
-cran_packages <- c("dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble", "remotes")
-missing_cran <- cran_packages[
-  !vapply(cran_packages, requireNamespace, logical(1), quietly = TRUE)
-]
-if (length(missing_cran)) {
+options(stringsAsFactors = FALSE)
+
+packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2")
+missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing_cran, dependencies = TRUE)
+  install.packages(missing, dependencies = TRUE)
 }
-if (!requireNamespace("cbbdata", quietly = TRUE)) {
-  remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")
-}
-required_packages <- c(cran_packages, "cbbdata")
-still_missing <- required_packages[
-  !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
-]
+still_missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still_missing)) {
-  stop("Could not install required packages: ",
-       paste(still_missing, collapse = ", "), call. = FALSE)
+  stop("Could not install required packages: ", paste(still_missing, collapse = ", "),
+       call. = FALSE)
 }
 
 suppressPackageStartupMessages({
   library(dplyr)
   library(readr)
   library(stringr)
-  library(purrr)
   library(tibble)
 })
 
-# Keep team-name normalization identical to the historical training pipeline.
+# ---------------------------------------------------------------------------
+# 1. Season, paths, and model
+# ---------------------------------------------------------------------------
+
+today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
+year_now <- as.integer(format(today_et, "%Y"))
+month_now <- as.integer(format(today_et, "%m"))
+season_year <- if (month_now >= 7L) year_now + 1L else year_now
+season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
+date_tag <- format(today_et, "%Y-%m-%d")
+
+base_dir <- "data/bracketology"
+daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
+model_dir <- file.path(base_dir, "model")
+output_dir <- file.path(base_dir, "output")
+processed_dir <- file.path(base_dir, "processed")
+for (p in c(daily_year_dir, model_dir, output_dir, processed_dir)) {
+  dir.create(p, recursive = TRUE, showWarnings = FALSE)
+}
+
+model_file <- file.path(model_dir, "bracketology_models.rds")
+meta_file <- file.path(model_dir, "model_meta.json")
+if (!file.exists(model_file)) {
+  stop("Model file not found. Run historical_bracketology.R first: ", model_file)
+}
+models <- readRDS(model_file)
+feature_columns <- c(
+  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "WAB",
+  "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct",
+  "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct",
+  "Q4_W", "Q4_L", "Q4_Pct"
+)
+if (!identical(models$feature_columns, feature_columns)) {
+  stop(
+    "Historical model feature schema does not match the daily Team Sheets schema. ",
+    "Expected: ", paste(feature_columns, collapse = ", "),
+    ". Run the updated historical workflow first."
+  )
+}
+if (is.null(models$impute_values) ||
+    !all(feature_columns %in% names(models$impute_values))) {
+  stop("Historical model is missing feature imputation values. Retrain it first.")
+}
+model_meta <- if (file.exists(meta_file)) {
+  jsonlite::read_json(meta_file, simplifyVector = TRUE)
+} else list()
+
+# ---------------------------------------------------------------------------
+# 2. Shared team-name normalization and file caching
+# ---------------------------------------------------------------------------
+
 team_key <- function(x) {
   x <- tolower(trimws(as.character(x)))
   x <- gsub("&", " and ", x, fixed = TRUE)
   x <- gsub("[’']", "", x)
   x <- gsub("[^a-z0-9]+", " ", x)
   x <- trimws(gsub("\\s+", " ", x))
-
   aliases <- c(
     "uconn" = "connecticut",
     "university of connecticut" = "connecticut",
@@ -87,491 +134,448 @@ team_key <- function(x) {
     "georgia state" = "georgia st",
     "north carolina central" = "nc central",
     "col of charleston" = "college of charleston",
-    "college of charleston" = "college of charleston",
     "east tennessee state" = "etsu",
     "east tennessee st" = "etsu",
-    "unc greensboro" = "unc greensboro",
     "saint josephs" = "st josephs",
-    "saint joseph" = "st joseph",
     "mount saint marys" = "mount st marys",
-    "mount st mary s" = "mount st marys",
     "st francis pa" = "saint francis pa",
-    "st francis pennsylvania" = "saint francis pa",
-    "southern miss" = "southern miss",
     "southeast missouri state" = "se missouri st",
     "southeastern louisiana" = "se louisiana",
     "texas a m corpus christi" = "texas am corpus christi",
-    "texas am corpus christi" = "texas am corpus christi",
-    "uc santa barbara" = "uc santa barbara",
-    "unc wilmington" = "unc wilmington",
     "uncw" = "unc wilmington",
     "liu brooklyn" = "liu",
-    "long island" = "liu",
-    "liu brooklyn campus" = "liu"
+    "long island" = "liu"
   )
-
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
   x
 }
 
-regions <- c("East", "West", "South", "Midwest")
-
-# CBBData current_resume() requires an authenticated CBBData account.
-# It returns the documented 20-column resume schema. The helper's published
-# implementation currently joins ratings using year=2024, so refresh those
-# rating fields with the season-specific CBBData ratings endpoint below.
-has_cbb_api_key <- nzchar(Sys.getenv("CBD_API_KEY"))
-has_cbb_login <- nzchar(Sys.getenv("CBD_USER")) && nzchar(Sys.getenv("CBD_PW"))
-if (!has_cbb_api_key && !has_cbb_login) {
-  stop(
-    "CBBData credentials are required for cbd_torvik_current_resume(). ",
-    "Set CBD_API_KEY or both CBD_USER and CBD_PW in the environment. ",
-    "No CBBData requests have been made."
-  )
-}
-
-# College basketball seasons are labeled by ending year.
-today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
-year_now <- as.integer(format(today_et, "%Y"))
-month_now <- as.integer(format(today_et, "%m"))
-season_year <- if (month_now >= 7L) year_now + 1L else year_now
-season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
-date_tag <- format(today_et, "%Y-%m-%d")
-
-base_dir <- "data/bracketology"
-daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
-historical_dir <- file.path(base_dir, "historical")
-model_dir <- file.path(base_dir, "model")
-dir.create(daily_year_dir, recursive = TRUE, showWarnings = FALSE)
-
-model_file <- file.path(model_dir, "bracketology_models.rds")
-meta_file <- file.path(model_dir, "model_meta.json")
-if (!file.exists(model_file)) {
-  stop("Model file not found. Run historical_bracketology.R first: ", model_file)
-}
-models <- readRDS(model_file)
-expected_feature_columns <- c(
-  "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
-  "t_rank", "barthag", "adj_o", "adj_d", "adj_t", "wab"
-)
-if (!identical(models$feature_columns, expected_feature_columns)) {
-  stop(
-    "The saved historical model uses an outdated feature schema. ",
-    "Run the updated historical_bracketology workflow first."
-  )
-}
-model_meta <- if (file.exists(meta_file)) {
-  jsonlite::read_json(meta_file, simplifyVector = TRUE)
-} else {
-  list()
-}
-
-write_raw_cache <- function(x, path, label) {
-  x <- as.data.frame(x, stringsAsFactors = FALSE)
-  if (ncol(x) == 0L) {
-    stop(label, " returned zero columns; nothing can be cached.")
+download_cached <- function(url, path, label, min_bytes = 100L) {
+  if (file.exists(path) && file.info(path)$size >= min_bytes) {
+    message("Using cached ", label, ": ", path)
+    return(invisible(path))
   }
-  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  temp_path <- paste0(path, ".tmp")
-  readr::write_csv(x, temp_path)
-  if (!file.rename(temp_path, path)) {
-    if (file.exists(temp_path)) unlink(temp_path)
-    stop("Could not save raw ", label, " immediately: ", path)
+  message("Downloading ", label, "...")
+  response <- httr2::request(url) |>
+    httr2::req_user_agent("Mozilla/5.0 (compatible; NCAA-bracketology/1.0)") |>
+    httr2::req_timeout(120) |>
+    httr2::req_retry(max_tries = 3) |>
+    httr2::req_perform()
+  httr2::resp_check_status(response)
+  bytes <- httr2::resp_body_raw(response)
+  if (length(bytes) < min_bytes) {
+    stop(label, " response was unexpectedly small (", length(bytes), " bytes).")
   }
-  message("Saved raw ", label, " immediately: ", path,
-          " (", nrow(x), " rows x ", ncol(x), " columns)")
-  x
+  temp <- paste0(path, ".tmp")
+  con <- file(temp, open = "wb")
+  writeBin(bytes, con)
+  close(con)
+  if (file.exists(path)) unlink(path)
+  if (!file.rename(temp, path)) {
+    if (file.exists(temp)) unlink(temp)
+    stop("Could not save raw ", label, " to ", path)
+  }
+  message("Saved untouched ", label, " to ", path)
+  invisible(path)
 }
 
-# Request 1: the live NCAA resume table. Cache the untouched response before
-# checking its columns so any later fix can reuse today's data.
-raw_resume_file <- file.path(daily_year_dir, paste0("raw_resume_", date_tag, ".csv"))
-if (file.exists(raw_resume_file)) {
-  message("Using today's cached raw current resume: ", raw_resume_file)
-  raw_resume <- readr::read_csv(
-    raw_resume_file,
-    col_types = readr::cols(.default = readr::col_character()),
-    show_col_types = FALSE, progress = FALSE
-  )
-} else {
-  message("Retrieving current Bart Torvik resume via cbd_torvik_current_resume()...")
-  raw_resume <- cbbdata::cbd_torvik_current_resume()
-  raw_resume <- write_raw_cache(raw_resume, raw_resume_file, "CBBData current resume")
-}
-resume <- as.data.frame(raw_resume, stringsAsFactors = FALSE)
-names(resume) <- tolower(names(resume))
+teamsheets_raw_file <- file.path(daily_year_dir, paste0("teamsheets_", date_tag, ".csv"))
+columns_raw_file <- file.path(daily_year_dir, paste0("columns_now_", date_tag, ".json"))
+standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-current_resume_columns <- c(
-  "seed", "team", "conf", "barthag", "t_rank", "net", "elo", "resume",
-  "wab_rk", "wab", "quad1", "quad2", "quad3", "quad4", "adj_o",
-  "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk"
+# Cache both Bart Torvik source files before parsing either one.
+download_cached("https://barttorvik.com/teamsheets.csv",
+                teamsheets_raw_file, "Bart Torvik teamsheets.csv", 1000L)
+download_cached("https://barttorvik.com/columns_now.json",
+                columns_raw_file, "Bart Torvik columns_now.json", 100L)
+
+# ---------------------------------------------------------------------------
+# 3. Parse the 10-column Bart Torvik Team Sheets file
+# ---------------------------------------------------------------------------
+
+torvik_names <- c(
+  "Team", "NET", "KPI", "SOR", "Resume_Avg",
+  "BPI", "KP", "TRK", "Quality_Avg", "WAB"
 )
-missing_current_columns <- setdiff(current_resume_columns, names(resume))
-if (length(missing_current_columns)) {
+raw_sheets <- suppressMessages(readr::read_csv(
+  teamsheets_raw_file,
+  col_names = FALSE,
+  col_types = readr::cols(.default = readr::col_character()),
+  na = c("", "NA"),
+  trim_ws = TRUE,
+  show_col_types = FALSE,
+  progress = FALSE
+))
+if (ncol(raw_sheets) != length(torvik_names)) {
   stop(
-    "cbd_torvik_current_resume() did not return its documented 20-column schema. ",
-    "Missing: ", paste(missing_current_columns, collapse = ", "),
-    ". Available: ", paste(names(resume), collapse = ", "),
-    ". Raw response is cached at ", raw_resume_file,
-    "; fix the parser and rerun without another request."
+    "teamsheets.csv has ", ncol(raw_sheets), " columns; expected 10. ",
+    "The untouched file is cached at ", teamsheets_raw_file,
+    ". Update the column mapping only after inspecting the raw file."
   )
 }
-resume$team <- trimws(as.character(resume$team))
-resume$conf <- as.character(resume$conf)
-resume <- resume |>
-  filter(!is.na(team), nzchar(team),
-         !str_detect(team, regex("^first teams out$", ignore_case = TRUE))) |>
-  distinct(team, .keep_all = TRUE)
-if (nrow(resume) < 300L) {
-  stop("Current resume returned only ", nrow(resume),
-       " teams; expected full Division I coverage. Raw response is cached.")
-}
-
-# Request 2: season-specific T-Rank metrics. This corrects the fixed-2024
-# ratings join inside the currently published current_resume() helper.
-ratings_cache_file <- file.path(
-  daily_year_dir, paste0("raw_torvik_ratings_", date_tag, ".csv")
-)
-if (file.exists(ratings_cache_file)) {
-  message("Using today's cached season-specific ratings: ", ratings_cache_file)
-  raw_torvik_ratings <- readr::read_csv(
-    ratings_cache_file,
-    col_types = readr::cols(.default = readr::col_character()),
-    show_col_types = FALSE, progress = FALSE
-  )
-} else {
-  message("Retrieving season-specific T-Rank ratings for ", season_year, "...")
-  raw_torvik_ratings <- cbbdata::cbd_torvik_ratings(year = season_year)
-  raw_torvik_ratings <- write_raw_cache(
-    raw_torvik_ratings, ratings_cache_file, "CBBData season-specific T-Rank ratings"
-  )
-}
-raw_torvik_ratings <- as.data.frame(raw_torvik_ratings, stringsAsFactors = FALSE)
-names(raw_torvik_ratings) <- tolower(names(raw_torvik_ratings))
-
-first_existing <- function(data, candidates, required = TRUE, label = candidates[[1]]) {
-  hit <- candidates[candidates %in% names(data)]
-  if (!length(hit)) {
-    if (required) {
-      stop(
-        "CBBData season-specific ratings are missing ", label, ". Expected one of: ",
-        paste(candidates, collapse = ", "),
-        ". Raw response is preserved at ", ratings_cache_file,
-        "; fix processing and rerun without another request."
-      )
-    }
-    return(NULL)
-  }
-  hit[[1]]
-}
-rating_team_col <- first_existing(raw_torvik_ratings, c("team"))
-rating_conf_col <- first_existing(raw_torvik_ratings, c("conf"))
-rating_rank_col <- first_existing(raw_torvik_ratings, c("barthag_rk", "t_rank"), label = "BARTHAG rank")
-rating_barthag_col <- first_existing(raw_torvik_ratings, c("barthag"))
-rating_adj_o_col <- first_existing(raw_torvik_ratings, c("adj_o", "adjoe"))
-rating_adj_o_rank_col <- first_existing(raw_torvik_ratings, c("adj_o_rk", "oe_rank"), required = FALSE)
-rating_adj_d_col <- first_existing(raw_torvik_ratings, c("adj_d", "adjde"))
-rating_adj_d_rank_col <- first_existing(raw_torvik_ratings, c("adj_d_rk", "de_rank"), required = FALSE)
-rating_adj_t_col <- first_existing(raw_torvik_ratings, c("adj_t", "adjt"))
-rating_adj_t_rank_col <- first_existing(raw_torvik_ratings, c("adj_t_rk", "tempo_rank"), required = FALSE)
-rating_wab_col <- first_existing(raw_torvik_ratings, c("wab"))
-
-ratings_lookup <- tibble(
-  team = trimws(as.character(raw_torvik_ratings[[rating_team_col]])),
-  team_key = team_key(raw_torvik_ratings[[rating_team_col]]),
-  ratings_conf = as.character(raw_torvik_ratings[[rating_conf_col]]),
-  fresh_t_rank = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_rank_col]])),
-  fresh_barthag = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_barthag_col]])),
-  fresh_adj_o = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_o_col]])),
-  fresh_adj_o_rk = if (!is.null(rating_adj_o_rank_col))
-    suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_o_rank_col]])) else NA_real_,
-  fresh_adj_d = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_d_col]])),
-  fresh_adj_d_rk = if (!is.null(rating_adj_d_rank_col))
-    suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_d_rank_col]])) else NA_real_,
-  fresh_adj_t = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_t_col]])),
-  fresh_adj_t_rk = if (!is.null(rating_adj_t_rank_col))
-    suppressWarnings(as.numeric(raw_torvik_ratings[[rating_adj_t_rank_col]])) else NA_real_,
-  fresh_wab = suppressWarnings(as.numeric(raw_torvik_ratings[[rating_wab_col]]))
-) |>
-  filter(!is.na(team_key), nzchar(team_key)) |>
-  distinct(team_key, .keep_all = TRUE)
-
-resume <- resume |>
-  mutate(team_key = team_key(team)) |>
-  left_join(
-    ratings_lookup |>
-      select(team_key, ratings_conf, fresh_t_rank, fresh_barthag,
-             fresh_adj_o, fresh_adj_o_rk, fresh_adj_d, fresh_adj_d_rk,
-             fresh_adj_t, fresh_adj_t_rk, fresh_wab),
-    by = "team_key"
-  ) |>
+names(raw_sheets) <- torvik_names
+sheets <- raw_sheets |>
   mutate(
-    conf = coalesce(ratings_conf, conf),
-    t_rank = fresh_t_rank,
-    barthag = fresh_barthag,
-    wab = fresh_wab,
-    adj_o = fresh_adj_o,
-    adj_o_rk = fresh_adj_o_rk,
-    adj_d = fresh_adj_d,
-    adj_d_rk = fresh_adj_d_rk,
-    adj_t = fresh_adj_t,
-    adj_t_rk = fresh_adj_t_rk,
-    conf_wins = NA_real_,
-    conf_losses = NA_real_,
-    proj_conf_wins = NA_real_,
-    proj_conf_losses = NA_real_
+    Team = trimws(Team),
+    team_key = team_key(Team),
+    across(all_of(setdiff(torvik_names, "Team")),
+           ~ suppressWarnings(readr::parse_number(as.character(.x))))
   ) |>
-  select(-ratings_conf, -starts_with("fresh_"))
-
-if (mean(!is.na(resume$barthag)) < 0.90 ||
-    mean(!is.na(resume$adj_o)) < 0.90 ||
-    mean(!is.na(resume$adj_d)) < 0.90) {
-  stop(
-    "Season-specific CBBData ratings did not match at least 90% of current-resume teams. ",
-    "Both raw files are cached; inspect team-name matching before rerunning."
-  )
-}
-
-# The documented current_resume schema does NOT contain conference W-L records
-# or projected conference records. Do not pretend those fields exist. Until a
-# supported CBBData team-level standings field is exposed, provisional AQs
-# use each conference's best T-Rank/BARTHAG team. Actual tournament champions
-# can be entered in current_aq_overrides.csv as conference tournaments finish.
-fresh_ratings <- resume |>
-  transmute(
-    team, team_key = team_key(team), conf,
-    fresh_t_rank = suppressWarnings(as.numeric(t_rank)),
-    fresh_barthag = suppressWarnings(as.numeric(barthag)),
-    fresh_adj_o = suppressWarnings(as.numeric(adj_o)),
-    fresh_adj_o_rk = suppressWarnings(as.numeric(adj_o_rk)),
-    fresh_adj_d = suppressWarnings(as.numeric(adj_d)),
-    fresh_adj_d_rk = suppressWarnings(as.numeric(adj_d_rk)),
-    fresh_adj_t = suppressWarnings(as.numeric(adj_t)),
-    fresh_adj_t_rk = suppressWarnings(as.numeric(adj_t_rk)),
-    fresh_wab = suppressWarnings(as.numeric(wab)),
-    conf_wins = NA_real_, conf_losses = NA_real_,
-    proj_conf_wins = NA_real_, proj_conf_losses = NA_real_,
-    conf_win_pct = NA_real_, proj_conf_win_pct = NA_real_
-  ) |>
-  filter(!is.na(team_key), nzchar(team_key)) |>
+  filter(!is.na(Team), nzchar(Team), !is.na(team_key), nzchar(team_key)) |>
   distinct(team_key, .keep_all = TRUE)
 
-resume$net <- suppressWarnings(readr::parse_number(as.character(resume$net)))
-resume$seed <- suppressWarnings(readr::parse_number(as.character(resume$seed)))
-resume$team_key <- NULL
-resume_source_schema <- "cbbdata_current_resume_20_columns"
+if (nrow(sheets) < 300L) {
+  stop("Only ", nrow(sheets), " Division I teams parsed from teamsheets.csv; expected >300.")
+}
+duplicate_names <- sheets |> count(team_key) |> filter(n > 1L)
+if (nrow(duplicate_names)) {
+  stop("Duplicate Team Sheets team keys: ", paste(duplicate_names$team_key, collapse = ", "))
+}
 
-# Add reproducible snapshot metadata and write atomically. Never overwrite an
-# existing date's snapshot; the first successful run for that date is retained.
-resume$season_year <- season_year
-resume$season <- season_label
-resume$snapshot_date <- as.character(today_et)
-resume$snapshot_timestamp_et <- format(Sys.time(), tz = "America/New_York", usetz = TRUE)
+# ---------------------------------------------------------------------------
+# 4. Parse columns_now.json into quadrant win/loss counts
+# ---------------------------------------------------------------------------
+
+columns_json <- jsonlite::fromJSON(columns_raw_file, simplifyVector = FALSE)
+if (!is.list(columns_json) || length(columns_json) < 14L) {
+  stop("columns_now.json did not contain the expected 14 top-level objects.")
+}
+
+map_to_table <- function(map_object, output_name) {
+  if (is.null(map_object) || !is.list(map_object) || is.null(names(map_object))) {
+    stop("Quadrant JSON object ", output_name, " is not a named team-to-count map.")
+  }
+  values <- suppressWarnings(as.numeric(unlist(map_object, use.names = FALSE)))
+  teams <- names(map_object)
+  if (length(teams) != length(values)) {
+    stop("Could not align team names and values in quadrant map ", output_name, ".")
+  }
+  tibble(
+    team_key = team_key(teams),
+    value = values
+  ) |>
+    filter(!is.na(team_key), nzchar(team_key)) |>
+    group_by(team_key) |>
+    summarise(value = sum(value, na.rm = TRUE), .groups = "drop") |>
+    rename(!!output_name := value)
+}
+
+quadrant_maps <- list(
+  Q1_W = columns_json[[1]],
+  Q1_L = columns_json[[2]],
+  Q2_W = columns_json[[3]],
+  Q2_L = columns_json[[4]],
+  Q3_W = columns_json[[5]],
+  Q3_L = columns_json[[6]],
+  Q4_W = columns_json[[7]],
+  Q4_L = columns_json[[8]],
+  Q1A_W = columns_json[[13]],
+  Q1A_L = columns_json[[14]]
+)
+quadrant_data <- sheets |> select(team_key)
+for (nm in names(quadrant_maps)) {
+  quadrant_data <- quadrant_data |>
+    left_join(map_to_table(quadrant_maps[[nm]], nm), by = "team_key")
+  quadrant_data[[nm]][is.na(quadrant_data[[nm]])] <- 0
+}
+
+for (q in c("Q1A", "Q1", "Q2", "Q3", "Q4")) {
+  w <- paste0(q, "_W")
+  l <- paste0(q, "_L")
+  p <- paste0(q, "_Pct")
+  total <- quadrant_data[[w]] + quadrant_data[[l]]
+  quadrant_data[[p]] <- ifelse(total > 0, quadrant_data[[w]] / total, NA_real_)
+}
+
+resume <- sheets |>
+  left_join(quadrant_data, by = "team_key") |>
+  mutate(
+    tournament_year = season_year,
+    snapshot_date = as.character(today_et),
+    season = season_label
+  )
+
+required_features <- feature_columns
+missing_features <- setdiff(required_features, names(resume))
+if (length(missing_features)) {
+  stop("Daily resume is missing model features: ", paste(missing_features, collapse = ", "))
+}
+if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
+
+# Save the standardized daily snapshot in the same column format expected by
+# historical_bracketology.R. The raw CSV and JSON remain untouched.
 snapshot_file <- file.path(daily_year_dir, paste0("resume_", date_tag, ".csv"))
 if (!file.exists(snapshot_file)) {
   temp_snapshot <- paste0(snapshot_file, ".tmp")
-  readr::write_csv(resume, temp_snapshot)
+  readr::write_csv(resume, temp_snapshot, na = "")
   if (!file.rename(temp_snapshot, snapshot_file)) {
     if (file.exists(temp_snapshot)) unlink(temp_snapshot)
-    stop("Could not finalize daily resume snapshot: ", snapshot_file)
+    stop("Could not finalize daily standardized resume: ", snapshot_file)
   }
-  message("Saved daily resume snapshot: ", snapshot_file)
+  message("Saved standardized daily resume: ", snapshot_file)
 } else {
-  message("Today's snapshot already exists; preserving it: ", snapshot_file)
+  message("Today's standardized snapshot already exists; preserving it: ", snapshot_file)
 }
 
-# Always use the latest valid archived snapshot as the bracket input.
-snapshot_files <- list.files(
-  daily_year_dir, pattern = "^resume_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$",
-  full.names = TRUE
+# ---------------------------------------------------------------------------
+# 5. Get conference membership / standings for provisional automatic bids
+# ---------------------------------------------------------------------------
+
+# ESPN's Division I standings endpoint returns conference groups and team
+# entries in one request. Cache the raw JSON before parsing, so a parser fix
+# never requires another request for the same date.
+standings_url <- paste0(
+  "https://site.web.api.espn.com/apis/v2/sports/basketball/",
+  "mens-college-basketball/standings?region=us&lang=en&contentorigin=espn",
+  "&season=", season_year, "&group=50&type=0&level=1"
 )
-if (!length(snapshot_files)) stop("No archived daily resume snapshots were found.")
-snapshot_dates <- as.Date(stringr::str_match(basename(snapshot_files),
-  "^resume_([0-9]{4}-[0-9]{2}-[0-9]{2})\\.csv$")[, 2])
-latest_file <- snapshot_files[which.max(snapshot_dates)]
-ratings <- readr::read_csv(latest_file, show_col_types = FALSE)
-message("Using latest resume snapshot: ", latest_file)
+download_cached(standings_url, standings_raw_file,
+                "ESPN Division I conference standings", 100L)
+standings_json <- jsonlite::fromJSON(standings_raw_file, simplifyVector = FALSE)
 
-# Convert either supported resume schema into the shared historical
-# feature columns.
-if (all(c("quad1", "quad2", "quad3", "quad4") %in% names(ratings))) {
-  parse_quad_record <- function(x) {
-    m <- stringr::str_match(
-      as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
-    )
-    tibble(
-      wins = suppressWarnings(as.numeric(m[, 2])),
-      losses = suppressWarnings(as.numeric(m[, 3]))
-    )
+parse_stat_value <- function(stats, candidates) {
+  if (is.null(stats) || !length(stats)) return(NA_character_)
+  for (stat in stats) {
+    stat_name <- tolower(gsub("[^a-z0-9]+", " ", as.character(
+      stat$name %||% stat$displayName %||% ""
+    )))
+    if (stat_name %in% candidates) {
+      val <- stat$value
+      if (is.null(val)) val <- stat$displayValue
+      if (!is.null(val)) return(as.character(val))
+    }
   }
-  quad1_record <- parse_quad_record(ratings$quad1)
-  quad2_record <- parse_quad_record(ratings$quad2)
-  quad3_record <- parse_quad_record(ratings$quad3)
-  quad4_record <- parse_quad_record(ratings$quad4)
-  ratings$q1_wins <- quad1_record$wins
-  ratings$q2_wins <- quad2_record$wins
-  ratings$q3q4_losses <- quad3_record$losses + quad4_record$losses
-} else {
-  q1_col <- c("q1_w", "q1w")[c("q1_w", "q1w") %in% names(ratings)][[1]]
-  q2_col <- c("q2_w", "q2w")[c("q2_w", "q2w") %in% names(ratings)][[1]]
-  q34_col <- c("q3q4_l", "q3q4l", "q3_q4_l")[c("q3q4_l", "q3q4l", "q3_q4_l") %in% names(ratings)][[1]]
-  ratings$q1_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[q1_col]])))
-  ratings$q2_wins <- suppressWarnings(readr::parse_number(as.character(ratings[[q2_col]])))
-  ratings$q3q4_losses <- suppressWarnings(readr::parse_number(as.character(ratings[[q34_col]])))
+  NA_character_
 }
-ratings <- ratings |>
-  mutate(net_rank = suppressWarnings(readr::parse_number(as.character(net))))
-ratings <- ratings |>
-  mutate(
-    across(c(barthag, t_rank, net, wab, adj_o, adj_o_rk,
-             adj_d, adj_d_rk, adj_t),
-           ~ suppressWarnings(as.numeric(.x)))
-  )
 
-# Identify one provisional AQ per conference. The current_resume schema does
-# not expose team-level conference standings, so use best T-Rank (then BARTHAG
-# and WAB) until actual conference tournament champions are entered below.
-conference_leaders <- fresh_ratings |>
-  filter(!is.na(conf), nzchar(conf)) |>
+# Local null-coalescing helper used for inconsistent ESPN JSON versions.
+
+\`%||%\` <- function(x, y) if (is.null(x) || !length(x)) y else x
+
+extract_standing_groups <- function(payload) {
+  groups <- list()
+  walk <- function(node, inherited_group = NA_character_) {
+    if (!is.list(node)) return(invisible(NULL))
+    group_name <- inherited_group
+    if (!is.null(node$name) && is.atomic(node$name) && length(node$name) == 1L) {
+      group_name <- as.character(node$name)
+    } else if (!is.null(node$displayName) && is.atomic(node$displayName) &&
+               length(node$displayName) == 1L) {
+      group_name <- as.character(node$displayName)
+    }
+
+    entries <- NULL
+    if (!is.null(node$standings$entries) && is.list(node$standings$entries)) {
+      entries <- node$standings$entries
+    } else if (!is.null(node$entries) && is.list(node$entries) &&
+               !is.null(node$entries[[1]]$team)) {
+      entries <- node$entries
+    }
+
+    if (!is.null(entries) && length(entries) && !is.na(group_name)) {
+      rows <- lapply(entries, function(entry) {
+        team_obj <- entry$team
+        team_name <- if (!is.null(team_obj$displayName)) team_obj$displayName else
+          if (!is.null(team_obj$name)) team_obj$name else NULL
+        if (is.null(team_name)) return(NULL)
+        stats <- entry$stats
+        conf_record <- parse_stat_value(stats, c("vs conf", "vs conference", "conference"))
+        league_pct <- parse_stat_value(stats, c("league win percent", "league win pct"))
+        wins <- parse_stat_value(stats, c("wins"))
+        losses <- parse_stat_value(stats, c("losses"))
+        tibble(
+          conf = group_name,
+          team = as.character(team_name),
+          team_key = team_key(team_name),
+          conf_record = conf_record,
+          league_win_pct = suppressWarnings(as.numeric(league_pct)),
+          conf_wins = suppressWarnings(as.numeric(str_match(conf_record, "^(\\d+)")[, 2])),
+          conf_losses = suppressWarnings(as.numeric(str_match(conf_record, "[-–]\\s*(\\d+)$")[, 2])),
+          overall_wins = suppressWarnings(as.numeric(wins)),
+          overall_losses = suppressWarnings(as.numeric(losses))
+        )
+      })
+      groups[[length(groups) + 1L]] <<- bind_rows(rows)
+    }
+    for (child in node) walk(child, group_name)
+    invisible(NULL)
+  }
+  walk(payload)
+  bind_rows(groups) |>
+    filter(!is.na(team_key), nzchar(team_key), !is.na(conf), nzchar(conf)) |>
+    distinct(conf, team_key, .keep_all = TRUE)
+}
+
+standings <- extract_standing_groups(standings_json)
+if (nrow(standings) < 300L) {
+  stop(
+    "ESPN standings parser found only ", nrow(standings),
+    " Division I conference team rows. Raw JSON is cached at ", standings_raw_file,
+    ". Fix the parser before assigning automatic bids."
+  )
+}
+standings <- standings |>
+  mutate(conf = str_squish(conf)) |>
+  filter(team_key %in% sheets$team_key)
+if (nrow(standings) < 300L) {
+  unmatched_standings <- setdiff(
+    extract_standing_groups(standings_json)$team_key, sheets$team_key
+  )
+  stop(
+    "Only ", nrow(standings), " ESPN teams matched Torvik. Unmatched examples: ",
+    paste(head(unmatched_standings, 25), collapse = "; "),
+    ". Raw JSON and Team Sheets are cached."
+  )
+}
+
+# Conference leader = best conference record. Before conference games begin,
+# use the best NET ranking within that conference as the provisional leader.
+# This is an estimate of AQs until conference tournaments are completed.
+conference_leaders <- standings |>
+  left_join(sheets |> select(team_key, Team, NET, TRK, Quality_Avg, WAB), by = "team_key") |>
   group_by(conf) |>
   arrange(
-    fresh_t_rank,
-    desc(fresh_barthag),
-    desc(fresh_wab),
-    team,
+    desc(coalesce(league_win_pct,
+                  ifelse(!is.na(conf_wins) & !is.na(conf_losses),
+                         ifelse(conf_wins + conf_losses > 0,
+                                conf_wins / (conf_wins + conf_losses), NA_real_), NA_real_))),
+    desc(conf_wins),
+    conf_losses,
+    NET,
+    TRK,
+    desc(Quality_Avg),
+    Team,
     .by_group = TRUE
   ) |>
   slice_head(n = 1) |>
   ungroup()
 
-# Optional manual overrides let an actual conference tournament champion
-# replace the regular-season leader without scraping or reconstructing games.
-# Leave this file empty during the regular season; add conf/team/reason rows
-# as tournaments finish.
-current_aq_override_file <- file.path(
-  base_dir, "processed", "current_aq_overrides.csv"
-)
-dir.create(dirname(current_aq_override_file), recursive = TRUE, showWarnings = FALSE)
-if (!file.exists(current_aq_override_file)) {
+# Allow explicit conference tournament champion overrides once known.
+aq_override_file <- file.path(processed_dir, "current_aq_overrides.csv")
+if (!file.exists(aq_override_file)) {
   readr::write_csv(
     tibble(conf = character(), team = character(), reason = character()),
-    current_aq_override_file
+    aq_override_file
   )
 }
-current_aq_overrides <- readr::read_csv(
-  current_aq_override_file,
+aq_overrides <- readr::read_csv(
+  aq_override_file,
   col_types = readr::cols(.default = readr::col_character()),
   show_col_types = FALSE
 )
-if (nrow(current_aq_overrides)) {
-  required_override_columns <- c("conf", "team", "reason")
-  missing_override_columns <- setdiff(required_override_columns, names(current_aq_overrides))
-  if (length(missing_override_columns)) {
-    stop(
-      "Current AQ override file is missing columns: ",
-      paste(missing_override_columns, collapse = ", "),
-      ". Expected conf, team, reason."
-    )
+if (nrow(aq_overrides)) {
+  if (!all(c("conf", "team", "reason") %in% names(aq_overrides))) {
+    stop("current_aq_overrides.csv must have conf, team, reason columns.")
   }
-  current_aq_overrides <- current_aq_overrides |>
-    mutate(
-      conf = trimws(conf),
-      team = trimws(team),
-      team_key = team_key(team)
-    )
-  if (anyDuplicated(current_aq_overrides$conf)) {
-    stop("Current AQ override file has more than one champion for a conference.")
+  aq_overrides <- aq_overrides |>
+    mutate(conf = str_squish(conf), team_key = team_key(team))
+  if (anyDuplicated(aq_overrides$conf)) {
+    stop("current_aq_overrides.csv contains more than one team for a conference.")
   }
-  override_matches <- current_aq_overrides |>
-    left_join(fresh_ratings |> select(team_key, actual_conf = conf), by = "team_key")
-  if (any(is.na(override_matches$actual_conf)) ||
-      any(override_matches$actual_conf != override_matches$conf)) {
-    bad <- override_matches |>
-      filter(is.na(actual_conf) | actual_conf != conf)
-    stop(
-      "Current AQ override team/conference mismatch: ",
-      paste(paste0(bad$conf, "=", bad$team), collapse = "; "),
-      ". Check spelling and conference abbreviations."
-    )
+  check <- aq_overrides |>
+    left_join(standings |> distinct(team_key, actual_conf = conf), by = "team_key")
+  if (any(is.na(check$actual_conf) | check$actual_conf != check$conf)) {
+    bad <- check |> filter(is.na(actual_conf) | actual_conf != conf)
+    stop("AQ override conference/team mismatch: ",
+         paste(paste0(bad$conf, "=", bad$team), collapse = "; "))
   }
-  overridden_leaders <- current_aq_overrides |>
+  override_leaders <- aq_overrides |>
     select(conf, team_key) |>
-    left_join(fresh_ratings, by = c("team_key", "conf"))
+    left_join(
+      standings |>
+        left_join(sheets |> select(team_key, Team, NET, KPI, SOR, Resume_Avg,
+                                   BPI, KP, TRK, Quality_Avg, WAB),
+                  by = "team_key"),
+      by = c("conf", "team_key")
+    )
   conference_leaders <- conference_leaders |>
-    filter(!conf %in% current_aq_overrides$conf) |>
-    bind_rows(overridden_leaders)
+    filter(!conf %in% aq_overrides$conf) |>
+    bind_rows(override_leaders)
 }
 
+conference_leaders <- conference_leaders |>
+  distinct(team_key, .keep_all = TRUE)
 if (nrow(conference_leaders) != 32L) {
-  stop(
-    "Expected 32 conference leaders for the 32 automatic bids, but found ",
-    nrow(conference_leaders),
-    ". Check conference labels/alignment. Raw resume and ratings are cached."
-  )
+  stop("Expected 32 conference leaders/AQs but found ", nrow(conference_leaders),
+       ". Inspect ESPN standings groups and current_aq_overrides.csv.")
+}
+if (any(!conference_leaders$team_key %in% sheets$team_key)) {
+  stop("One or more conference leaders are not present in today's Team Sheets.")
 }
 
-ratings <- ratings |>
-  mutate(team_key = team_key(team)) |>
+# ---------------------------------------------------------------------------
+# 6. Predict at-large selection and seed; build 76-team field
+# ---------------------------------------------------------------------------
+
+ratings <- resume |>
+  mutate(
+    selection_year = season_year,
+    team = Team,
+    conf = NA_character_
+  ) |>
   left_join(
-    conference_leaders |> transmute(team_key, is_auto = TRUE),
+    conference_leaders |> transmute(team_key, conf, is_auto = TRUE),
     by = "team_key"
   ) |>
-  mutate(is_auto = if_else(is.na(is_auto), FALSE, is_auto)) |>
-  select(-team_key)
+  mutate(is_auto = if_else(is.na(is_auto), FALSE, is_auto))
 
-# Match the model's historical feature schema and impute with training medians.
-feature_columns <- models$feature_columns
-for (v in feature_columns) {
-  if (!v %in% names(ratings)) {
-    stop("Current resume cannot supply historical model feature: ", v)
-  }
-  ratings[[v]] <- suppressWarnings(as.numeric(ratings[[v]]))
-  med <- models$impute_values[[v]]
-  if (is.null(med) || !is.finite(med)) med <- 0
-  ratings[[v]][is.na(ratings[[v]])] <- med
+for (feature in feature_columns) {
+  ratings[[feature]] <- suppressWarnings(as.numeric(ratings[[feature]]))
+  median_value <- models$impute_values[[feature]]
+  if (is.null(median_value) || !is.finite(median_value)) median_value <- 0
+  ratings[[feature]][is.na(ratings[[feature]])] <- median_value
 }
-ratings$selection_probability <- pmin(0.999, pmax(0.001, as.numeric(
-  stats::predict(models$selection_model,
-    newdata = ratings[, feature_columns, drop = FALSE], type = "response")
-)))
-ratings$predicted_seed <- as.numeric(stats::predict(
-  models$seed_model, newdata = ratings[, feature_columns, drop = FALSE]
-))
-ratings$predicted_seed <- pmin(16, pmax(1, ratings$predicted_seed))
+
+ratings$selection_probability <- pmin(
+  0.999, pmax(0.001, as.numeric(stats::predict(
+    models$selection_model,
+    newdata = ratings[, feature_columns, drop = FALSE],
+    type = "response"
+  )))
+)
+ratings$predicted_seed <- pmin(
+  16, pmax(1, as.numeric(stats::predict(
+    models$seed_model,
+    newdata = ratings[, feature_columns, drop = FALSE]
+  )))
+)
 
 automatic <- ratings |>
   filter(is_auto) |>
-  arrange(desc(selection_probability), predicted_seed)
+  arrange(desc(selection_probability), predicted_seed, team)
 if (nrow(automatic) != 32L) {
   stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
 }
 at_large <- ratings |>
   filter(!is_auto) |>
-  arrange(desc(selection_probability)) |>
+  arrange(desc(selection_probability), predicted_seed, team) |>
   slice_head(n = 44)
 if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 
-# Build a 76-team field as 64 main-bracket slots: 52 direct-entry
-# teams plus 12 play-in games (24 teams).
+# Lowest 12 AQs and lowest 12 at-large teams play in the First Four.
 automatic <- automatic |>
   arrange(predicted_seed, desc(selection_probability), team) |>
-  mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 20L)
+  mutate(
+    bid_type = "Automatic",
+    bid_type_rank = row_number(),
+    opening_round = bid_type_rank > 20L
+  )
 at_large <- at_large |>
   arrange(predicted_seed, desc(selection_probability), team) |>
-  mutate(bid_type_rank = row_number(), opening_round = bid_type_rank > 32L)
+  mutate(
+    bid_type = "At-Large",
+    bid_type_rank = row_number(),
+    opening_round = bid_type_rank > 32L
+  )
 
-field <- bind_rows(
-  automatic |> mutate(bid_type = "Automatic"),
-  at_large |> mutate(bid_type = "At-Large")
-) |>
-  distinct(team, .keep_all = TRUE)
+field <- bind_rows(automatic, at_large) |>
+  distinct(team_key, .keep_all = TRUE)
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
 
-# Pair each bid type's 12 lowest-ranked teams into six games (weakest vs
-# strongest, working inward). This produces six AQ and six at-large games.
+regions <- c("East", "West", "South", "Midwest")
 play_in <- field |>
   filter(opening_round) |>
   group_by(bid_type) |>
@@ -591,11 +595,9 @@ play_in <- field |>
     regional_seed = 14L + ((opening_round_game_number - 1L) %/% 4L),
     opening_round_slot = paste0("Play-In for ", regional_seed, "-seed")
   ) |>
-  select(team, opening_round_game, opening_round_game_number,
+  select(team_key, opening_round_game, opening_round_game_number,
          region, regional_seed, opening_round_slot)
 
-# The 52 direct-entry teams are distributed in seed order, four per seed
-# line, giving each region 13 direct-entry seeds (1-13).
 direct <- field |>
   filter(!opening_round) |>
   arrange(predicted_seed, desc(selection_probability), team) |>
@@ -608,25 +610,26 @@ direct <- field |>
     opening_round_game_number = NA_integer_,
     opening_round_slot = NA_character_
   ) |>
-  select(team, opening_round_game, opening_round_game_number,
+  select(team_key, opening_round_game, opening_round_game_number,
          region, regional_seed, opening_round_slot)
 
 field <- field |>
-  left_join(bind_rows(direct, play_in), by = "team") |>
+  left_join(bind_rows(direct, play_in), by = "team_key") |>
   arrange(match(region, regions), regional_seed, opening_round_game, team) |>
   mutate(
     overall_seed = row_number(),
-    logo = NA_character_,
     season_year = season_year,
-    season = season_label
+    season = season_label,
+    logo = NA_character_
   ) |>
-  select(
+  transmute(
     team, overall_seed, regional_seed, region, bid_type, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
-    conf, conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
-    net, t_rank, barthag, wab, q1_wins, q2_wins, q3q4_losses,
-    adj_o, adj_d, adj_t,
+    conf, conf_wins, conf_losses, NET, KPI, SOR, Resume_Avg,
+    BPI, KP, TRK, Quality_Avg, WAB,
+    Q1A_W, Q1A_L, Q1A_Pct, Q1_W, Q1_L, Q1_Pct,
+    Q2_W, Q2_L, Q2_Pct, Q3_W, Q3_L, Q3_Pct, Q4_W, Q4_L, Q4_Pct,
     logo, season_year, season
   ) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
@@ -637,57 +640,61 @@ if (
   sum(!field$opening_round) != 52L ||
   dplyr::n_distinct(field$opening_round_game[!is.na(field$opening_round_game)]) != 12L
 ) {
-  stop("Opening Round validation failed: expected 12 AQ teams, 12 at-large teams, 52 direct-entry teams, and 12 play-in games.")
+  stop("First Four validation failed: expected 12 AQ, 12 at-large, 52 direct, 12 play-in games.")
 }
-slot_audit <- field |>
-  distinct(region, regional_seed) |>
-  count(region, name = "slots")
+slot_audit <- field |> distinct(region, regional_seed) |> count(region, name = "slots")
 if (nrow(slot_audit) != 4L || any(slot_audit$slots != 16L)) {
   stop("Regional slot validation failed: expected 16 bracket slots per region.")
 }
 
 bubble <- ratings |>
-  filter(!team %in% field$team) |>
+  filter(!team_key %in% field$team_key) |>
   arrange(desc(selection_probability)) |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
-  transmute(team, status, selection_probability, predicted_seed,
-            conf, conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
-            net, t_rank, barthag, wab)
+  transmute(
+    team, status, selection_probability, predicted_seed, conf,
+    NET, KPI, SOR, Resume_Avg, BPI, KP, TRK, Quality_Avg, WAB,
+    Q1A_W, Q1A_L, Q1_W, Q1_L, Q2_W, Q2_L, Q3_W, Q3_L, Q4_W, Q4_L
+  )
 
-readr::write_csv(field, file.path(base_dir, "bracketology_teams.csv"))
-readr::write_csv(bubble, file.path(base_dir, "bracketology_bubble.csv"))
+# ---------------------------------------------------------------------------
+# 7. Outputs and metadata
+# ---------------------------------------------------------------------------
+
+write_csv(field, file.path(output_dir, "bracketology_teams.csv"), na = "")
+write_csv(bubble, file.path(output_dir, "bracketology_bubble.csv"), na = "")
 jsonlite::write_json(
   list(
     season = season_label,
     season_year = season_year,
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(today_et),
-    snapshot_file = latest_file,
-    torvik_ratings_file = ratings_cache_file,
-    
-    torvik_ratings_as_of = date_tag,
-    source = "CBBData current resume plus season-specific CBBData T-Rank ratings",
-    resume_source_schema = resume_source_schema,
-    raw_resume_file = raw_resume_file,
-    raw_ratings_file = ratings_cache_file,
-    team_sheet_function = "cbbdata::cbd_torvik_current_resume()",
-    ratings_function = "cbbdata::cbd_torvik_ratings(year = season_year)",
-    conference_function = "Current-resume schema has no conference W-L/projection fields; provisional AQ is best T-Rank/BARTHAG team per conference, with actual champions supplied through current_aq_overrides.csv",
+    snapshot_file = snapshot_file,
+    raw_teamsheets_file = teamsheets_raw_file,
+    raw_columns_file = columns_raw_file,
+    raw_espn_standings_file = standings_raw_file,
+    source = "Bart Torvik teamsheets.csv + columns_now.json; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
+    feature_columns = feature_columns,
     field_size = nrow(field),
     automatic_qualifiers = sum(field$bid_type == "Automatic"),
     at_large = sum(field$bid_type == "At-Large"),
-    opening_round_teams = sum(field$opening_round)
+    opening_round_teams = sum(field$opening_round),
+    conference_groups = nrow(conference_leaders)
   ),
-  file.path(base_dir, "bracketology_meta.json"),
+  file.path(output_dir, "bracketology_meta.json"),
   auto_unbox = TRUE, pretty = TRUE, na = "null"
 )
 
-message("Daily bracketology saved for ", season_label, ".")
-message("Resume snapshot rows: ", nrow(ratings), " | date: ", date_tag)
-message("Field: ", nrow(field), " | Automatic: ",
-        sum(field$bid_type == "Automatic"), " | At-large: ",
-        sum(field$bid_type == "At-Large"))
-message("Opening Round teams: ", sum(field$opening_round))
+message("============================================================")
+message("DAILY BRACKETOLOGY COMPLETE")
+message("Season: ", season_label, " | snapshot: ", date_tag)
+message("Raw Team Sheets: ", teamsheets_raw_file)
+message("Raw quadrant JSON: ", columns_raw_file)
+message("Standardized resume: ", snapshot_file)
+message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
+message("First Four: 12 AQ teams + 12 at-large teams")
+message("Outputs: ", output_dir)
+message("============================================================")
