@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test-pybart:
+  test-proxy-access:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -24,31 +24,63 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pybart
-        run: python -m pip install --upgrade pip && python -m pip install git+https://github.com/avewright/pybart.git
-
-      - name: Test Bart Torvik teamsheets and quadrant JSON access
+      - name: Test third-party fetch proxies for Torvik JSON
         run: |
           python - <<'PY'
-          from pybart import Torvik
+          import json
+          import urllib.parse
+          import urllib.request
 
-          torvik = Torvik(cache_dir=".pybart_cache", cache_ttl=3600)
+          endpoints = {
+              "teamsheets": "https://barttorvik.com/teamsheets.json",
+              "quadrants": "https://barttorvik.com/columns_now.json",
+          }
 
-          print("Requesting teamsheets.json...")
-          teamsheets = torvik.teamsheets()
-          print(f"Teamsheets type: {type(teamsheets).__name__}")
-          print(f"Teamsheets rows: {len(teamsheets)}")
-          print(f"Teamsheets sample: {str(teamsheets[:1])[:500]}")
+          proxies = {
+              "AllOrigins": lambda url: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(url, safe=""),
+              "Jina Reader": lambda url: "https://r.jina.ai/http://" + url.removeprefix("https://"),
+          }
 
-          print("Requesting columns_now.json...")
-          quadrants = torvik.quadrant_records()
-          print(f"Quadrant data type: {type(quadrants).__name__}")
-          print(f"Quadrant teams/records: {len(quadrants)}")
-          if isinstance(quadrants, dict):
-              first_key = next(iter(quadrants), None)
-              print(f"Quadrant sample: {first_key}: {str(quadrants.get(first_key))[:500]}")
+          successes = 0
+          for label, source_url in endpoints.items():
+              print(f"\\n===== {label}: {source_url} =====")
+              endpoint_ok = False
+
+              for proxy_name, make_url in proxies.items():
+                  proxy_url = make_url(source_url)
+                  print(f"Trying {proxy_name}...")
+                  request = urllib.request.Request(
+                      proxy_url,
+                      headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json, text/plain, */*"},
+                  )
+                  try:
+                      with urllib.request.urlopen(request, timeout=25) as response:
+                          body = response.read().decode("utf-8-sig")
+                          print(f"{proxy_name} HTTP {response.status}; received {len(body)} characters")
+                      parsed = json.loads(body)
+                      if isinstance(parsed, dict):
+                          count = len(parsed)
+                          sample = next(iter(parsed.items()), None)
+                      elif isinstance(parsed, list):
+                          count = len(parsed)
+                          sample = parsed[0] if parsed else None
+                      else:
+                          count = "not a list/dict"
+                          sample = str(parsed)[:300]
+                      print(f"VALID JSON; top-level entries: {count}")
+                      print(f"Sample: {str(sample)[:500]}")
+                      endpoint_ok = True
+                      successes += 1
+                      break
+                  except Exception as exc:
+                      print(f"{proxy_name} failed: {type(exc).__name__}: {exc}")
+
+              if not endpoint_ok:
+                  print(f"NO PROXY WORKED for {label}.")
+
+          print(f"\\nProxy results: {successes}/2 Torvik files retrieved as valid JSON.")
+          if successes == 2:
+              print("SUCCESS: Both required Torvik JSON files are accessible through a proxy.")
           else:
-              print(f"Quadrant sample: {str(quadrants[:1])[:500]}")
-
-          print("SUCCESS: Both Bart Torvik endpoints were retrieved and parsed.")
+              raise SystemExit("At least one required Torvik file could not be retrieved.")
           PY
