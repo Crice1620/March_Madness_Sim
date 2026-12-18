@@ -2,17 +2,6 @@ name: Bracketology - Historical Backfill
 
 on:
   workflow_dispatch:
-    inputs:
-      refresh_torvik:
-        description: "Replace cached raw Torvik resumes (normally leave off)"
-        required: false
-        type: boolean
-        default: false
-      refresh_aq_source:
-        description: "Replace cached NCAA conference-history PDF (normally leave off)"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -22,12 +11,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backfill:
+  historical:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      REFRESH_TORVIK: ${{ inputs.refresh_torvik && 'TRUE' || 'FALSE' }}
-      REFRESH_AQ_SOURCE: ${{ inputs.refresh_aq_source && 'TRUE' || 'FALSE' }}
 
     steps:
       - name: Check out repository
@@ -38,46 +24,36 @@ jobs:
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
 
-      - name: Install Linux system dependencies
+      - name: Install system dependencies for PDF parsing
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libcurl4-openssl-dev \
-            libssl-dev \
-            libxml2-dev \
-            libpoppler-cpp-dev
+          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev libpoppler-cpp-dev
 
-      - name: Install CRAN packages
+      - name: Install R packages
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite", "remotes", "httr2", "pdftools"), dependencies = TRUE)'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "pdftools"), dependencies = TRUE)'
 
-      - name: Install CBBData from GitHub
-        run: |
-          Rscript -e 'remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")'
+      - name: Check historical script syntax
+        run: Rscript -e 'invisible(parse(file = "historical_bracketology.R")); cat("Historical script syntax is valid.\n")'
 
-      - name: Parse-check both bracketology scripts before data collection
-        run: |
-          Rscript -e 'invisible(parse(file = "historical_bracketology.R")); invisible(parse(file = "mbb_bracket.R")); cat("R syntax checks passed.\\n")'
-
-      - name: Run historical data collection, AQ labeling, and model training
+      - name: Run historical processing and model training
         run: Rscript historical_bracketology.R
 
-      # This step deliberately runs even if Rscript fails. If one or more
-      # Torvik downloads were saved before a later error, commit those raw
-      # files so the next run does not download those seasons again.
-      - name: Commit cached raw data and any completed outputs
+      # Commit raw API/PDF responses even if a later parsing/model step fails.
+      # This prevents another request when the code is corrected and rerun.
+      - name: Commit historical raw and processed data
         if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          mkdir -p data/bracketology/raw data/bracketology/processed data/bracketology/model
-          git add -A data/bracketology/raw data/bracketology/processed data/bracketology/model
+          mkdir -p data/bracketology/historical/raw data/bracketology/historical/processed data/bracketology/model
+          git add -A data/bracketology/historical/raw data/bracketology/historical/processed data/bracketology/model
 
           if git diff --cached --quiet; then
             echo "No bracketology files to commit."
           else
-            git commit -m "Cache historical bracketology data and update models"
+            git commit -m "Update historical bracketology data and models"
             git push
           fi
