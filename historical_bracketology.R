@@ -206,7 +206,34 @@ team_key <- function(x) {
     "uncw" = "unc wilmington",
     "liu brooklyn" = "liu",
     "long island" = "liu",
-    "liu brooklyn campus" = "liu"
+    "liu brooklyn campus" = "liu",
+    # Bart Torvik abbreviations / legacy names versus Wikipedia's formal
+    # current or historical program names.
+    "usc" = "southern california",
+    "southern miss" = "southern mississippi",
+    "ut rio grande valley" = "texas rio grande valley",
+    "sam houston st" = "sam houston",
+    "sam houston state" = "sam houston",
+    "illinois chicago" = "uic",
+    "uic" = "uic",
+    "cal st bakersfield" = "california state bakersfield",
+    "cal state bakersfield" = "california state bakersfield",
+    "umkc" = "kansas city",
+    "kansas city roos" = "kansas city",
+    "st francis ny" = "st francis brooklyn",
+    "saint francis ny" = "st francis brooklyn",
+    "st francis brooklyn" = "st francis brooklyn",
+    "saint francis" = "saint francis university",
+    "st francis pa" = "saint francis university",
+    "new orleans" = "new orleans",
+    "cal st northridge" = "csun",
+    "the citadel" = "citadel",
+    "grambling st" = "grambling state",
+    "nicholls st" = "nicholls state",
+    "southeast missouri st" = "se missouri st",
+    "southern" = "southern university",
+    "uc san diego" = "california san diego",
+    "queens" = "queens university of charlotte"
   )
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
