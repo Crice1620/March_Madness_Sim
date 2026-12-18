@@ -14,7 +14,7 @@ packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing, dependencies = TRUE)
+  install.packages(missing, dependencies = NA)
 }
 still_missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still_missing)) {
