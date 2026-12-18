@@ -44,8 +44,7 @@ base_dir <- "data/bracketology"
 daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
 model_dir <- file.path(base_dir, "model")
 output_dir <- file.path(base_dir, "output")
-processed_dir <- file.path(base_dir, "processed")
-for (p in c(daily_year_dir, model_dir, output_dir, processed_dir)) {
+for (p in c(daily_year_dir, model_dir, output_dir)) {
   dir.create(p, recursive = TRUE, showWarnings = FALSE)
 }
 
@@ -467,7 +466,7 @@ conference_leaders <- standings |>
   ungroup()
 
 # Allow explicit conference tournament champion overrides once known.
-aq_override_file <- file.path(processed_dir, "current_aq_overrides.csv")
+aq_override_file <- file.path(daily_year_dir, "current_aq_overrides.csv")
 if (!file.exists(aq_override_file)) {
   readr::write_csv(
     tibble(conf = character(), team = character(), reason = character()),
@@ -640,6 +639,9 @@ field <- field |>
     team, overall_seed, regional_seed, region, bid_type, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
+    aq_status = ifelse(bid_type == "Automatic",
+      "Projected conference leader (not yet confirmed)",
+      "At-large projection"),
     conf, conf_wins, conf_losses, NET, KPI, SOR, Resume_Avg,
     BPI, KP, TRK, Quality_Avg, WAB,
     Q1A_W, Q1A_L, Q1A_Pct, Q1_W, Q1_L, Q1_Pct,
@@ -689,6 +691,8 @@ jsonlite::write_json(
     raw_columns_file = columns_raw_file,
     raw_espn_standings_file = standings_raw_file,
     source = "Bart Torvik teamsheets.csv + columns_now.json; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+    automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
+    automatic_qualifier_method = "Best available conference record, with Torvik ranking tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
