@@ -306,7 +306,17 @@ if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized da
 # Save the standardized daily snapshot in the same column format expected by
 # historical_bracketology.R. The raw CSV and JSON remain untouched.
 snapshot_file <- file.path(daily_year_dir, paste0("resume_", date_tag, ".csv"))
-if (!file.exists(snapshot_file)) {
+snapshot_is_compatible <- FALSE
+if (file.exists(snapshot_file)) {
+  existing_snapshot <- suppressMessages(readr::read_csv(
+    snapshot_file, n_max = 1, show_col_types = FALSE, progress = FALSE
+  ))
+  snapshot_is_compatible <- all(c("Team", feature_columns) %in% names(existing_snapshot))
+}
+if (!snapshot_is_compatible) {
+  if (file.exists(snapshot_file)) {
+    message("Replacing today's older/incompatible standardized snapshot; raw source files remain unchanged.")
+  }
   temp_snapshot <- paste0(snapshot_file, ".tmp")
   readr::write_csv(resume, temp_snapshot, na = "")
   if (!file.rename(temp_snapshot, snapshot_file)) {
@@ -315,7 +325,7 @@ if (!file.exists(snapshot_file)) {
   }
   message("Saved standardized daily resume: ", snapshot_file)
 } else {
-  message("Today's standardized snapshot already exists; preserving it: ", snapshot_file)
+  message("Today's compatible standardized snapshot already exists; preserving it: ", snapshot_file)
 }
 
 # ---------------------------------------------------------------------------
@@ -376,8 +386,12 @@ extract_standing_groups <- function(payload) {
     if (!is.null(entries) && length(entries) && !is.na(group_name)) {
       rows <- lapply(entries, function(entry) {
         team_obj <- entry$team
-        team_name <- if (!is.null(team_obj$displayName)) team_obj$displayName else
-          if (!is.null(team_obj$name)) team_obj$name else NULL
+        # ESPN displayName may append a mascot (e.g. "Team Wildcats").
+        # location is the school name and is the best match to Torvik Team.
+        team_name <- if (!is.null(team_obj$location)) team_obj$location else
+          if (!is.null(team_obj$shortDisplayName)) team_obj$shortDisplayName else
+            if (!is.null(team_obj$displayName)) team_obj$displayName else
+              if (!is.null(team_obj$name)) team_obj$name else NULL
         if (is.null(team_name)) return(NULL)
         stats <- entry$stats
         conf_record <- parse_stat_value(stats, c("vs conf", "vs conference", "conference"))
