@@ -353,41 +353,61 @@ get_automatic_qualifiers <- function(year) {
   }
 
   doc <- rvest::read_html(raw_html)
-  tables <- rvest::html_elements(doc, "table.wikitable")
-  parsed <- lapply(tables, function(tbl) {
-    tryCatch(
-      rvest::html_table(tbl, trim = TRUE, convert = FALSE),
-      error = function(e) NULL
-    )
-  })
 
-  is_aq_table <- vapply(parsed, function(tbl) {
-    if (is.null(tbl) || !nrow(tbl)) return(FALSE)
-    hdr <- tolower(gsub("[^a-z]+", " ", names(tbl)))
-    all(c("conference", "team") %in% hdr) &&
-      any(grepl("appearance|last bid", hdr))
-  }, logical(1))
-
-  if (!any(is_aq_table)) {
-    stop("Could not identify the Automatic qualifiers table on the cached ",
-         year, " tournament page. Cached HTML: ", raw_html,
-         ". Fix the table selector and rerun; no web request is needed.")
+  # On Wikipedia these tables use the first column for Conference (<td>)
+  # and the second for Team (<th scope="row">). html_table() can promote
+  # that row-header column to row names, so identify the section and read
+  # the actual cell nodes instead of relying on html_table() column names.
+  aq_section <- rvest::html_element(
+    doc, "section[aria-labelledby='Automatic_qualifiers']"
+  )
+  if (inherits(aq_section, "xml_missing")) {
+    aq_heading <- rvest::html_element(doc, "#Automatic_qualifiers")
+    if (!inherits(aq_heading, "xml_missing")) {
+      aq_table <- rvest::html_element(aq_heading, xpath = "following::table[1]")
+    } else {
+      aq_table <- rvest::html_element(doc, "table.wikitable")
+    }
+  } else {
+    aq_table <- rvest::html_element(aq_section, "table")
   }
 
-  tbl <- parsed[[which(is_aq_table)[1]]]
-  names(tbl) <- tolower(gsub("[^a-z0-9]+", "_", names(tbl)))
-  conference_col <- intersect(c("conference"), names(tbl))[1]
-  team_col <- intersect(c("team"), names(tbl))[1]
+  if (inherits(aq_table, "xml_missing")) {
+    stop("Could not find the Automatic qualifiers table in cached ",
+         year, " HTML: ", raw_html,
+         ". The cached page is preserved; no web request is needed.")
+  }
+
+  rows <- rvest::html_elements(aq_table, "tr")
+  row_cells <- lapply(rows, function(row) {
+    stringr::str_squish(rvest::html_text2(
+      rvest::html_elements(row, "th, td")
+    ))
+  })
+  data_rows <- lapply(row_cells, function(cells) {
+    if (length(cells) < 2L) return(NULL)
+    if (tolower(cells[[1]]) == "conference" &&
+        tolower(cells[[2]]) == "team") return(NULL)
+    tibble(conference = cells[[1]], aq_team = cells[[2]])
+  })
+  aq_rows <- dplyr::bind_rows(data_rows)
+
+  if (!nrow(aq_rows)) {
+    stop("Found the Automatic qualifiers table but extracted no team rows for ",
+         year, ". Cached HTML: ", raw_html,
+         ". No web request is needed after correcting the parser.")
+  }
+
   out <- tibble(
     tournament_year = as.integer(year),
-    conference = str_squish(tbl[[conference_col]]),
+    conference = str_squish(aq_rows$conference),
     # This table identifies the actual tournament AQ recipient. It does not
     # always identify the conference tournament winner when that winner was
     # ineligible, so do not mislabel the AQ recipient as the champion.
     conference_champion = NA_character_,
-    aq_team = str_squish(tbl[[team_col]]),
+    aq_team = str_squish(aq_rows$aq_team),
     champion_key = NA_character_,
-    aq_team_key = team_key(tbl[[team_col]]),
+    aq_team_key = team_key(aq_rows$aq_team),
     source_url = page_url
   ) |>
     filter(!is.na(aq_team), nzchar(aq_team),
