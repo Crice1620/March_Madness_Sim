@@ -198,6 +198,8 @@ team_key <- function(x) {
     "southeast missouri st" = "se missouri st",
     "n c state" = "nc state",
     "n c st" = "nc state",
+    "nc st" = "nc state",
+    "cal baptist" = "california baptist",
     "hawai i" = "hawaii",
     "southeastern louisiana" = "se louisiana",
     "texas a m corpus christi" = "texas am corpus christi",
