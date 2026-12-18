@@ -213,6 +213,62 @@ team_key <- function(x) {
   x
 }
 
+
+# Pull the complete Division I men's basketball alignment list from Wikipedia.
+# Unlike tournament AQ tables, this includes every current and former program,
+# including schools that never qualified for the NCAA tournament.
+get_wikipedia_d1_names <- function() {
+  raw_html <- file.path(raw_dir, "wikipedia_d1_alignment_history.html")
+  page_url <- paste0(
+    "https://en.wikipedia.org/wiki/",
+    "NCAA_Division_I_men%27s_basketball_alignment_history"
+  )
+
+  if (!file.exists(raw_html)) {
+    message("Downloading Wikipedia Division I program alignment list...")
+    resp <- httr2::request(page_url) |>
+      httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
+      httr2::req_timeout(90) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_perform()
+    httr2::resp_check_status(resp)
+    bytes <- httr2::resp_body_raw(resp)
+    if (length(bytes) < 10000L) {
+      stop("Wikipedia Division I alignment page was unexpectedly small.")
+    }
+    write_raw_bytes(bytes, raw_html)
+  }
+
+  doc <- rvest::read_html(raw_html)
+  items <- rvest::html_elements(doc, "div.mw-parser-output li")
+  item_text <- stringr::str_squish(rvest::html_text2(items))
+  anchors <- rvest::html_element(items, "a")
+  school_names <- stringr::str_squish(rvest::html_text2(anchors))
+
+  # Alignment entries include a year range. The first link in each entry is
+  # the school name; ignore citations, navigation and unrelated list items.
+  keep <- stringr::str_detect(item_text, "\\b(19|20)[0-9]{2}\\b") &
+    !is.na(school_names) & nzchar(school_names) &
+    !stringr::str_detect(school_names, "^(edit|citation needed)$")
+  out <- tibble(
+    wikipedia_team = school_names[keep],
+    wikipedia_key = team_key(school_names[keep])
+  ) |>
+    filter(!is.na(wikipedia_key), nzchar(wikipedia_key)) |>
+    distinct(wikipedia_key, .keep_all = TRUE)
+
+  if (nrow(out) < 300L) {
+    stop(
+      "Wikipedia alignment list extraction returned only ", nrow(out),
+      " schools. Cached source preserved at ", raw_html,
+      "; refusing to run an incomplete name check."
+    )
+  }
+
+  attr(out, "source_url") <- page_url
+  out
+}
+
 parse_record <- function(x) {
   m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
   tibble(
@@ -573,10 +629,13 @@ standardize_daily_resume <- function(path, year) {
 # 6. Preflight every season before writing any season outputs
 # ---------------------------------------------------------------------------
 
-# Check every uploaded historical season plus every newly processable season.
-# Future seasons are checked against both the Selection Sunday resume and the
-# NCAA bracket labels. All name mismatches are collected before the script stops.
+# Validate every Torvik team—not only tournament selections or AQs—against
+# Wikipedia's complete current/former Division I program alignment list.
+# This catches newly added D-I programs and unfamiliar source abbreviations.
+wikipedia_programs <- get_wikipedia_d1_names()
 preflight_years <- sort(unique(c(historical_seed_years, years_to_process)))
+crosswalk_rows <- list()
+
 if (length(preflight_years)) {
   preflight_issues <- character()
 
@@ -592,24 +651,19 @@ if (length(preflight_years)) {
     } else {
       check_date <- unname(selection_sunday_dates[as.character(check_year)])
       if (is.na(check_date) || !nzchar(check_date)) {
-        check_year_issues <- c(
-          check_year_issues,
-          paste0(check_year, ": no Selection Sunday date configured")
-        )
+        check_year_issues <- c(check_year_issues,
+          paste0(check_year, ": no Selection Sunday date configured"))
         preflight_issues <- c(preflight_issues, check_year_issues)
         message("  NAME CHECK FAILED: ", paste(check_year_issues, collapse = "; "))
         next
       }
 
       check_snapshot <- file.path(
-        daily_dir, as.character(check_year),
-        paste0("resume_", check_date, ".csv")
+        daily_dir, as.character(check_year), paste0("resume_", check_date, ".csv")
       )
       if (!file.exists(check_snapshot)) {
-        check_year_issues <- c(
-          check_year_issues,
-          paste0(check_year, ": missing exact Selection Sunday snapshot: ", check_snapshot)
-        )
+        check_year_issues <- c(check_year_issues,
+          paste0(check_year, ": missing exact Selection Sunday snapshot: ", check_snapshot))
         preflight_issues <- c(preflight_issues, check_year_issues)
         message("  NAME CHECK FAILED: ", paste(check_year_issues, collapse = "; "))
         next
@@ -619,22 +673,41 @@ if (length(preflight_years)) {
       check_bracket <- get_future_bracket_labels(check_year)
       missing_bracket <- setdiff(check_bracket$team_key, check_sheet$team_key)
       if (length(missing_bracket)) {
-        check_year_issues <- c(
-          check_year_issues,
+        check_year_issues <- c(check_year_issues,
           paste0(check_year, " NCAA bracket teams not matched to resume: ",
-                 paste(missing_bracket, collapse = "; "))
-        )
+                 paste(missing_bracket, collapse = "; ")))
       }
+    }
+
+    torvik_teams <- unique(tibble(
+      torvik_team = str_squish(as.character(check_sheet$Team)),
+      torvik_key = team_key(check_sheet$Team)
+    ) |> filter(!is.na(torvik_team), nzchar(torvik_team), !is.na(torvik_key)))
+
+    matched <- torvik_teams |>
+      left_join(wikipedia_programs, by = c("torvik_key" = "wikipedia_key"))
+    missing_programs <- matched |> filter(is.na(wikipedia_team))
+
+    if (nrow(missing_programs)) {
+      check_year_issues <- c(check_year_issues,
+        paste0(check_year, " Torvik teams not found in Wikipedia D-I alignment list: ",
+               paste(missing_programs$torvik_team, collapse = "; ")))
+    } else {
+      crosswalk_rows[[as.character(check_year)]] <- matched |>
+        transmute(
+          season = as.integer(check_year),
+          torvik_team,
+          wikipedia_team,
+          normalized_key = torvik_key
+        )
     }
 
     check_aqs <- get_automatic_qualifiers(check_year)
     missing_aqs <- check_aqs[!check_aqs$aq_team_key %in% check_sheet$team_key, ]
     if (nrow(missing_aqs)) {
-      check_year_issues <- c(
-        check_year_issues,
+      check_year_issues <- c(check_year_issues,
         paste0(check_year, " automatic qualifiers not matched to resume: ",
-               paste(missing_aqs$aq_team, collapse = "; "))
-      )
+               paste(missing_aqs$aq_team, collapse = "; ")))
     }
 
     if (length(check_year_issues)) {
@@ -642,7 +715,9 @@ if (length(preflight_years)) {
       message("  NAME CHECK FAILED:")
       for (issue in check_year_issues) message("    - ", issue)
     } else {
-      message("  NAME CHECK PASSED: all NCAA bracket/AQ names matched for ", check_year, ".")
+      message("  NAME CHECK PASSED: all ", nrow(torvik_teams),
+              " Torvik teams matched Wikipedia, and all NCAA bracket/AQ names matched for ",
+              check_year, ".")
     }
   }
 
@@ -650,12 +725,18 @@ if (length(preflight_years)) {
     stop(
       "Team-name preflight found mismatches or missing source data across seasons:\\n- ",
       paste(preflight_issues, collapse = "\\n- "),
-      "\\nNo new season outputs were written. Correct the listed issues and rerun.",
+      "\\nNo new season outputs were written. Review the listed names and update the crosswalk.",
       call. = FALSE
     )
   }
 
+  crosswalk <- bind_rows(crosswalk_rows) |>
+    distinct(season, torvik_team, .keep_all = TRUE) |>
+    arrange(season, torvik_team)
+  crosswalk_path <- file.path(processed_dir, "team_name_crosswalk.csv")
+  write_csv_atomic(crosswalk, crosswalk_path)
   message("\\nTeam-name preflight passed for every checked season.")
+  message("Saved complete Torvik-to-Wikipedia crosswalk: ", crosswalk_path)
 }
 
 # 7. Build / append processed season data
