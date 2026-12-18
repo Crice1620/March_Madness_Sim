@@ -60,11 +60,21 @@ feature_columns <- c(
   "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct",
   "Q4_W", "Q4_L", "Q4_Pct"
 )
+seed_feature_columns <- setdiff(
+  feature_columns,
+  c("KPI", "SOR", "BPI", "KP", "TRK")
+)
 if (!identical(models$feature_columns, feature_columns)) {
   stop(
-    "Historical model feature schema does not match the daily Team Sheets schema. ",
+    "Historical selection-model feature schema does not match the daily Team Sheets schema. ",
     "Expected: ", paste(feature_columns, collapse = ", "),
     ". Run the updated historical workflow first."
+  )
+}
+if (!identical(models$seed_feature_columns, seed_feature_columns)) {
+  stop(
+    "Historical seed-model feature schema does not match the validated 19-feature model. ",
+    "Run the updated historical workflow first."
   )
 }
 if (is.null(models$impute_values) ||
@@ -550,7 +560,7 @@ ratings$selection_probability <- pmin(
 ratings$predicted_seed <- pmin(
   16, pmax(1, as.numeric(stats::predict(
     models$seed_model,
-    newdata = ratings[, feature_columns, drop = FALSE]
+    newdata = ratings[, seed_feature_columns, drop = FALSE]
   )))
 )
 
@@ -696,6 +706,7 @@ jsonlite::write_json(
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
+    seed_feature_columns = seed_feature_columns,
     field_size = nrow(field),
     automatic_qualifiers = sum(field$bid_type == "Automatic"),
     at_large = sum(field$bid_type == "At-Large"),
