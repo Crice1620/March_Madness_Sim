@@ -121,11 +121,14 @@ write_raw_bytes <- function(bytes, path) {
 team_key <- function(x) {
   x <- tolower(trimws(as.character(x)))
   x <- gsub("&", " and ", x, fixed = TRUE)
+  # Remove Wikipedia reference markers (e.g. Jacksonville State[A]) before
+  # normalizing punctuation and abbreviations.
+  x <- gsub("\\[[^]]+\\]", "", x)
   x <- gsub("[’']", "", x)
   x <- gsub("[^a-z0-9]+", " ", x)
   x <- trimws(gsub("\\s+", " ", x))
-  # Normalize the common full-word / abbreviated school-name variant for
-  # every state university (Iowa State -> Iowa St., etc.).
+  # Normalize common school-name variants consistently on both sources.
+  x <- gsub("\\ba and m\\b", "am", x)
   x <- sub(" state$", " st", x)
   aliases <- c(
     "uconn" = "connecticut",
@@ -161,6 +164,10 @@ team_key <- function(x) {
     "fla atlantic" = "florida atlantic",
     "sfa" = "stephen f austin",
     "a and m corpus christi" = "texas am corpus christi",
+    "texas am corpus chris" = "texas am corpus christi",
+    "texas am corpus christi" = "texas am corpus christi",
+    "texas a and m corpus chris" = "texas am corpus christi",
+    "texas a and m corpus christi" = "texas am corpus christi",
     "northern colo" = "northern colorado",
     "northern ky" = "northern kentucky",
     "n dakota st" = "north dakota st",
@@ -557,7 +564,78 @@ standardize_daily_resume <- function(path, year) {
 }
 
 # ---------------------------------------------------------------------------
-# 6. Build / append processed season data
+# 6. Preflight every pending season before writing any season outputs
+# ---------------------------------------------------------------------------
+
+# Validate AQ-to-resume matching across the entire pending backfill in one
+# pass. This prevents the workflow from fixing one year only to stop at the
+# next year's first unmatched school. All downloaded AQ HTML is cached.
+if (length(years_to_process)) {
+  preflight_issues <- character()
+
+  for (check_year in years_to_process) {
+    if (check_year %in% historical_seed_years) {
+      check_sheet <- standardize_historical_sheet(
+        file.path(raw_dir, paste0(check_year, "_teamsheets.csv")),
+        check_year
+      )
+    } else {
+      check_date <- unname(selection_sunday_dates[as.character(check_year)])
+      if (is.na(check_date) || !nzchar(check_date)) {
+        preflight_issues <- c(
+          preflight_issues,
+          paste0(check_year, ": no Selection Sunday date configured")
+        )
+        next
+      }
+      check_snapshot <- file.path(
+        daily_dir, as.character(check_year),
+        paste0("resume_", check_date, ".csv")
+      )
+      if (!file.exists(check_snapshot)) {
+        preflight_issues <- c(
+          preflight_issues,
+          paste0(check_year, ": missing exact Selection Sunday snapshot: ", check_snapshot)
+        )
+        next
+      }
+      check_sheet <- standardize_daily_resume(check_snapshot, check_year)
+      check_bracket <- get_future_bracket_labels(check_year)
+      missing_bracket <- setdiff(check_bracket$team_key, check_sheet$team_key)
+      if (length(missing_bracket)) {
+        preflight_issues <- c(
+          preflight_issues,
+          paste0(check_year, " bracket labels missing from resume: ",
+                 paste(missing_bracket, collapse = "; "))
+        )
+      }
+    }
+
+    check_aqs <- get_automatic_qualifiers(check_year)
+    missing_aqs <- check_aqs[!check_aqs$aq_team_key %in% check_sheet$team_key, ]
+    if (nrow(missing_aqs)) {
+      preflight_issues <- c(
+        preflight_issues,
+        paste0(check_year, " unmatched AQs: ",
+               paste(missing_aqs$aq_team, collapse = "; "))
+      )
+    } else {
+      message("AQ name preflight passed for ", check_year, ".")
+    }
+  }
+
+  if (length(preflight_issues)) {
+    stop(
+      "Historical AQ preflight found issues across pending seasons:\\n- ",
+      paste(preflight_issues, collapse = "\\n- "),
+      "\\nNo new season outputs were written. Correct all listed name/source issues and rerun.",
+      call. = FALSE
+    )
+  }
+}
+
+# ---------------------------------------------------------------------------
+# 7. Build / append processed season data
 # ---------------------------------------------------------------------------
 
 for (yr in years_to_process) {
