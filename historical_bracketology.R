@@ -589,7 +589,8 @@ for (yr in years_to_process) {
     sheet <- sheet |>
       left_join(bracket_labels |> select(team_key, seed), by = "team_key") |>
       mutate(selected = as.integer(!is.na(seed)))
-    if (sum(sheet$selected) != if (yr >= 2027L) 76L else 68L) {
+    expected_bracket_size <- if (yr >= 2027L) 76L else 68L
+    if (sum(sheet$selected) != expected_bracket_size) {
       stop("NCAA bracket labels did not produce the expected field size for ", yr, ".")
     }
   }
