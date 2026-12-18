@@ -26,7 +26,7 @@ jobs:
 
       - name: Install R packages
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2"), dependencies = TRUE)'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2"), dependencies = NA)'
 
       - name: Check daily script syntax
         run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax is valid.\\n")'
