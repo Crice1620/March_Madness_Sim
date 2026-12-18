@@ -33,43 +33,6 @@ jobs:
         run: |
           Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2"), dependencies = NA)'
 
-      - name: Download Torvik Team Sheets in a browser
-        run: |
-          python -m pip install --upgrade pip playwright
-          python -m playwright install chromium --with-deps
-          python - <<'PY'
-          from datetime import datetime
-          from pathlib import Path
-          from zoneinfo import ZoneInfo
-          from playwright.sync_api import sync_playwright
-
-          today = datetime.now(ZoneInfo("America/New_York")).date()
-          season_year = today.year + 1 if today.month >= 7 else today.year
-          output = Path("data") / "bracketology" / "daily" / str(season_year) / f"teamsheets_{today:%Y-%m-%d}.csv"
-          output.parent.mkdir(parents=True, exist_ok=True)
-
-          with sync_playwright() as p:
-              browser = p.chromium.launch(headless=True)
-              page = browser.new_page(
-                  user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                  accept_downloads=True,
-              )
-              response = page.goto("https://barttorvik.com/teamsheets.csv", wait_until="domcontentloaded", timeout=120000)
-              if response is None:
-                  raise RuntimeError("Torvik browser navigation returned no response.")
-              body = response.body()
-              content_type = response.headers.get("content-type", "").lower()
-              if response.status != 200:
-                  raise RuntimeError(f"Torvik browser download returned HTTP {response.status}.")
-              if b"<!doctype html" in body[:1000].lower() or b"<html" in body[:1000].lower():
-                  raise RuntimeError("Torvik returned an HTML page/challenge instead of the CSV.")
-              if len(body) < 1000:
-                  raise RuntimeError(f"Torvik response is unexpectedly small ({len(body)} bytes).")
-              output.write_bytes(body)
-              print(f"Saved browser-downloaded Team Sheets ({len(body)} bytes; {content_type}) to {output}")
-              browser.close()
-          PY
-
       - name: Check daily script syntax
         run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax is valid.\\n")'
 
