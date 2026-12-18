@@ -167,7 +167,21 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   }
   message("Downloading ", label, "...")
   response <- httr2::request(url) |>
-    httr2::req_user_agent("Mozilla/5.0 (compatible; NCAA-bracketology/1.0)") |>
+    httr2::req_user_agent(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ) |>
+    httr2::req_headers(
+      Accept = "text/csv,text/plain,application/octet-stream,*/*",
+      `Accept-Language` = "en-US,en;q=0.9",
+      `Cache-Control` = "no-cache",
+      Pragma = "no-cache",
+      Referer = "https://barttorvik.com/",
+      Origin = "https://barttorvik.com",
+      `Sec-Fetch-Dest` = "document",
+      `Sec-Fetch-Mode` = "navigate",
+      `Sec-Fetch-Site` = "same-origin",
+      `Upgrade-Insecure-Requests` = "1"
+    ) |>
     httr2::req_timeout(120) |>
     httr2::req_retry(max_tries = 3) |>
     httr2::req_perform()
