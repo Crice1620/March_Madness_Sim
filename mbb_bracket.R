@@ -222,15 +222,15 @@ sheets <- raw_sheets |>
     across(all_of(setdiff(torvik_names, "Team")),
            ~ suppressWarnings(readr::parse_number(as.character(.x))))
   ) |>
-  filter(!is.na(Team), nzchar(Team), !is.na(team_key), nzchar(team_key)) |>
-  distinct(team_key, .keep_all = TRUE)
+  filter(!is.na(Team), nzchar(Team), !is.na(team_key), nzchar(team_key))
 
 if (nrow(sheets) < 300L) {
   stop("Only ", nrow(sheets), " Division I teams parsed from teamsheets.csv; expected >300.")
 }
 duplicate_names <- sheets |> count(team_key) |> filter(n > 1L)
 if (nrow(duplicate_names)) {
-  stop("Duplicate Team Sheets team keys: ", paste(duplicate_names$team_key, collapse = ", "))
+  stop("Duplicate Team Sheets team keys after alias normalization: ",
+       paste(duplicate_names$team_key, collapse = ", "))
 }
 
 # ---------------------------------------------------------------------------
