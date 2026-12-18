@@ -14,10 +14,6 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      CBD_API_KEY: ${{ secrets.CBD_API_KEY }}
-      CBD_USER: ${{ secrets.CBD_USER }}
-      CBD_PW: ${{ secrets.CBD_PW }}
 
     steps:
       - name: Check out repository
@@ -28,27 +24,19 @@ jobs:
       - name: Set up R
         uses: r-lib/actions/setup-r@v2
 
-      - name: Install Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev
-
       - name: Install R packages
-        env:
-          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("remotes", "dplyr", "readr", "stringr", "jsonlite", "purrr", "tibble"), dependencies = TRUE)'
-          Rscript -e 'remotes::install_github("andreweatherman/cbbdata", dependencies = TRUE, upgrade = "never")'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2"), dependencies = TRUE)'
 
       - name: Check daily script syntax
-        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax check passed.\\n")'
+        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax is valid.\\n")'
 
       - name: Generate current bracket and bubble projections
         run: Rscript mbb_bracket.R
 
-      # Always commit the raw responses and any outputs produced before a
-      # later failure, so a rerun can reuse today's cached API responses.
-      - name: Commit daily raw data and bracketology outputs
+      # Commit downloaded raw source files even if parsing fails later. A
+      # rerun will reuse those files and will not make the same requests again.
+      - name: Commit daily raw data, snapshots, and projections
         if: always()
         shell: bash
         run: |
