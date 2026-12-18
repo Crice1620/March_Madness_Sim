@@ -245,8 +245,10 @@ team_key <- function(x) {
     "southern" = "southern u",
     "southern university" = "southern u",
     "southern u" = "southern u",
-    "uc san diego" = "uc san diego",
-    "university of california san diego" = "uc san diego",
+    # Wikipedia's alignment table labels the program "UCSD".
+    "uc san diego" = "ucsd",
+    "university of california san diego" = "ucsd",
+    "ucsd" = "ucsd",
     "queens" = "queens university of charlotte",
     "queens nc" = "queens university of charlotte",
     "queens north carolina" = "queens university of charlotte",
