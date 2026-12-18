@@ -124,6 +124,9 @@ team_key <- function(x) {
   x <- gsub("[’']", "", x)
   x <- gsub("[^a-z0-9]+", " ", x)
   x <- trimws(gsub("\\s+", " ", x))
+  # Normalize the common full-word / abbreviated school-name variant for
+  # every state university (Iowa State -> Iowa St., etc.).
+  x <- sub(" state$", " st", x)
   aliases <- c(
     "uconn" = "connecticut",
     "university of connecticut" = "connecticut",
@@ -144,6 +147,10 @@ team_key <- function(x) {
     "north carolina state" = "nc state",
     "north carolina st" = "nc state",
     "st marys" = "saint marys",
+    "st johns" = "saint johns",
+    "saint johns" = "st johns",
+    "st josephs" = "saint josephs",
+    "saint josephs" = "st josephs",
     "south fla" = "south florida",
     "prairie view a and m" = "prairie view",
     "prairie view am" = "prairie view",
