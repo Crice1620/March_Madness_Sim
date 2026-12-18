@@ -351,7 +351,7 @@ parse_stat_value <- function(stats, candidates) {
 
 # Local null-coalescing helper used for inconsistent ESPN JSON versions.
 
-\`%||%\` <- function(x, y) if (is.null(x) || !length(x)) y else x
+`%||%` <- function(x, y) if (is.null(x) || !length(x)) y else x
 
 extract_standing_groups <- function(payload) {
   groups <- list()
@@ -515,7 +515,7 @@ ratings <- resume |>
     conf = NA_character_
   ) |>
   left_join(
-    conference_leaders |> transmute(team_key, conf, is_auto = TRUE),
+    conference_leaders |> transmute(team_key, conf, conf_wins, conf_losses, is_auto = TRUE),
     by = "team_key"
   ) |>
   mutate(is_auto = if_else(is.na(is_auto), FALSE, is_auto))
