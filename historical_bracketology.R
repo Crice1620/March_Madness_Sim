@@ -570,10 +570,11 @@ standardize_daily_resume <- function(path, year) {
 # Validate AQ-to-resume matching across the entire pending backfill in one
 # pass. This prevents the workflow from fixing one year only to stop at the
 # next year's first unmatched school. All downloaded AQ HTML is cached.
-if (length(years_to_process)) {
+preflight_years <- sort(unique(c(historical_seed_years, years_to_process)))
+if (length(preflight_years)) {
   preflight_issues <- character()
 
-  for (check_year in years_to_process) {
+  for (check_year in preflight_years) {
     if (check_year %in% historical_seed_years) {
       check_sheet <- standardize_historical_sheet(
         file.path(raw_dir, paste0(check_year, "_teamsheets.csv")),
