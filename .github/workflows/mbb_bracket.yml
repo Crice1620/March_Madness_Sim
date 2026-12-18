@@ -4,54 +4,51 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bracketology-current
   cancel-in-progress: false
 
 jobs:
-  update:
+  test-pybart:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          fetch-depth: 0
+          python-version: "3.12"
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
+      - name: Install pybart
+        run: python -m pip install --upgrade pip && python -m pip install git+https://github.com/avewright/pybart.git
 
-      - name: Install system dependencies
+      - name: Test Bart Torvik teamsheets and quadrant JSON access
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev
+          python - <<'PY'
+          from pybart import Torvik
 
-      - name: Install R packages
-        run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2"), dependencies = NA)'
+          torvik = Torvik(cache_dir=".pybart_cache", cache_ttl=3600)
 
-      - name: Check daily script syntax
-        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily R script syntax is valid.\\n")'
+          print("Requesting teamsheets.json...")
+          teamsheets = torvik.teamsheets()
+          print(f"Teamsheets type: {type(teamsheets).__name__}")
+          print(f"Teamsheets rows: {len(teamsheets)}")
+          print(f"Teamsheets sample: {str(teamsheets[:1])[:500]}")
 
-      - name: Generate current bracket and bubble projections
-        run: Rscript mbb_bracket.R
+          print("Requesting columns_now.json...")
+          quadrants = torvik.quadrant_records()
+          print(f"Quadrant data type: {type(quadrants).__name__}")
+          print(f"Quadrant teams/records: {len(quadrants)}")
+          if isinstance(quadrants, dict):
+              first_key = next(iter(quadrants), None)
+              print(f"Quadrant sample: {first_key}: {str(quadrants.get(first_key))[:500]}")
+          else:
+              print(f"Quadrant sample: {str(quadrants[:1])[:500]}")
 
-      # Commit downloaded raw source files even if parsing fails later. A
-      # rerun will reuse those files and will not make the same requests again.
-      - name: Commit daily raw data, snapshots, and projections
-        if: always()
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p data/bracketology
-          git add -A data/bracketology
-          if git diff --cached --quiet; then
-            echo "No bracketology files to commit."
-          else
-            git commit -m "Update daily bracketology data and projections"
-            git push
-          fi
+          print("SUCCESS: Both Bart Torvik endpoints were retrieved and parsed.")
+          PY
