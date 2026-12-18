@@ -1,101 +1,66 @@
 # Historical NCAA bracketology data and model training.
 #
-# Data architecture:
-#   raw/       Untouched CBBData Selection Sunday resumes and NCAA conference-history PDF.
-#   processed/ AQ labels, selection labels, cleaned features, training data.
-#   model/     Selection and seeding models.
+# Raw source files stay in data/bracketology/historical/raw/.
+# All standardized / labeled CSVs go in data/bracketology/historical/processed/.
+# Fitted models go in data/bracketology/model/.
 #
-# IMPORTANT:
-#   - Each CBBData season's Selection Sunday resume is downloaded only when its raw CSV is missing.
-#   - The raw CSV is written immediately after the function returns.
-#   - All seasons are downloaded/cached BEFORE AQ parsing or model training.
-#   - Processing is rebuilt from raw files on every run, so fixes do not
-#     require another CBBData request.
-#   - Set REFRESH_TORVIK=TRUE only when you intentionally want new raw files.
-#   - Set REFRESH_AQ_SOURCE=TRUE only to refresh the cached NCAA conference-history PDF.
+# First run:
+#   - Reads the 2019, 2021-2026 Team Sheets CSVs already in historical/raw/.
+#   - Extracts selection status and seed from the trailing seed in Team.
+#   - Matches actual conference tournament champions to identify AQs.
+#   - Writes standardized historical CSVs to historical/processed/.
 #
-# This script intentionally has no schedule. Run it manually / annually in June.
+# Annual June run:
+#   - Finds the next tournament year not already processed.
+#   - Uses that season's exact Selection Sunday daily resume snapshot.
+#   - Caches the NCAA bracket response in historical/raw/ before parsing it.
+#   - Adds actual seeds / selected labels, identifies AQs, and retrains.
+#
+# No CBBData, toRvik, hoopR, or game-results archive is used.
 
 options(stringsAsFactors = FALSE)
 
-# ---------------------------------------------------------------------------
-# 1. Packages
-# ---------------------------------------------------------------------------
-
-cran_packages <- c(
-  "dplyr", "readr", "stringr", "purrr", "tibble", "jsonlite",
-  "httr2", "pdftools", "remotes"
-)
-
-missing_packages <- cran_packages[
-  !vapply(cran_packages, requireNamespace, logical(1), quietly = TRUE)
-]
-
-if (length(missing_packages)) {
+packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "pdftools")
+missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
-  install.packages(missing_packages, dependencies = TRUE)
+  install.packages(missing, dependencies = TRUE)
 }
-
-if (!requireNamespace("cbbdata", quietly = TRUE)) {
-  if (!requireNamespace("remotes", quietly = TRUE)) {
-    install.packages("remotes", repos = "https://cloud.r-project.org")
-  }
-  remotes::install_github(
-    "andreweatherman/cbbdata",
-    dependencies = TRUE,
-    upgrade = "never"
-  )
-}
-
-required_packages <- c(cran_packages, "cbbdata")
-still_missing <- required_packages[
-  !vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)
-]
+still_missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(still_missing)) {
-  stop(
-    "Could not install required packages: ",
-    paste(still_missing, collapse = ", "),
-    call. = FALSE
-  )
+  stop("Could not install required packages: ", paste(still_missing, collapse = ", "),
+       call. = FALSE)
 }
 
 suppressPackageStartupMessages({
   library(dplyr)
   library(readr)
   library(stringr)
-  library(purrr)
   library(tibble)
 })
 
 # ---------------------------------------------------------------------------
-# 2. Paths, years, and cache controls
+# 1. Paths and season dates
 # ---------------------------------------------------------------------------
 
 root_dir <- "data/bracketology"
-raw_dir <- file.path(root_dir, "raw")
-processed_dir <- file.path(root_dir, "processed")
+historical_dir <- file.path(root_dir, "historical")
+raw_dir <- file.path(historical_dir, "raw")
+processed_dir <- file.path(historical_dir, "processed")
+daily_dir <- file.path(root_dir, "daily")
 model_dir <- file.path(root_dir, "model")
 
-dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(processed_dir, recursive = TRUE, showWarnings = FALSE)
-dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
+for (path in c(raw_dir, processed_dir, daily_dir, model_dir)) {
+  dir.create(path, recursive = TRUE, showWarnings = FALSE)
+}
 
-# Tournament years are named by the calendar year in which the tournament
-# is played. June or later means the current calendar year's tournament has
-# finished; before June, use the prior completed tournament year.
 current_year <- as.integer(format(Sys.Date(), "%Y"))
 current_month <- as.integer(format(Sys.Date(), "%m"))
 latest_completed_year <- if (current_month >= 6L) current_year else current_year - 1L
 
-years <- seq.int(2019L, latest_completed_year)
-years <- years[years != 2020L]
-
-if (!length(years)) {
-  stop("No completed tournament seasons are available to process.")
-}
-
-# Selection Sunday snapshots are used to compute conference records. Add the
-# official date here when a new completed season is added to the backfill.
+# Selection Sunday dates are used only to select the correct saved daily
+# snapshot. Add the next known date when the NCAA publishes the tournament
+# calendar; never substitute the latest available daily snapshot.
 selection_sunday_dates <- c(
   "2019" = "2019-03-17",
   "2021" = "2021-03-14",
@@ -106,68 +71,48 @@ selection_sunday_dates <- c(
   "2026" = "2026-03-15",
   "2027" = "2027-03-14"
 )
-missing_selection_dates <- setdiff(as.character(years), names(selection_sunday_dates))
-if (length(missing_selection_dates)) {
-  stop(
-    "Add the official Selection Sunday date(s) to selection_sunday_dates before ",
-    "running historical backfill for: ",
-    paste(missing_selection_dates, collapse = ", "),
-    ". No data requests have been made."
-  )
+
+historical_seed_years <- c(2019L, 2021L, 2022L, 2023L, 2024L, 2025L, 2026L)
+processed_years <- function() {
+  files <- list.files(processed_dir, pattern = "^bracketology_[0-9]{4}\\.csv$", full.names = FALSE)
+  suppressWarnings(as.integer(str_match(files, "^bracketology_([0-9]{4})\\.csv$")[, 2]))
+}
+already_processed <- processed_years()
+years_to_process <- setdiff(seq.int(2019L, latest_completed_year), c(2020L, already_processed))
+years_to_process <- years_to_process[!is.na(years_to_process)]
+
+if (!length(years_to_process)) {
+  message("No new completed tournament seasons to process. Rebuilding models from processed data.")
 }
 
-refresh_torvik <- identical(
-  toupper(Sys.getenv("REFRESH_TORVIK", "FALSE")), "TRUE"
-)
-
-message("Historical tournament years: ", paste(years, collapse = ", "))
-refresh_aq_source <- identical(toupper(Sys.getenv("REFRESH_AQ_SOURCE", "FALSE")), "TRUE")
-message("Refresh Torvik raw files: ", refresh_torvik)
-message("Refresh NCAA AQ source: ", refresh_aq_source)
-
 # ---------------------------------------------------------------------------
-# 3. Small utilities
+# 2. Utilities
 # ---------------------------------------------------------------------------
-
-replace_file_atomic <- function(temp_path, path) {
-  # Windows file.rename() does not replace an existing destination. Move the
-  # old file aside first, then restore it if installing the new file fails.
-  backup_path <- paste0(path, ".bak")
-  had_old <- file.exists(path)
-
-  if (file.exists(backup_path)) unlink(backup_path)
-  if (had_old && !file.rename(path, backup_path)) {
-    if (file.exists(temp_path)) unlink(temp_path)
-    stop("Could not move existing file aside before replacement: ", path,
-         call. = FALSE)
-  }
-
-  if (!file.rename(temp_path, path)) {
-    if (file.exists(temp_path)) unlink(temp_path)
-    if (had_old && file.exists(backup_path)) {
-      file.rename(backup_path, path)
-    }
-    stop("Could not finalize file: ", path, call. = FALSE)
-  }
-
-  if (file.exists(backup_path)) unlink(backup_path)
-  invisible(path)
-}
 
 write_csv_atomic <- function(x, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  temp_path <- paste0(path, ".tmp")
-  readr::write_csv(x, temp_path, na = "")
-  replace_file_atomic(temp_path, path)
+  temp <- paste0(path, ".tmp")
+  readr::write_csv(x, temp, na = "")
+  if (file.exists(path)) unlink(path)
+  if (!file.rename(temp, path)) {
+    if (file.exists(temp)) unlink(temp)
+    stop("Could not finalize CSV: ", path, call. = FALSE)
+  }
+  invisible(path)
 }
 
-write_binary_atomic <- function(bytes, path) {
+write_raw_bytes <- function(bytes, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  temp_path <- paste0(path, ".tmp")
-  con <- file(temp_path, open = "wb")
+  temp <- paste0(path, ".tmp")
+  con <- file(temp, open = "wb")
   writeBin(bytes, con)
   close(con)
-  replace_file_atomic(temp_path, path)
+  if (file.exists(path)) unlink(path)
+  if (!file.rename(temp, path)) {
+    if (file.exists(temp)) unlink(temp)
+    stop("Could not finalize raw file: ", path, call. = FALSE)
+  }
+  invisible(path)
 }
 
 team_key <- function(x) {
@@ -176,7 +121,6 @@ team_key <- function(x) {
   x <- gsub("[’']", "", x)
   x <- gsub("[^a-z0-9]+", " ", x)
   x <- trimws(gsub("\\s+", " ", x))
-
   aliases <- c(
     "uconn" = "connecticut",
     "university of connecticut" = "connecticut",
@@ -193,12 +137,10 @@ team_key <- function(x) {
     "north carolina st" = "nc state",
     "st marys" = "saint marys",
     "south fla" = "south florida",
-    "queens nc" = "queens",
     "prairie view a and m" = "prairie view",
     "prairie view am" = "prairie view",
     "north ala" = "north alabama",
     "saint marys ca" = "saint marys",
-    "saint marys california" = "saint marys",
     "st johns ny" = "st johns",
     "saint johns ny" = "st johns",
     "fla atlantic" = "florida atlantic",
@@ -224,435 +166,243 @@ team_key <- function(x) {
     "georgia southern" = "ga southern",
     "georgia state" = "georgia st",
     "north carolina central" = "nc central",
-    "col of charleston" = "college of charleston",
-    "college of charleston" = "college of charleston",
     "east tennessee state" = "etsu",
     "east tennessee st" = "etsu",
-    "unc greensboro" = "unc greensboro",
     "saint josephs" = "st josephs",
-    "saint joseph" = "st joseph",
     "mount saint marys" = "mount st marys",
-    "mount st mary s" = "mount st marys",
     "st francis pa" = "saint francis pa",
-    "st francis pennsylvania" = "saint francis pa",
-    "southern miss" = "southern miss",
     "southeast missouri state" = "se missouri st",
     "southeastern louisiana" = "se louisiana",
     "texas a m corpus christi" = "texas am corpus christi",
-    "texas am corpus christi" = "texas am corpus christi",
-    "uc santa barbara" = "uc santa barbara",
-    "unc wilmington" = "unc wilmington",
     "uncw" = "unc wilmington",
     "liu brooklyn" = "liu",
     "long island" = "liu",
     "liu brooklyn campus" = "liu"
   )
-
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
   x
 }
 
 parse_record <- function(x) {
-  m <- stringr::str_match(
-    as.character(x),
-    "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
-  )
+  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
   tibble(
     wins = suppressWarnings(as.numeric(m[, 2])),
     losses = suppressWarnings(as.numeric(m[, 3]))
   )
 }
 
+parse_num <- function(x) suppressWarnings(as.numeric(gsub(",", "", as.character(x))))
+
 # ---------------------------------------------------------------------------
-# 4. Download/cache ALL raw Torvik Selection Sunday resumes FIRST
+# 3. Standardize historical Team Sheets CSVs
 # ---------------------------------------------------------------------------
 
-# Do not move AQ processing or model training above this section.
-# Every successful CBBData response is saved before any later processing.
-for (yr in years) {
-  raw_file <- file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv"))
+standardize_historical_sheet <- function(path, year) {
+  if (!file.exists(path)) stop("Missing historical source CSV: ", path, call. = FALSE)
 
-  if (file.exists(raw_file) && !refresh_torvik) {
-    message("Using cached raw Torvik Selection Sunday resume for ", yr, ": ", raw_file)
-    next
-  }
+  # Read every cell as text. This preserves quadrant records such as 17-2.
+  raw <- suppressMessages(readr::read_csv(
+    path,
+    col_names = FALSE,
+    col_types = readr::cols(.default = readr::col_character()),
+    na = c("", "NA"),
+    trim_ws = TRUE,
+    show_col_types = FALSE,
+    progress = FALSE
+  ))
+  if (nrow(raw) < 3L) stop("Historical Team Sheets file is too short: ", path)
 
-  message("Downloading CBBData Selection Sunday Torvik resumes for ", yr, "...")
-  raw_sheet <- tryCatch(
-    cbbdata::cbd_torvik_resume_database(n = 500, min_year = yr, max_year = yr),
-    error = function(e) {
-      stop(
-        "CBBData Selection Sunday resume retrieval failed for ", yr, ": ",
-        conditionMessage(e),
-        ". No response was returned, so no raw file could be saved.",
-        call. = FALSE
-      )
+  header <- tolower(trimws(as.character(unlist(raw[2, ], use.names = FALSE))))
+  header[is.na(header)] <- ""
+  col_index <- function(candidates, occurrence = 1L, required = FALSE) {
+    hits <- which(header %in% tolower(candidates))
+    if (length(hits) < occurrence) {
+      if (required) stop("Missing required column (", paste(candidates, collapse = "/"),
+                         ") in ", basename(path), call. = FALSE)
+      return(NA_integer_)
     }
+    hits[[occurrence]]
+  }
+  cell <- function(i) {
+    if (is.na(i)) return(rep(NA_character_, nrow(raw) - 2L))
+    as.character(raw[[i]][-(1:2)])
+  }
+
+  team_i <- col_index("team", required = TRUE)
+  rank_i <- col_index(c("rk", "rank"))
+  avg_i <- which(header == "avg")
+  if (length(avg_i) < 2L) {
+    stop("Expected separate Resume Avg and Quality Avg columns in ", basename(path),
+         "; found ", length(avg_i), ".", call. = FALSE)
+  }
+
+  team_raw <- trimws(cell(team_i))
+  rank_raw <- if (is.na(rank_i)) rep(NA_character_, length(team_raw)) else cell(rank_i)
+
+  # Some exports repeat the header row after every page. Keep only actual
+  # ranked team rows and discard embedded headers / blank lines.
+  valid <- !is.na(team_raw) & nzchar(team_raw) &
+    !tolower(team_raw) %in% c("team", "rk", "rank") &
+    !is.na(parse_num(rank_raw))
+  if (!any(valid)) stop("No ranked team rows found in ", basename(path))
+
+  team_raw <- team_raw[valid]
+  seed_match <- stringr::str_match(team_raw, "\\s+(1[0-6]|[1-9])$")
+  seed <- suppressWarnings(as.integer(seed_match[, 2]))
+  team <- ifelse(!is.na(seed), str_trim(str_remove(team_raw, "\\s+(1[0-6]|[1-9])$")),
+                 team_raw)
+
+  pick <- function(candidates, required = FALSE) {
+    i <- col_index(candidates, required = required)
+    if (is.na(i)) return(rep(NA_character_, length(team)))
+    cell(i)[valid]
+  }
+
+  out <- tibble(
+    tournament_year = as.integer(year),
+    Team = team,
+    team_key = team_key(team),
+    NET = parse_num(pick("net")),
+    KPI = parse_num(pick("kpi")),
+    SOR = parse_num(pick("sor")),
+    Resume_Avg = parse_num(cell(avg_i[[1]])[valid]),
+    BPI = parse_num(pick("bpi")),
+    KP = parse_num(pick("kp")),
+    TRK = parse_num(pick(c("trk", "sag"))),
+    Quality_Avg = parse_num(cell(avg_i[[2]])[valid]),
+    WAB = parse_num(pick("wab")),
+    Q1A_Record = pick(c("q1a", "q1-a", "q1 a")),
+    Q1_Record = pick("q1"),
+    Q2_Record = pick("q2"),
+    Q3_Record = pick("q3"),
+    Q4_Record = pick("q4"),
+    seed = seed,
+    selected = as.integer(!is.na(seed))
   )
 
-  # CRITICAL CACHE RULE:
-  # Persist the function's returned data frame immediately, before changing
-  # column names, checking the schema, parsing records, matching AQs, or
-  # fitting models. If any of those later steps fail, the original response
-  # is already on disk and the next run will reuse it without another call.
-  raw_sheet <- as.data.frame(raw_sheet, stringsAsFactors = FALSE)
-  if (ncol(raw_sheet) == 0L) {
+  for (q in c("Q1A", "Q1", "Q2", "Q3", "Q4")) {
+    rec <- parse_record(out[[paste0(q, "_Record")]])
+    out[[paste0(q, "_W")]] <- ifelse(is.na(rec$wins), 0, rec$wins)
+    out[[paste0(q, "_L")]] <- ifelse(is.na(rec$losses), 0, rec$losses)
+    total <- out[[paste0(q, "_W")]] + out[[paste0(q, "_L")]]
+    out[[paste0(q, "_Pct")]] <- ifelse(total > 0, out[[paste0(q, "_W")]] / total, NA_real_)
+  }
+
+  out <- out |>
+    select(
+      tournament_year, Team, team_key, NET, KPI, SOR, Resume_Avg, BPI, KP, TRK,
+      Quality_Avg, WAB,
+      Q1A_W, Q1A_L, Q1A_Pct, Q1_W, Q1_L, Q1_Pct,
+      Q2_W, Q2_L, Q2_Pct, Q3_W, Q3_L, Q3_Pct, Q4_W, Q4_L, Q4_Pct,
+      seed, selected
+    )
+
+  if (nrow(out) < 300L) {
+    stop("Only ", nrow(out), " ranked teams parsed from ", basename(path), ".")
+  }
+  expected <- if (as.integer(year) >= 2027L) 76L else 68L
+  if (sum(out$selected) != expected) {
     stop(
-      "CBBData returned an object with no columns for ", yr,
-      "; it cannot be represented as a raw CSV.",
+      basename(path), " produced ", sum(out$selected), " seeded teams; expected ",
+      expected, ". Check the Team seed suffix parsing. No processed file was written.",
       call. = FALSE
     )
   }
-
-  # Even a zero-row response is cached before we reject it. That way, a
-  # transient/partial response is visible for inspection and never triggers
-  # an accidental repeat request on the next run. Set REFRESH_TORVIK=TRUE
-  # only when deliberately replacing a cached response.
-  write_csv_atomic(raw_sheet, raw_file)
-  message(
-    "RAW SELECTION SUNDAY RESUME SAVED immediately for ", yr, " (", nrow(raw_sheet),
-    " rows, ", ncol(raw_sheet), " columns): ", raw_file
-  )
-
-  # Validation happens ONLY after the raw response has been saved.
-  if (nrow(raw_sheet) == 0L) {
-    stop(
-      "CBBData returned zero rows for ", yr,
-      ". The raw CSV has already been saved at ", raw_file,
-      ". Inspect it or set REFRESH_TORVIK=TRUE to deliberately retry.",
-      call. = FALSE
-    )
+  dupes <- out |> count(team_key) |> filter(n > 1L)
+  if (nrow(dupes)) {
+    stop("Duplicate team names after normalization in ", year, ": ",
+         paste(dupes$team_key, collapse = ", "), call. = FALSE)
   }
-
-  checked_sheet <- raw_sheet
-  names(checked_sheet) <- tolower(names(checked_sheet))
-  # Validate only the basic row identity here. The resume database's exact
-  # quadrant/seed header variants are normalized in the cached-file parser.
-  has_resume_schema <- "team" %in% names(checked_sheet)
-  if (nrow(checked_sheet) < 300L || !has_resume_schema) {
-    stop(
-      "Cached Torvik response for ", yr, " has an unexpected schema (",
-      nrow(checked_sheet), " rows; columns: ",
-      paste(names(checked_sheet), collapse = ", "),
-      "). The raw CSV has already been saved at ", raw_file,
-      ". Fix the processing code and rerun; this season will NOT be downloaded again.",
-      call. = FALSE
-    )
-  }
-
-  # This is the CBBData Selection Sunday resume database, cached exactly once
-  # per season. It provides the same resume-time perspective used for model
-  # training rather than relying on a separately scraped team-sheet table.
+  out
 }
 
 # ---------------------------------------------------------------------------
-# 5. Cache the NCAA's official Division I conference-history record book
+# 4. Conference tournament champions (automatic qualifier source)
 # ---------------------------------------------------------------------------
 
-# The PDF lists Division I conference tournament champions by season.
-# It is cached separately from the Torvik sheets and is not a CBBData call.
 aq_pdf_url <- paste0(
   "https://fs.ncaa.org.s3.amazonaws.com/Docs/stats/",
   "m_basketball_RB/DI_ConfHistory.pdf"
 )
 aq_pdf_file <- file.path(raw_dir, "ncaa_di_conference_history.pdf")
 
-if (!file.exists(aq_pdf_file) || refresh_aq_source) {
-  message("Downloading NCAA Division I conference-history PDF...")
-  response <- httr2::request(aq_pdf_url) |>
+if (!file.exists(aq_pdf_file)) {
+  message("Downloading NCAA Division I conference-history record book...")
+  resp <- httr2::request(aq_pdf_url) |>
     httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
     httr2::req_timeout(120) |>
     httr2::req_retry(max_tries = 3) |>
     httr2::req_perform()
-
-  httr2::resp_check_status(response)
-  pdf_bytes <- httr2::resp_body_raw(response)
-
-  if (length(pdf_bytes) < 10000L) {
-    stop("NCAA conference-history PDF download was unexpectedly small.")
-  }
-
-  write_binary_atomic(pdf_bytes, aq_pdf_file)
-  message("Saved raw NCAA conference-history PDF: ", aq_pdf_file)
+  httr2::resp_check_status(resp)
+  bytes <- httr2::resp_body_raw(resp)
+  if (length(bytes) < 10000L) stop("NCAA conference-history PDF download was unexpectedly small.")
+  write_raw_bytes(bytes, aq_pdf_file)
 } else {
   message("Using cached NCAA conference-history PDF: ", aq_pdf_file)
 }
 
-# ---------------------------------------------------------------------------
-# 6. Read raw sheets and standardize the shared model features
-# ---------------------------------------------------------------------------
-
-standardize_torvik_resume <- function(path, yr) {
-  x <- readr::read_csv(
-    path,
-    col_types = readr::cols(.default = readr::col_character()),
-    show_col_types = FALSE,
-    progress = FALSE
-  )
-  names(x) <- tolower(names(x))
-
-  column_alias <- function(candidates, label, required = TRUE) {
-    found <- candidates[candidates %in% names(x)]
-    if (!length(found)) {
-      if (required) {
-        stop("Raw Selection Sunday resume ", yr, " is missing ", label,
-             ". Available columns: ", paste(names(x), collapse = ", "),
-             ". Raw file is preserved.")
-      }
-      return(NULL)
-    }
-    found[[1]]
-  }
-
-  value_num <- function(candidates) {
-    col <- column_alias(candidates, candidates[[1]], required = FALSE)
-    if (is.null(col)) return(rep(NA_real_, nrow(x)))
-    suppressWarnings(readr::parse_number(as.character(x[[col]])))
-  }
-
-  make_record <- function(existing_candidates, win_candidates, loss_candidates) {
-    existing <- column_alias(existing_candidates, "quadrant record", required = FALSE)
-    if (!is.null(existing)) return(as.character(x[[existing]]))
-    wins_col <- column_alias(win_candidates, "quadrant wins", required = FALSE)
-    losses_col <- column_alias(loss_candidates, "quadrant losses", required = FALSE)
-    if (is.null(wins_col) || is.null(losses_col)) return(rep(NA_character_, nrow(x)))
-    wins <- suppressWarnings(readr::parse_number(as.character(x[[wins_col]])))
-    losses <- suppressWarnings(readr::parse_number(as.character(x[[losses_col]])))
-    ifelse(is.na(wins) | is.na(losses), NA_character_, paste0(wins, "-", losses))
-  }
-
-  team_col <- column_alias(c("team"), "team")
-  seed_col <- column_alias(c("seed", "ncaa_seed", "tourney_seed"), "NCAA seed")
-  net_col <- column_alias(c("net", "net_rk", "net_rank"), "NET rank")
-  q1_col <- column_alias(c("q1_w", "q1w"), "Q1 wins", required = FALSE)
-  q2_col <- column_alias(c("q2_w", "q2w"), "Q2 wins", required = FALSE)
-  q34_loss_col <- column_alias(
-    c("q3q4_l", "q3q4l", "q3_q4_l"), "combined Q3/Q4 losses", required = FALSE
-  )
-  q3_loss_col <- column_alias(c("q3_l", "q3l"), "Q3 losses", required = FALSE)
-  q4_loss_col <- column_alias(c("q4_l", "q4l"), "Q4 losses", required = FALSE)
-  conf_col <- column_alias(c("conf", "conference"), "conference")
-
-  # Selection Sunday resume database and current_resume do not necessarily
-  # expose every field in every season. Build the documented current_resume
-  # schema and leave genuinely unavailable historical fields as NA.
-  canonical <- tibble(
-    seed = suppressWarnings(readr::parse_number(as.character(x[[seed_col]]))),
-    team = trimws(as.character(x[[team_col]])),
-    conf = as.character(x[[conf_col]]),
-    barthag = value_num(c("barthag")),
-    t_rank = value_num(c("t_rank", "rank", "barthag_rk")),
-    net = suppressWarnings(readr::parse_number(as.character(x[[net_col]]))),
-    elo = value_num(c("elo")),
-    resume = value_num(c("resume")),
-    wab_rk = value_num(c("wab_rk")),
-    wab = value_num(c("wab")),
-    quad1 = make_record(c("quad1", "q1"), c("q1_w", "q1w"), c("q1_l", "q1l")),
-    quad2 = make_record(c("quad2", "q2"), c("q2_w", "q2w"), c("q2_l", "q2l")),
-    quad3 = make_record(c("quad3", "q3"), c("q3_w", "q3w"), c("q3_l", "q3l")),
-    quad4 = make_record(c("quad4", "q4"), c("q4_w", "q4w"), c("q4_l", "q4l")),
-    adj_o = value_num(c("adj_o", "adjoe")),
-    adj_o_rk = value_num(c("adj_o_rk", "adjoe_rk", "oe_rank")),
-    adj_d = value_num(c("adj_d", "adjde")),
-    adj_d_rk = value_num(c("adj_d_rk", "adjde_rk", "de_rank")),
-    adj_t = value_num(c("adj_t", "adjt", "adj_tempo")),
-    adj_t_rk = value_num(c("adj_t_rk", "adjt_rk", "tempo_rank"))
-  )
-
-  parse_pair <- function(z) {
-    m <- stringr::str_match(as.character(z), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
-    tibble(
-      wins = suppressWarnings(as.numeric(m[, 2])),
-      losses = suppressWarnings(as.numeric(m[, 3]))
-    )
-  }
-  q1_pair <- parse_pair(canonical$quad1)
-  q2_pair <- parse_pair(canonical$quad2)
-
-  out <- canonical |>
-    mutate(
-      tournament_year = as.integer(yr),
-      team_key = team_key(team),
-      net_rank = net,
-      q1_wins = if (!is.null(q1_col)) {
-        ifelse(is.na(q1_pair$wins),
-               suppressWarnings(readr::parse_number(as.character(x[[q1_col]]))),
-               q1_pair$wins)
-      } else q1_pair$wins,
-      q2_wins = if (!is.null(q2_col)) {
-        ifelse(is.na(q2_pair$wins),
-               suppressWarnings(readr::parse_number(as.character(x[[q2_col]]))),
-               q2_pair$wins)
-      } else q2_pair$wins,
-      q3q4_losses = if (!is.null(q34_loss_col)) {
-        suppressWarnings(readr::parse_number(as.character(x[[q34_loss_col]])))
-      } else if (!is.null(q3_loss_col) && !is.null(q4_loss_col)) {
-        suppressWarnings(readr::parse_number(as.character(x[[q3_loss_col]]))) +
-          suppressWarnings(readr::parse_number(as.character(x[[q4_loss_col]])))
-      } else {
-        q3_pair <- parse_pair(make_record(c("quad3", "q3"), c("q3_w", "q3w"), c("q3_l", "q3l")))
-        q4_pair <- parse_pair(make_record(c("quad4", "q4"), c("q4_w", "q4w"), c("q4_l", "q4l")))
-        q3_pair$losses + q4_pair$losses
-      },
-      conf_wins = NA_real_,
-      conf_losses = NA_real_,
-      proj_conf_wins = NA_real_,
-      proj_conf_losses = NA_real_
-    ) |>
-    filter(
-      !is.na(team), nzchar(team),
-      !str_detect(team, regex("^first teams out$", ignore_case = TRUE)),
-      !is.na(team_key), nzchar(team_key)
-    ) |>
-    mutate(
-      selected = !is.na(seed) & seed >= 1 & seed <= 16,
-      seed = if_else(selected, seed, NA_real_)
-    )
-
-  if (nrow(out) < 300L) stop("Torvik resume ", yr, " has fewer than 300 teams.")
-  dupes <- out |> count(team_key) |> filter(n > 1L)
-  if (nrow(dupes)) stop("Duplicate normalized team keys in ", yr, ": ",
-                        paste(dupes$team_key, collapse = "; "))
-  expected_field_size <- if (as.integer(yr) >= 2027L) 76L else 68L
-  if (sum(out$selected) != expected_field_size) {
-    stop("Torvik Selection Sunday resume ", yr, " identifies ",
-         sum(out$selected), " seeded teams; expected ", expected_field_size, ".")
-  }
-
-  current_resume_columns <- c(
-    "seed", "team", "conf", "barthag", "t_rank", "net", "elo", "resume",
-    "wab_rk", "wab", "quad1", "quad2", "quad3", "quad4", "adj_o",
-    "adj_o_rk", "adj_d", "adj_d_rk", "adj_t", "adj_t_rk"
-  )
-  schema_output <- out |>
-    select(all_of(current_resume_columns), tournament_year,
-           team_key, net_rank, q1_wins, q2_wins, q3q4_losses,
-           conf_wins, conf_losses, proj_conf_wins, proj_conf_losses,
-           selected)
-  write_csv_atomic(
-    schema_output,
-    file.path(processed_dir, paste0("historical_resume_schema_", yr, ".csv"))
-  )
-
-  out
-}
-sheets <- setNames(
-  lapply(years, function(yr) {
-    standardize_torvik_resume(
-      file.path(raw_dir, paste0("torvik_resumes_", yr, ".csv")),
-      yr
-    )
-  }),
-  as.character(years)
-)
-
-# ---------------------------------------------------------------------------
-# 7. Parse AQ champions from the cached NCAA record book
-# ---------------------------------------------------------------------------
-
 extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
   pages <- pdftools::pdf_text(pdf_path)
-  in_division_one <- FALSE
-  in_conference_tournament <- FALSE
-  current_conference <- NA_character_
+  in_d1 <- FALSE
+  in_tournament <- FALSE
+  current_conf <- NA_character_
   rows <- list()
 
   for (page_num in seq_along(pages)) {
-    page_lines <- unlist(
-      strsplit(pages[[page_num]], "\n", fixed = TRUE),
-      use.names = FALSE
-    )
-
-    for (line in page_lines) {
-      # Normalize PDF text extraction across pdftools versions. The NCAA
-      # tables are laid out as columns in the PDF; some extractors expose
-      # vertical separators while others return whitespace-aligned columns.
-      # Strip table pipes and Markdown-style decoration before parsing.
-      z <- gsub("\\|", " ", line)
+    lines <- unlist(strsplit(pages[[page_num]], "\n", fixed = TRUE), use.names = FALSE)
+    for (line in lines) {
+      z <- str_squish(gsub("\\|", " ", line))
       z <- gsub("^[[:space:]#*]+|[[:space:]#*]+$", "", z)
-      z <- stringr::str_squish(z)
       if (!nzchar(z)) next
       upper <- toupper(z)
 
       if (grepl("DIVISION I CONFERENCE CHAMPIONS HISTORY", upper, fixed = TRUE)) {
-        in_division_one <- TRUE
-        in_conference_tournament <- FALSE
+        in_d1 <- TRUE
+        in_tournament <- FALSE
         next
       }
-
       if (grepl("DIVISION I CONFERENCE ALIGNMENT HISTORY", upper, fixed = TRUE)) {
-        in_division_one <- FALSE
-        in_conference_tournament <- FALSE
+        in_d1 <- FALSE
+        in_tournament <- FALSE
         next
       }
+      if (!in_d1) next
 
-      if (!in_division_one) next
-
-      # Conference headings include CONFERENCE, LEAGUE, and ASSOCIATION names.\n      # The NCAA renamed the CAA to Coastal Athletic Association, so ASSOCIATION\n      # must be recognized or its champions would inherit the prior conference.
-      heading_text <- gsub("[[:space:]]+", " ", upper)
-      heading_text <- stringr::str_trim(heading_text)
-      if (
-        nchar(heading_text) < 90L &&
-        (
-          grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", heading_text) ||
-          grepl("^CONFERENCE [A-Z0-9 .&'()/’-]+$", heading_text)
-        )
-      ) {
-        current_conference <- stringr::str_to_title(stringr::str_to_lower(z))
-        in_conference_tournament <- FALSE
+      if (nchar(upper) < 90L &&
+          (grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", upper) ||
+           grepl("^CONFERENCE [A-Z0-9 .&'()/’-]+$", upper))) {
+        current_conf <- str_to_title(str_to_lower(z))
+        in_tournament <- FALSE
       }
-
       if (grepl("CONFERENCE TOURNAMENT", upper, fixed = TRUE)) {
-        in_conference_tournament <- TRUE
+        in_tournament <- TRUE
         next
       }
-
       if (grepl("REGULAR SEASON", upper, fixed = TRUE)) {
-        in_conference_tournament <- FALSE
+        in_tournament <- FALSE
         next
       }
+      if (!in_tournament) next
 
-      if (!in_conference_tournament) next
-
-      # NCAA PDF table rows are: season, number of teams, tournament champion.
-      # The dash variant is allowed for a "not played" entry; those are removed.
-      m <- stringr::str_match(
-        z,
-        "^\\s*(20\\d{2})\\s+(?:\\d+|[-—])\\s+(.+?)\\s*$"
-      )
-
+      m <- str_match(z, "^\\s*(20\\d{2})\\s+(?:\\d+|[-—])\\s+(.+?)\\s*$")
       if (is.na(m[1, 2])) next
+      yr <- suppressWarnings(as.integer(m[1, 2]))
+      champ <- str_trim(m[1, 3])
+      if (!yr %in% requested_years ||
+          grepl("not played|incomplete|canceled|cancelled|no champion", champ,
+                ignore.case = TRUE)) next
 
-      season <- suppressWarnings(as.integer(m[1, 2]))
-      champion_text <- stringr::str_trim(m[1, 3])
-
-      if (!season %in% requested_years) next
-      if (grepl(
-        "not played|incomplete|canceled|cancelled|no champion",
-        champion_text,
-        ignore.case = TRUE
-      )) next
-
-      champion_text <- gsub("^[*†$]+", "", champion_text)
-      champion_text <- gsub("[*†$]+$", "", champion_text)
-      champion_text <- stringr::str_trim(champion_text)
-
-      # A slash denotes multiple co-champions, if present in the source table.
-      champions <- unlist(
-        stringr::str_split(champion_text, "\\s*/\\s*"),
-        use.names = FALSE
-      )
-      champions <- stringr::str_trim(champions)
-      champions <- champions[nzchar(champions)]
-
-      if (!length(champions)) next
+      champ <- str_trim(gsub("^[*†$]+|[*†$]+$", "", champ))
+      teams <- str_trim(unlist(str_split(champ, "\\s*/\\s*"), use.names = FALSE))
+      teams <- teams[nzchar(teams)]
+      if (!length(teams)) next
 
       rows[[length(rows) + 1L]] <- tibble(
-        tournament_year = season,
-        conference = current_conference,
-        conference_champion = champions,
-        champion_key = team_key(champions),
+        tournament_year = yr,
+        conference = current_conf,
+        conference_champion = teams,
+        champion_key = team_key(teams),
         source_page = page_num
       )
     }
@@ -663,51 +413,33 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
     distinct(tournament_year, conference, champion_key, .keep_all = TRUE)
 
   if (!nrow(result)) {
-    stop(
-      "Could not extract any conference tournament champions from the cached ",
-      "NCAA PDF. The PDF and all Torvik raw files are preserved. Fix the parser ",
-      "and rerun; do not redownload the Torvik sheets."
-    )
+    stop("Could not parse conference tournament champions from the cached NCAA PDF. ",
+         "The PDF and all original Team Sheets remain in historical/raw/.")
   }
-
   for (yr in requested_years) {
     n <- sum(result$tournament_year == yr)
     if (n < 30L || n > 33L) {
-      stop(
-        "NCAA PDF parser found ", n, " conference tournament champions for ",
-        yr, "; expected roughly 31-32. The raw PDF and Torvik files are ",
-        "preserved. Review the parser before training."
-      )
+      stop("NCAA PDF parser found ", n, " conference champions for ", yr,
+           " (expected roughly 31-32). Review the parser before training.")
     }
   }
-
   result
 }
 
-aq_champions <- extract_ncaa_conference_champions(aq_pdf_file, years)
-
-# Historical ineligible-champion exceptions:
-# Bellarmine won the 2022 ASUN tournament but was ineligible for the NCAA
-# tournament, so Jacksonville State received the automatic bid.
-# This CSV is created once and can be edited to add future exceptions.
+# Explicit historical exceptions where the conference tournament champion
+# could not receive the NCAA bid because of Division I reclassification.
 override_file <- file.path(processed_dir, "aq_overrides.csv")
 if (!file.exists(override_file)) {
-  default_overrides <- tibble(
+  defaults <- tibble(
     tournament_year = c(2022L, 2023L),
     conference_champion = c("Bellarmine", "Merrimack"),
     aq_team = c("Jacksonville State", "Fairleigh Dickinson"),
     reason = c(
-      paste(
-        "Bellarmine won the ASUN tournament but was ineligible during",
-        "its Division I reclassification; Jacksonville State received the AQ."
-      ),
-      paste(
-        "Merrimack won the 2023 NEC tournament but was ineligible during",
-        "its Division I reclassification; Fairleigh Dickinson received the AQ."
-      )
+      "Bellarmine was ineligible during its Division I reclassification; Jacksonville State received the ASUN AQ.",
+      "Merrimack was ineligible during its Division I reclassification; Fairleigh Dickinson received the NEC AQ."
     )
   )
-  write_csv_atomic(default_overrides, override_file)
+  write_csv_atomic(defaults, override_file)
 }
 
 overrides <- readr::read_csv(
@@ -715,131 +447,185 @@ overrides <- readr::read_csv(
   col_types = readr::cols(.default = readr::col_character()),
   show_col_types = FALSE
 )
-
-if (nrow(overrides)) {
-  required_override_cols <- c(
-    "tournament_year", "conference_champion", "aq_team", "reason"
+required_override_cols <- c("tournament_year", "conference_champion", "aq_team", "reason")
+if (length(setdiff(required_override_cols, names(overrides)))) {
+  stop("processed/aq_overrides.csv must contain: ",
+       paste(required_override_cols, collapse = ", "))
+}
+overrides <- overrides |>
+  mutate(
+    tournament_year = as.integer(tournament_year),
+    champion_key = team_key(conference_champion),
+    aq_team_key = team_key(aq_team)
   )
-  missing_override_cols <- setdiff(required_override_cols, names(overrides))
-  if (length(missing_override_cols)) {
-    stop(
-      "AQ override file is missing columns: ",
-      paste(missing_override_cols, collapse = ", ")
-    )
+
+# ---------------------------------------------------------------------------
+# 5. NCAA bracket response for future seasons (seed labels)
+# ---------------------------------------------------------------------------
+
+extract_bracket_teams <- function(x) {
+  found <- list()
+  add_team <- function(name, seed) {
+    name <- as.character(name)[1]
+    seed <- suppressWarnings(as.integer(as.character(seed)[1]))
+    if (!is.na(name) && nzchar(name) && !is.na(seed) && seed >= 1L && seed <= 16L) {
+      found[[length(found) + 1L]] <<- tibble(Team = name, seed = seed)
+    }
   }
+  walk <- function(node) {
+    if (!is.list(node)) return(invisible(NULL))
+    nms <- names(node)
+    if (!is.null(nms)) {
+      name_keys <- c("teamName", "team_name", "nameShort", "name", "schoolName")
+      seed_keys <- c("seed", "seedNumber", "seed_number", "teamSeed")
+      nk <- name_keys[name_keys %in% nms]
+      sk <- seed_keys[seed_keys %in% nms]
+      if (length(nk) && length(sk)) add_team(node[[nk[[1]]]], node[[sk[[1]]]])
 
-  overrides <- overrides |>
-    mutate(
-      tournament_year = as.integer(tournament_year),
-      champion_key = team_key(conference_champion),
-      aq_team_key = team_key(aq_team)
-    )
-} else {
-  overrides <- tibble(
-    tournament_year = integer(),
-    conference_champion = character(),
-    aq_team = character(),
-    reason = character(),
-    champion_key = character(),
-    aq_team_key = character()
-  )
+      # Some NCAA payload versions represent a matchup as home/away names
+      # and separate homeSeed/awaySeed values.
+      if (all(c("homeTeam", "homeSeed") %in% nms)) add_team(node$homeTeam, node$homeSeed)
+      if (all(c("awayTeam", "awaySeed") %in% nms)) add_team(node$awayTeam, node$awaySeed)
+      if (all(c("homeTeamName", "homeTeamSeed") %in% nms)) add_team(node$homeTeamName, node$homeTeamSeed)
+      if (all(c("awayTeamName", "awayTeamSeed") %in% nms)) add_team(node$awayTeamName, node$awayTeamSeed)
+    }
+    for (child in node) walk(child)
+    invisible(NULL)
+  }
+  walk(x)
+  result <- bind_rows(found)
+  if (!nrow(result)) return(result)
+  result |>
+    mutate(team_key = team_key(Team)) |>
+    distinct(team_key, .keep_all = TRUE)
 }
 
-# Historical AQ counts are used as a parser audit, not to manufacture labels.
-# Later seasons are validated against the count actually present in the NCAA
-# source because conference membership can change over time.
-known_aq_counts <- c(
-  "2019" = 32L,
-  "2021" = 31L,
-  "2022" = 32L,
-  "2023" = 32L,
-  "2024" = 32L,
-  "2025" = 31L,
-  "2026" = 31L,
-  "2027" = 32L
-)
-
-# ---------------------------------------------------------------------------
-# 8. Match champions to the seeded field and label AQ / at-large / not selected
-# ---------------------------------------------------------------------------
-
-processed_by_year <- list()
-
-for (yr in years) {
-  ys <- as.character(yr)
-  sheet <- sheets[[ys]]
-  champs <- aq_champions |> filter(tournament_year == yr)
-
-  if (!nrow(champs)) {
-    stop("No BartTorvik conference tournament champion rows found for ", yr, ".")
+get_future_bracket_labels <- function(year) {
+  raw_bracket <- file.path(raw_dir, paste0("ncaa_bracket_", year, ".json"))
+  if (!file.exists(raw_bracket)) {
+    url <- paste0("https://ncaa-api.henrygd.me/brackets/basketball-men/d1/", year)
+    message("Retrieving NCAA bracket labels for ", year, "...")
+    resp <- httr2::request(url) |>
+      httr2::req_user_agent("Mozilla/5.0 (compatible; bracketology-research/1.0)") |>
+      httr2::req_timeout(90) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_perform()
+    httr2::resp_check_status(resp)
+    bytes <- httr2::resp_body_raw(resp)
+    if (length(bytes) < 100L) stop("NCAA bracket response for ", year, " was unexpectedly small.")
+    # Cache untouched response before parsing. A parser fix will not make another request.
+    write_raw_bytes(bytes, raw_bracket)
   }
-  expected_field_size <- if (yr >= 2027L) 76L else 68L
+  payload <- jsonlite::fromJSON(raw_bracket, simplifyVector = FALSE)
+  labels <- extract_bracket_teams(payload)
+  expected <- if (year >= 2027L) 76L else 68L
+  if (nrow(labels) != expected) {
+    stop("Parsed ", nrow(labels), " unique seeded teams from NCAA bracket JSON for ",
+         year, "; expected ", expected, ". Raw response preserved at ", raw_bracket,
+         ". Fix extract_bracket_teams() and rerun; it will reuse the cached JSON.")
+  }
+  labels
+}
 
-  # Apply only explicit exceptions. If a champion is absent from the selected
-  # field and no override exists, stop rather than guessing the AQ recipient.
+standardize_daily_resume <- function(path, year) {
+  if (!file.exists(path)) stop("Missing exact Selection Sunday resume snapshot: ", path,
+                               call. = FALSE)
+  x <- suppressMessages(readr::read_csv(
+    path, col_types = readr::cols(.default = readr::col_character()),
+    show_col_types = FALSE, progress = FALSE
+  ))
+  names(x) <- tolower(gsub("[^a-z0-9]+", "_", names(x)))
+  team_col <- intersect(c("team", "team_name"), names(x))[1]
+  if (is.na(team_col)) stop("Daily resume snapshot has no Team column: ", path)
+  out <- tibble(
+    tournament_year = as.integer(year),
+    Team = as.character(x[[team_col]]),
+    team_key = team_key(x[[team_col]])
+  )
+  metric_map <- c(
+    NET = "net", KPI = "kpi", SOR = "sor", Resume_Avg = "resume_avg",
+    BPI = "bpi", KP = "kp", TRK = "trk", Quality_Avg = "quality_avg", WAB = "wab"
+  )
+  for (nm in names(metric_map)) {
+    source <- metric_map[[nm]]
+    out[[nm]] <- if (source %in% names(x)) parse_num(x[[source]]) else NA_real_
+  }
+  for (q in c("Q1A", "Q1", "Q2", "Q3", "Q4")) {
+    for (suffix in c("W", "L", "Pct")) {
+      source <- tolower(paste0(q, "_", suffix))
+      out[[paste0(q, "_", suffix)]] <- if (source %in% names(x)) {
+        parse_num(x[[source]])
+      } else NA_real_
+    }
+  }
+  out
+}
+
+# ---------------------------------------------------------------------------
+# 6. Build / append processed season data
+# ---------------------------------------------------------------------------
+
+for (yr in years_to_process) {
+  message("Processing historical bracketology season ", yr, "...")
+  if (yr %in% historical_seed_years) {
+    source_file <- file.path(raw_dir, paste0(yr, "_teamsheets.csv"))
+    sheet <- standardize_historical_sheet(source_file, yr)
+  } else {
+    date <- unname(selection_sunday_dates[as.character(yr)])
+    if (is.na(date) || !nzchar(date)) {
+      stop("No Selection Sunday date configured for ", yr,
+           ". Add the official date; no other snapshot will be substituted.")
+    }
+    snapshot_file <- file.path(daily_dir, as.character(yr),
+                               paste0("resume_", date, ".csv"))
+    sheet <- standardize_daily_resume(snapshot_file, yr)
+    bracket_labels <- get_future_bracket_labels(yr)
+    missing_bracket_teams <- setdiff(bracket_labels$team_key, sheet$team_key)
+    if (length(missing_bracket_teams)) {
+      stop("NCAA bracket teams missing from the Selection Sunday resume for ", yr, ": ",
+           paste(missing_bracket_teams, collapse = "; "),
+           ". Check team-name aliases. No season output was written.")
+    }
+    sheet <- sheet |>
+      left_join(bracket_labels |> select(team_key, seed), by = "team_key") |>
+      mutate(selected = as.integer(!is.na(seed)))
+    if (sum(sheet$selected) != if (yr >= 2027L) 76L else 68L) {
+      stop("NCAA bracket labels did not produce the expected field size for ", yr, ".")
+    }
+  }
+
+  champions_all <- extract_ncaa_conference_champions(aq_pdf_file, yr)
+  champs <- champions_all |> filter(tournament_year == yr)
+  if (!nrow(champs)) stop("No NCAA conference tournament champions parsed for ", yr, ".")
+
   champs <- champs |>
     left_join(
-      overrides |>
-        filter(tournament_year == yr) |>
+      overrides |> filter(tournament_year == yr) |>
         select(champion_key, override_aq_team = aq_team,
                override_aq_key = aq_team_key, override_reason = reason),
       by = "champion_key"
     ) |>
     mutate(
-      aq_team = if_else(
-        !is.na(override_aq_team) & nzchar(override_aq_team),
-        override_aq_team,
-        conference_champion
-      ),
-      aq_team_key = if_else(
-        !is.na(override_aq_key) & nzchar(override_aq_key),
-        override_aq_key,
-        champion_key
-      ),
+      aq_team = if_else(!is.na(override_aq_team) & nzchar(override_aq_team),
+                        override_aq_team, conference_champion),
+      aq_team_key = if_else(!is.na(override_aq_key) & nzchar(override_aq_key),
+                            override_aq_key, champion_key),
       is_override = !is.na(override_aq_key) & nzchar(override_aq_key)
     )
 
-  # Each conference contributes one AQ. Duplicate AQ teams are invalid.
   if (anyDuplicated(champs$aq_team_key)) {
-    dup <- champs |> count(aq_team_key) |> filter(n > 1L)
-    stop(
-      "Duplicate AQ recipients in ", yr, ": ",
-      paste(dup$aq_team_key, collapse = "; "),
-      ". Review the NCAA source or AQ overrides."
-    )
+    stop("Duplicate AQ recipients for ", yr, ". Review conference source and aq_overrides.csv.")
   }
-
-  aq_match <- match(champs$aq_team_key, sheet$team_key)
-  missing_aq <- is.na(aq_match)
-  if (any(missing_aq)) {
-    stop(
-      "Could not match AQ recipient(s) to the Torvik Selection Sunday resume for ", yr,
-      ": ", paste(champs$aq_team[missing_aq], collapse = "; "),
-      ". Add an explicit team-name alias or AQ override. Raw data is preserved."
-    )
+  aq_idx <- match(champs$aq_team_key, sheet$team_key)
+  if (anyNA(aq_idx)) {
+    stop("AQ team(s) did not match the resume for ", yr, ": ",
+         paste(champs$aq_team[is.na(aq_idx)], collapse = "; "),
+         ". Add a precise alias or AQ override; no labels were written.")
   }
-
-  not_selected_aq <- !sheet$selected[aq_match]
-  if (any(not_selected_aq)) {
-    bad <- champs[not_selected_aq, , drop = FALSE]
-    stop(
-      "AQ recipient(s) are not among the ", expected_field_size, " seeded teams for ", yr, ": ",
-      paste(bad$aq_team, collapse = "; "),
-      ". Do not guess a replacement. Add/correct an AQ override."
-    )
-  }
-
-  aq_count <- nrow(champs)
-  if (aq_count < 30L || aq_count > 33L) {
-    stop("Unreasonable AQ count for ", yr, ": ", aq_count, ".")
-  }
-  if (ys %in% names(known_aq_counts) &&
-      aq_count != unname(known_aq_counts[[ys]])) {
-    stop(
-      "AQ count for ", yr, " is ", aq_count, "; expected ",
-      unname(known_aq_counts[[ys]]),
-      ". Check the NCAA PDF parser / AQ overrides before training."
-    )
+  if (any(!sheet$selected[aq_idx])) {
+    stop("An AQ recipient is not in the tournament field for ", yr, ": ",
+         paste(champs$aq_team[!sheet$selected[aq_idx]], collapse = "; "),
+         ". Correct the source/override rather than guessing.")
   }
 
   aq_map <- champs |>
@@ -851,100 +637,89 @@ for (yr in years) {
       aq_override = is_override,
       aq_override_reason = override_reason
     )
-
   processed <- sheet |>
     left_join(aq_map, by = "team_key") |>
     mutate(
-      is_aq = selected & !is.na(aq_team),
+      is_aq = as.integer(selected == 1L & !is.na(aq_team)),
       selection_type = case_when(
-        !selected ~ "Not_Selected",
-        is_aq ~ "AQ",
+        selected == 0L ~ "Not_Selected",
+        is_aq == 1L ~ "AQ",
         TRUE ~ "At_Large"
-      ),
-      selected = as.integer(selected),
-      is_aq = as.integer(is_aq),
-      tournament_year = as.integer(tournament_year)
-    ) |>
-    arrange(desc(selected), seed, net_rank)
-
-  if (sum(processed$selected) != expected_field_size) {
-    stop("Selected-team count failed for ", yr, ": expected ", expected_field_size, ".")
-  }
-  if (sum(processed$is_aq) != aq_count) {
-    stop("AQ labels did not reconcile for ", yr, ".")
-  }
-  if (sum(processed$selected == 1L & processed$is_aq == 0L) != expected_field_size - aq_count) {
-    stop("At-large count did not reconcile for ", yr, ".")
-  }
-
-  # Save processed season and AQ audit as soon as that season validates.
-  write_csv_atomic(
-    processed,
-    file.path(processed_dir, paste0("bracketology_", yr, ".csv"))
-  )
-
-  aq_audit <- champs |>
-    transmute(
-      tournament_year,
-      conference,
-      conference_champion,
-      aq_team,
-      is_override,
-      override_reason,
-      source_page
+      )
     )
+
+  field_size <- if (yr >= 2027L) 76L else 68L
+  if (sum(processed$selected) != field_size) {
+    stop("Selected count for ", yr, " is ", sum(processed$selected),
+         "; expected ", field_size, ".")
+  }
+  if (sum(processed$is_aq) != nrow(champs)) {
+    stop("AQ count did not reconcile for ", yr, ".")
+  }
+
+  # Save only after all team / seed / AQ checks pass.
+  write_csv_atomic(processed, file.path(processed_dir, paste0("bracketology_", yr, ".csv")))
   write_csv_atomic(
-    aq_audit,
+    champs |> transmute(tournament_year, conference, conference_champion,
+                        aq_team, is_override, override_reason, source_page),
     file.path(processed_dir, paste0("aq_champions_", yr, ".csv"))
   )
-
-  processed_by_year[[ys]] <- processed
-
-  message(
-    "Validated ", yr, ": ", nrow(processed), " teams; ",
-    sum(processed$is_aq), " AQs; ",
-    sum(processed$selected == 1L & processed$is_aq == 0L),
-    " at-large; ",
-    sum(processed$selected == 0L), " not selected."
-  )
+  message("Validated ", yr, ": ", sum(processed$selected), " selected; ",
+          sum(processed$is_aq), " AQs; ",
+          sum(processed$selected == 1L & processed$is_aq == 0L), " at-large.")
 }
 
 # ---------------------------------------------------------------------------
-# 9. Build training data and fit the two models
+# 7. Rebuild combined processed data and fit the two-stage models
 # ---------------------------------------------------------------------------
 
-historical <- bind_rows(processed_by_year) |>
-  arrange(tournament_year, net_rank)
-
-# These features are intentionally shared with mbb_bracket.R's current-resume
-# data, so the daily script can use the fitted models without a schema change.
-feature_columns <- c(
-  "net_rank", "q1_wins", "q2_wins", "q3q4_losses",
-  "t_rank", "barthag", "adj_o", "adj_d", "adj_t", "wab"
+processed_files <- list.files(
+  processed_dir, pattern = "^bracketology_[0-9]{4}\\.csv$", full.names = TRUE
 )
+if (!length(processed_files)) stop("No processed historical seasons are available.")
 
-for (feature in feature_columns) {
-  historical[[feature]] <- suppressWarnings(as.numeric(historical[[feature]]))
+historical <- bind_rows(lapply(processed_files, function(path) {
+  suppressMessages(readr::read_csv(path, show_col_types = FALSE,
+                                   col_types = readr::cols(.default = readr::col_guess())))
+})) |>
+  arrange(tournament_year, NET)
+
+valid_years <- sort(unique(as.integer(historical$tournament_year)))
+if (any(valid_years == 2020L)) stop("2020 must remain excluded; its tournament was canceled.")
+if (any(!valid_years %in% c(2019L, 2021L:2035L))) stop("Unexpected tournament year in processed data.")
+
+expected_rows <- sum(ifelse(valid_years >= 2027L, 76L, 68L))
+actual_selected <- sum(historical$selected == 1L, na.rm = TRUE)
+if (actual_selected != expected_rows) {
+  stop("Combined processed selected-team count is ", actual_selected,
+       "; expected ", expected_rows, " across seasons ", paste(valid_years, collapse = ", "), ".")
 }
 
+write_csv_atomic(historical, file.path(processed_dir, "historical_bracketology.csv"))
+
+feature_columns <- c(
+  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "WAB",
+  "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct",
+  "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct",
+  "Q4_W", "Q4_L", "Q4_Pct"
+)
+for (feature in feature_columns) {
+  if (!feature %in% names(historical)) historical[[feature]] <- NA_real_
+  historical[[feature]] <- parse_num(historical[[feature]])
+}
 impute_values <- vapply(feature_columns, function(feature) {
   value <- median(historical[[feature]], na.rm = TRUE)
   if (!is.finite(value)) 0 else value
 }, numeric(1))
-
 for (feature in feature_columns) {
   historical[[feature]][is.na(historical[[feature]])] <- impute_values[[feature]]
 }
 
-# Stage 1: train selection only on teams that did NOT receive an AQ.
 selection_training <- historical |>
   filter(is_aq == 0L) |>
   mutate(selected = as.integer(selected))
-
-if (
-  nrow(selection_training) < 1500L ||
-  length(unique(selection_training$selected)) != 2L
-) {
+if (nrow(selection_training) < 1000L ||
+    length(unique(selection_training$selected)) != 2L) {
   stop("Insufficient non-AQ selection training data.")
 }
 
@@ -954,97 +729,62 @@ selection_model <- stats::glm(
   family = stats::binomial(),
   control = stats::glm.control(maxit = 200)
 )
-
-if (!isTRUE(selection_model$converged)) {
-  stop("At-large selection model did not converge.")
-}
-if (any(!is.finite(stats::coef(selection_model)))) {
-  stop("At-large selection model contains non-finite coefficients.")
+if (!isTRUE(selection_model$converged) ||
+    any(!is.finite(stats::coef(selection_model)))) {
+  stop("At-large selection model failed to converge with finite coefficients.")
 }
 
-# Stage 2: train seed prediction only on the actual tournament field
-# (68 teams through 2026; 76 teams beginning in 2027).
-seed_training <- historical |>
-  filter(selected == 1L, !is.na(seed))
-
-expected_seed_rows <- sum(ifelse(years >= 2027L, 76L, 68L))
-if (nrow(seed_training) != expected_seed_rows) {
-  stop(
-    "Seed training has ", nrow(seed_training),
-    " rows; expected ", expected_seed_rows, "."
-  )
+seed_training <- historical |> filter(selected == 1L, !is.na(seed))
+if (nrow(seed_training) != expected_rows) {
+  stop("Seed model has ", nrow(seed_training), " rows; expected ", expected_rows, ".")
 }
-
 seed_model <- stats::lm(
   stats::reformulate(feature_columns, response = "seed"),
   data = seed_training
 )
+if (any(!is.finite(stats::coef(seed_model)))) stop("Seed model has non-finite coefficients.")
 
-if (any(!is.finite(stats::coef(seed_model)))) {
-  stop("Seed model contains non-finite coefficients.")
-}
-
-# Save combined training data and both models only after all seasons validate.
-write_csv_atomic(
-  historical,
-  file.path(processed_dir, "training_data.csv")
-)
+write_csv_atomic(historical, file.path(processed_dir, "training_data.csv"))
 
 models <- list(
   selection_model = selection_model,
   seed_model = seed_model,
   feature_columns = feature_columns,
   impute_values = impute_values,
-  historical_years = years,
-  field_sizes = setNames(ifelse(years >= 2027L, 76L, 68L), years),
-  aq_counts = vapply(processed_by_year, function(x) sum(x$is_aq), integer(1)),
+  historical_years = valid_years,
+  field_sizes = setNames(ifelse(valid_years >= 2027L, 76L, 68L), valid_years),
+  aq_counts = tapply(historical$is_aq, historical$tournament_year, sum, na.rm = TRUE),
   selection_training_rows = nrow(selection_training),
-  selection_training_at_large = sum(selection_training$selected == 1L),
-  selection_training_not_selected = sum(selection_training$selected == 0L),
   seed_training_rows = nrow(seed_training)
 )
-
 saveRDS(models, file.path(model_dir, "bracketology_models.rds"))
 
-model_meta <- list(
+meta <- list(
   trained_at_utc = format(Sys.time(), tz = "UTC", usetz = TRUE),
-  historical_years = as.integer(years),
+  historical_years = valid_years,
   excluded_year = 2020L,
-  raw_torvik_source = "cbbdata::cbd_torvik_resume_database(n=500, min_year=year, max_year=year)",
+  historical_sources = "User-uploaded BartTorvik Team Sheets CSVs; future seasons use the exact Selection Sunday daily resume snapshot.",
   aq_source = aq_pdf_url,
-  raw_torvik_files = paste0("raw/torvik_resumes_", years, ".csv"),
-  raw_aq_source_file = "raw/ncaa_di_conference_history.pdf",
-  processed_directory = "processed/",
-  aq_method = paste(
-    "NCAA Division I conference tournament champions, matched to the",
-    "season-appropriate selected teams in the CBBData Selection Sunday resume database; explicit overrides",
-    "are stored in processed/aq_overrides.csv."
-  ),
-  selection_model = "Logistic regression; AQ teams excluded from training.",
-  seed_model = "Linear regression; actual seeded tournament teams only.",
+  raw_directory = "data/bracketology/historical/raw/",
+  processed_directory = "data/bracketology/historical/processed/",
+  model_directory = "data/bracketology/model/",
   feature_columns = feature_columns,
+  selection_model = "Logistic regression trained on non-AQ teams; target is selected for the tournament.",
+  seed_model = "Linear regression trained on selected teams with actual tournament seeds.",
   selection_training_rows = nrow(selection_training),
-  selected_non_aq = sum(selection_training$selected == 1L),
-  not_selected_non_aq = sum(selection_training$selected == 0L),
   seed_training_rows = nrow(seed_training),
   aq_counts = as.list(models$aq_counts),
   field_sizes = as.list(models$field_sizes)
 )
+jsonlite::write_json(meta, file.path(model_dir, "model_meta.json"),
+                     auto_unbox = TRUE, pretty = TRUE)
 
-jsonlite::write_json(
-  model_meta,
-  file.path(model_dir, "model_meta.json"),
-  auto_unbox = TRUE,
-  pretty = TRUE
-)
-
-message("------------------------------------------------------------")
+message("============================================================")
 message("HISTORICAL BRACKETOLOGY COMPLETE")
-message("Years: ", paste(years, collapse = ", "))
+message("Processed years: ", paste(valid_years, collapse = ", "))
+message("Processed CSVs: ", processed_dir)
+message("Raw source files preserved: ", raw_dir)
 message("Selection training rows: ", nrow(selection_training))
-message("Selected non-AQs: ", sum(selection_training$selected == 1L))
-message("Not selected: ", sum(selection_training$selected == 0L))
 message("Seed training rows: ", nrow(seed_training))
 message("Models saved: ", file.path(model_dir, "bracketology_models.rds"))
-message("Raw files were preserved in: ", raw_dir)
-message("------------------------------------------------------------")
+message("============================================================")
