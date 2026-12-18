@@ -975,6 +975,103 @@ seed_model <- stats::lm(
 )
 if (any(!is.finite(stats::coef(seed_model)))) stop("Seed model has non-finite coefficients.")
 
+# ---------------------------------------------------------------------------
+# 8. Model diagnostics
+# ---------------------------------------------------------------------------
+# Save coefficient-level diagnostics and in-sample fitted probabilities so
+# convergence warnings / near-perfect separation can be reviewed before the
+# model is used for live bracket predictions. These are diagnostic outputs,
+# not out-of-sample performance estimates.
+
+selection_coef <- as.data.frame(summary(selection_model)$coefficients)
+selection_coef$term <- rownames(selection_coef)
+rownames(selection_coef) <- NULL
+names(selection_coef) <- c("estimate", "std_error", "z_value", "p_value", "term")
+selection_coef <- selection_coef |>
+  mutate(
+    odds_ratio_per_unit = exp(pmax(pmin(estimate, 700), -700)),
+    abs_z_value = abs(z_value),
+    significant_05 = !is.na(p_value) & p_value < 0.05
+  ) |>
+  select(term, estimate, std_error, z_value, p_value,
+         odds_ratio_per_unit, abs_z_value, significant_05) |>
+  arrange(desc(abs_z_value))
+write_csv_atomic(
+  selection_coef,
+  file.path(processed_dir, "selection_model_coefficients.csv")
+)
+
+selection_training$predicted_probability <- as.numeric(
+  stats::predict(selection_model, newdata = selection_training, type = "response")
+)
+selection_training$predicted_class <- as.integer(
+  selection_training$predicted_probability >= 0.5
+)
+selection_training$prediction_error <- selection_training$selected -
+  selection_training$predicted_probability
+selection_predictions <- selection_training |>
+  select(tournament_year, Team, team_key, is_aq, selected,
+         predicted_probability, predicted_class, prediction_error) |>
+  arrange(predicted_probability)
+write_csv_atomic(
+  selection_predictions,
+  file.path(processed_dir, "selection_model_training_predictions.csv")
+)
+
+probability_diagnostics <- selection_training |>
+  mutate(
+    probability_band = cut(
+      predicted_probability,
+      breaks = c(-Inf, 0.01, 0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99, Inf),
+      labels = c("0-.01", ".01-.05", ".05-.10", ".10-.25", ".25-.50",
+                 ".50-.75", ".75-.90", ".90-.95", ".95-.99", ".99-1"),
+      include.lowest = TRUE
+    )
+  ) |>
+  group_by(selected, probability_band) |>
+  summarise(
+    teams = n(),
+    mean_predicted_probability = mean(predicted_probability, na.rm = TRUE),
+    observed_selection_rate = mean(selected, na.rm = TRUE),
+    .groups = "drop"
+  )
+write_csv_atomic(
+  probability_diagnostics,
+  file.path(processed_dir, "selection_probability_diagnostics.csv")
+)
+
+seed_training$predicted_seed <- as.numeric(stats::predict(seed_model, newdata = seed_training))
+seed_training$seed_residual <- seed_training$seed - seed_training$predicted_seed
+seed_diagnostics <- tibble(
+  metric = c("training_rows", "seed_mae", "seed_rmse", "seed_mean_error",
+             "predicted_seed_below_1", "predicted_seed_above_16"),
+  value = c(
+    nrow(seed_training),
+    mean(abs(seed_training$seed_residual), na.rm = TRUE),
+    sqrt(mean(seed_training$seed_residual^2, na.rm = TRUE)),
+    mean(seed_training$seed_residual, na.rm = TRUE),
+    sum(seed_training$predicted_seed < 1, na.rm = TRUE),
+    sum(seed_training$predicted_seed > 16, na.rm = TRUE)
+  )
+)
+write_csv_atomic(seed_diagnostics, file.path(processed_dir, "seed_model_diagnostics.csv"))
+
+extreme_low <- sum(selection_training$predicted_probability < 1e-6, na.rm = TRUE)
+extreme_high <- sum(selection_training$predicted_probability > 1 - 1e-6, na.rm = TRUE)
+message("Selection model diagnostics:")
+message("  In-sample probabilities below 0.000001: ", extreme_low)
+message("  In-sample probabilities above 0.999999: ", extreme_high)
+message("  Largest absolute z-score: ",
+        round(max(abs(selection_coef$z_value), na.rm = TRUE), 2))
+message("  Coefficients saved: ",
+        file.path(processed_dir, "selection_model_coefficients.csv"))
+message("  Training probabilities saved: ",
+        file.path(processed_dir, "selection_model_training_predictions.csv"))
+message("  Probability bands saved: ",
+        file.path(processed_dir, "selection_probability_diagnostics.csv"))
+message("  Seed diagnostics saved: ",
+        file.path(processed_dir, "seed_model_diagnostics.csv"))
+
 write_csv_atomic(historical, file.path(processed_dir, "training_data.csv"))
 
 models <- list(
