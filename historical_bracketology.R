@@ -381,9 +381,12 @@ get_automatic_qualifiers <- function(year) {
   out <- tibble(
     tournament_year = as.integer(year),
     conference = str_squish(tbl[[conference_col]]),
-    conference_champion = str_squish(tbl[[team_col]]),
+    # This table identifies the actual tournament AQ recipient. It does not
+    # always identify the conference tournament winner when that winner was
+    # ineligible, so do not mislabel the AQ recipient as the champion.
+    conference_champion = NA_character_,
     aq_team = str_squish(tbl[[team_col]]),
-    champion_key = team_key(tbl[[team_col]]),
+    champion_key = NA_character_,
     aq_team_key = team_key(tbl[[team_col]]),
     source_url = page_url
   ) |>
@@ -391,13 +394,18 @@ get_automatic_qualifiers <- function(year) {
            !grepl("^(team|tbd|to be determined)$", aq_team, ignore.case = TRUE)) |>
     distinct(aq_team_key, .keep_all = TRUE)
 
-  expected_min <- if (year == 2021L || year >= 2025L) 30L else 31L
-  expected_max <- 32L
-  if (nrow(out) < expected_min || nrow(out) > expected_max) {
+  expected_counts <- c("2019" = 32L, "2021" = 31L, "2022" = 32L,
+                       "2023" = 32L, "2024" = 32L, "2025" = 31L,
+                       "2026" = 31L)
+  expected_count <- unname(expected_counts[as.character(year)])
+  if (is.na(expected_count)) {
+    stop("No validated historical AQ count configured for ", year, ".")
+  }
+  if (nrow(out) != expected_count) {
     diagnostic <- file.path(raw_dir, paste0("aq_parser_diagnostic_", year, ".csv"))
     readr::write_csv(out, diagnostic)
     stop("Automatic-qualifier table produced ", nrow(out), " teams for ", year,
-         " (expected ", expected_min, "-", expected_max,
+         " (expected exactly ", expected_count,
          "). Parsed rows saved to ", diagnostic,
          ". The cached tournament HTML will be reused on rerun.")
   }
