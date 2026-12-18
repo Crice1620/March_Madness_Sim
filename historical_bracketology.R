@@ -56,7 +56,10 @@ for (path in c(raw_dir, processed_dir, daily_dir, model_dir)) {
 
 current_year <- as.integer(format(Sys.Date(), "%Y"))
 current_month <- as.integer(format(Sys.Date(), "%m"))
-latest_completed_year <- if (current_month >= 6L) current_year else current_year - 1L
+# By March the current tournament season has completed (Selection Sunday
+# occurs in March). This keeps the just-finished season in the first backfill
+# even when the annual workflow is run later in the calendar year.
+latest_completed_year <- if (current_month >= 3L) current_year else current_year - 1L
 
 # Selection Sunday dates are used only to select the correct saved daily
 # snapshot. Add the next known date when the NCAA publishes the tournament
