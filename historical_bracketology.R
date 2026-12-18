@@ -938,6 +938,176 @@ for (feature in feature_columns) {
   if (!feature %in% names(historical)) historical[[feature]] <- NA_real_
   historical[[feature]] <- parse_num(historical[[feature]])
 }
+
+# ---------------------------------------------------------------------------
+# 7A. Leave-one-season-out validation
+# ---------------------------------------------------------------------------
+# Each tournament season is held out once. Imputation values are calculated
+# from that fold's training seasons only, so the held-out season cannot leak
+# information into preprocessing. These metrics estimate generalization;
+# they do not alter the final production models fitted below.
+
+auc_rank <- function(actual, probability) {
+  keep <- !is.na(actual) & is.finite(probability)
+  actual <- as.integer(actual[keep])
+  probability <- as.numeric(probability[keep])
+  n_pos <- sum(actual == 1L)
+  n_neg <- sum(actual == 0L)
+  if (n_pos == 0L || n_neg == 0L) return(NA_real_)
+  ranks <- rank(probability, ties.method = "average")
+  (sum(ranks[actual == 1L]) - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
+}
+
+loso_selection_predictions <- list()
+loso_selection_metrics <- list()
+loso_seed_predictions <- list()
+loso_seed_metrics <- list()
+
+for (held_year in valid_years) {
+  message("Running leave-one-season-out validation; held-out season: ", held_year)
+  fold_train <- historical |> filter(tournament_year != held_year)
+  fold_test <- historical |> filter(tournament_year == held_year)
+
+  fold_impute <- vapply(feature_columns, function(feature) {
+    value <- median(fold_train[[feature]], na.rm = TRUE)
+    if (!is.finite(value)) 0 else value
+  }, numeric(1))
+
+  apply_fold_imputation <- function(data) {
+    for (feature in feature_columns) {
+      missing_idx <- is.na(data[[feature]])
+      if (any(missing_idx)) data[[feature]][missing_idx] <- fold_impute[[feature]]
+    }
+    data
+  }
+  fold_train <- apply_fold_imputation(fold_train)
+  fold_test <- apply_fold_imputation(fold_test)
+
+  fold_selection_train <- fold_train |> filter(is_aq == 0L)
+  fold_selection_test <- fold_test |> filter(is_aq == 0L)
+  selection_formula <- stats::reformulate(feature_columns, response = "selected")
+
+  fold_selection_model <- tryCatch(
+    suppressWarnings(stats::glm(
+      selection_formula, data = fold_selection_train,
+      family = stats::binomial(),
+      control = stats::glm.control(maxit = 200)
+    )),
+    error = function(e) NULL
+  )
+
+  if (is.null(fold_selection_model) ||
+      !isTRUE(fold_selection_model$converged) ||
+      any(!is.finite(stats::coef(fold_selection_model)))) {
+    stop("LOSO selection model failed for held-out season ", held_year,
+         ". Review fold data / model stability before trusting validation.")
+  }
+
+  fold_prob <- as.numeric(stats::predict(
+    fold_selection_model, newdata = fold_selection_test, type = "response"
+  ))
+  fold_actual <- as.integer(fold_selection_test$selected)
+  fold_class <- as.integer(fold_prob >= 0.5)
+  fold_prob_safe <- pmin(pmax(fold_prob, 1e-15), 1 - 1e-15)
+
+  tp <- sum(fold_class == 1L & fold_actual == 1L)
+  tn <- sum(fold_class == 0L & fold_actual == 0L)
+  fp <- sum(fold_class == 1L & fold_actual == 0L)
+  fn <- sum(fold_class == 0L & fold_actual == 1L)
+
+  loso_selection_metrics[[as.character(held_year)]] <- tibble(
+    held_out_year = held_year,
+    teams = length(fold_actual),
+    selected = sum(fold_actual == 1L),
+    not_selected = sum(fold_actual == 0L),
+    accuracy = mean(fold_class == fold_actual),
+    sensitivity = if ((tp + fn) > 0) tp / (tp + fn) else NA_real_,
+    specificity = if ((tn + fp) > 0) tn / (tn + fp) else NA_real_,
+    precision = if ((tp + fp) > 0) tp / (tp + fp) else NA_real_,
+    auc = auc_rank(fold_actual, fold_prob),
+    brier_score = mean((fold_prob - fold_actual)^2),
+    log_loss = -mean(fold_actual * log(fold_prob_safe) +
+                       (1 - fold_actual) * log(1 - fold_prob_safe)),
+    true_positive = tp, true_negative = tn,
+    false_positive = fp, false_negative = fn
+  )
+  loso_selection_predictions[[as.character(held_year)]] <- fold_selection_test |>
+    transmute(
+      tournament_year, Team, team_key, selected,
+      predicted_probability = fold_prob,
+      predicted_class = fold_class,
+      prediction_error = selected - predicted_probability
+    )
+
+  fold_seed_train <- fold_train |> filter(selected == 1L, !is.na(seed))
+  fold_seed_test <- fold_test |> filter(selected == 1L, !is.na(seed))
+  fold_seed_model <- tryCatch(
+    stats::lm(stats::reformulate(feature_columns, response = "seed"),
+              data = fold_seed_train),
+    error = function(e) NULL
+  )
+  if (is.null(fold_seed_model)) {
+    stop("LOSO seed model failed for held-out season ", held_year, ".")
+  }
+
+  seed_pred_raw <- as.numeric(stats::predict(fold_seed_model, newdata = fold_seed_test))
+  seed_pred_clamped <- pmin(pmax(seed_pred_raw, 1), 16)
+  seed_error_raw <- fold_seed_test$seed - seed_pred_raw
+  seed_error_clamped <- fold_seed_test$seed - seed_pred_clamped
+
+  loso_seed_metrics[[as.character(held_year)]] <- tibble(
+    held_out_year = held_year,
+    teams = nrow(fold_seed_test),
+    mae = mean(abs(seed_error_raw), na.rm = TRUE),
+    rmse = sqrt(mean(seed_error_raw^2, na.rm = TRUE)),
+    mean_error = mean(seed_error_raw, na.rm = TRUE),
+    clamped_mae = mean(abs(seed_error_clamped), na.rm = TRUE),
+    clamped_rmse = sqrt(mean(seed_error_clamped^2, na.rm = TRUE)),
+    predictions_below_1 = sum(seed_pred_raw < 1, na.rm = TRUE),
+    predictions_above_16 = sum(seed_pred_raw > 16, na.rm = TRUE)
+  )
+  loso_seed_predictions[[as.character(held_year)]] <- fold_seed_test |>
+    transmute(
+      tournament_year, Team, team_key, actual_seed = seed,
+      predicted_seed = seed_pred_raw,
+      predicted_seed_clamped = seed_pred_clamped,
+      seed_error = actual_seed - predicted_seed
+    )
+}
+
+loso_selection_metrics_df <- bind_rows(loso_selection_metrics)
+loso_seed_metrics_df <- bind_rows(loso_seed_metrics)
+write_csv_atomic(
+  bind_rows(loso_selection_predictions),
+  file.path(processed_dir, "selection_loso_predictions.csv")
+)
+write_csv_atomic(
+  loso_selection_metrics_df,
+  file.path(processed_dir, "selection_loso_metrics.csv")
+)
+write_csv_atomic(
+  bind_rows(loso_seed_predictions),
+  file.path(processed_dir, "seed_loso_predictions.csv")
+)
+write_csv_atomic(
+  loso_seed_metrics_df,
+  file.path(processed_dir, "seed_loso_metrics.csv")
+)
+
+message("LOSO selection validation by held-out season:")
+print(loso_selection_metrics_df)
+message("LOSO seed validation by held-out season:")
+print(loso_seed_metrics_df)
+message("LOSO overall selection accuracy: ",
+        round(mean(loso_selection_metrics_df$accuracy, na.rm = TRUE), 4),
+        "; mean AUC: ", round(mean(loso_selection_metrics_df$auc, na.rm = TRUE), 4),
+        "; mean Brier score: ",
+        round(mean(loso_selection_metrics_df$brier_score, na.rm = TRUE), 4))
+message("LOSO overall seed MAE: ",
+        round(mean(loso_seed_metrics_df$mae, na.rm = TRUE), 3),
+        "; RMSE: ", round(mean(loso_seed_metrics_df$rmse, na.rm = TRUE), 3))
+message("LOSO validation files saved in ", processed_dir)
+
 impute_values <- vapply(feature_columns, function(feature) {
   value <- median(historical[[feature]], na.rm = TRUE)
   if (!is.finite(value)) 0 else value
