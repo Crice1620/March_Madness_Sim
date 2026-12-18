@@ -347,10 +347,11 @@ standings_json <- jsonlite::fromJSON(standings_raw_file, simplifyVector = FALSE)
 parse_stat_value <- function(stats, candidates) {
   if (is.null(stats) || !length(stats)) return(NA_character_)
   for (stat in stats) {
-    stat_name <- tolower(gsub("[^a-z0-9]+", " ", as.character(
+    stat_name <- tolower(gsub("[^a-z0-9]+", "", as.character(
       stat$name %||% stat$displayName %||% ""
     )))
-    if (stat_name %in% candidates) {
+    candidate_keys <- gsub("[^a-z0-9]+", "", tolower(candidates))
+    if (stat_name %in% candidate_keys) {
       val <- stat$value
       if (is.null(val)) val <- stat$displayValue
       if (!is.null(val)) return(as.character(val))
@@ -394,8 +395,8 @@ extract_standing_groups <- function(payload) {
               if (!is.null(team_obj$name)) team_obj$name else NULL
         if (is.null(team_name)) return(NULL)
         stats <- entry$stats
-        conf_record <- parse_stat_value(stats, c("vs conf", "vs conference", "conference"))
-        league_pct <- parse_stat_value(stats, c("league win percent", "league win pct"))
+        conf_record <- parse_stat_value(stats, c("vs conf", "vs conference", "vsconf", "conference"))
+        league_pct <- parse_stat_value(stats, c("league win percent", "league win pct", "leaguewinpercent"))
         wins <- parse_stat_value(stats, c("wins"))
         losses <- parse_stat_value(stats, c("losses"))
         tibble(
