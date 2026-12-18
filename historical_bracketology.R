@@ -564,17 +564,20 @@ standardize_daily_resume <- function(path, year) {
 }
 
 # ---------------------------------------------------------------------------
-# 6. Preflight every pending season before writing any season outputs
+# 6. Preflight every season before writing any season outputs
 # ---------------------------------------------------------------------------
 
-# Validate AQ-to-resume matching across the entire pending backfill in one
-# pass. This prevents the workflow from fixing one year only to stop at the
-# next year's first unmatched school. All downloaded AQ HTML is cached.
+# Check every uploaded historical season plus every newly processable season.
+# Future seasons are checked against both the Selection Sunday resume and the
+# NCAA bracket labels. All name mismatches are collected before the script stops.
 preflight_years <- sort(unique(c(historical_seed_years, years_to_process)))
 if (length(preflight_years)) {
   preflight_issues <- character()
 
   for (check_year in preflight_years) {
+    message("\\nChecking team names for season ", check_year, "...")
+    check_year_issues <- character()
+
     if (check_year %in% historical_seed_years) {
       check_sheet <- standardize_historical_sheet(
         file.path(raw_dir, paste0(check_year, "_teamsheets.csv")),
@@ -583,30 +586,36 @@ if (length(preflight_years)) {
     } else {
       check_date <- unname(selection_sunday_dates[as.character(check_year)])
       if (is.na(check_date) || !nzchar(check_date)) {
-        preflight_issues <- c(
-          preflight_issues,
+        check_year_issues <- c(
+          check_year_issues,
           paste0(check_year, ": no Selection Sunday date configured")
         )
+        preflight_issues <- c(preflight_issues, check_year_issues)
+        message("  NAME CHECK FAILED: ", paste(check_year_issues, collapse = "; "))
         next
       }
+
       check_snapshot <- file.path(
         daily_dir, as.character(check_year),
         paste0("resume_", check_date, ".csv")
       )
       if (!file.exists(check_snapshot)) {
-        preflight_issues <- c(
-          preflight_issues,
+        check_year_issues <- c(
+          check_year_issues,
           paste0(check_year, ": missing exact Selection Sunday snapshot: ", check_snapshot)
         )
+        preflight_issues <- c(preflight_issues, check_year_issues)
+        message("  NAME CHECK FAILED: ", paste(check_year_issues, collapse = "; "))
         next
       }
+
       check_sheet <- standardize_daily_resume(check_snapshot, check_year)
       check_bracket <- get_future_bracket_labels(check_year)
       missing_bracket <- setdiff(check_bracket$team_key, check_sheet$team_key)
       if (length(missing_bracket)) {
-        preflight_issues <- c(
-          preflight_issues,
-          paste0(check_year, " bracket labels missing from resume: ",
+        check_year_issues <- c(
+          check_year_issues,
+          paste0(check_year, " NCAA bracket teams not matched to resume: ",
                  paste(missing_bracket, collapse = "; "))
         )
       }
@@ -615,27 +624,34 @@ if (length(preflight_years)) {
     check_aqs <- get_automatic_qualifiers(check_year)
     missing_aqs <- check_aqs[!check_aqs$aq_team_key %in% check_sheet$team_key, ]
     if (nrow(missing_aqs)) {
-      preflight_issues <- c(
-        preflight_issues,
-        paste0(check_year, " unmatched AQs: ",
+      check_year_issues <- c(
+        check_year_issues,
+        paste0(check_year, " automatic qualifiers not matched to resume: ",
                paste(missing_aqs$aq_team, collapse = "; "))
       )
+    }
+
+    if (length(check_year_issues)) {
+      preflight_issues <- c(preflight_issues, check_year_issues)
+      message("  NAME CHECK FAILED:")
+      for (issue in check_year_issues) message("    - ", issue)
     } else {
-      message("AQ name preflight passed for ", check_year, ".")
+      message("  NAME CHECK PASSED: all NCAA bracket/AQ names matched for ", check_year, ".")
     }
   }
 
   if (length(preflight_issues)) {
     stop(
-      "Historical AQ preflight found issues across pending seasons:\\n- ",
+      "Team-name preflight found mismatches or missing source data across seasons:\\n- ",
       paste(preflight_issues, collapse = "\\n- "),
-      "\\nNo new season outputs were written. Correct all listed name/source issues and rerun.",
+      "\\nNo new season outputs were written. Correct the listed issues and rerun.",
       call. = FALSE
     )
   }
+
+  message("\\nTeam-name preflight passed for every checked season.")
 }
 
-# ---------------------------------------------------------------------------
 # 7. Build / append processed season data
 # ---------------------------------------------------------------------------
 
