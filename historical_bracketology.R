@@ -934,6 +934,13 @@ feature_columns <- c(
   "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct",
   "Q4_W", "Q4_L", "Q4_Pct"
 )
+
+# Selection model retains all 24 features. The seed model excludes the five
+# highly redundant individual ranking metrics identified in LOSO testing.
+seed_feature_columns <- setdiff(
+  feature_columns,
+  c("KPI", "SOR", "BPI", "KP", "TRK")
+)
 for (feature in feature_columns) {
   if (!feature %in% names(historical)) historical[[feature]] <- NA_real_
   historical[[feature]] <- parse_num(historical[[feature]])
@@ -1042,7 +1049,7 @@ for (held_year in valid_years) {
   fold_seed_train <- fold_train |> filter(selected == 1L, !is.na(seed))
   fold_seed_test <- fold_test |> filter(selected == 1L, !is.na(seed))
   fold_seed_model <- tryCatch(
-    stats::lm(stats::reformulate(feature_columns, response = "seed"),
+    stats::lm(stats::reformulate(seed_feature_columns, response = "seed"),
               data = fold_seed_train),
     error = function(e) NULL
   )
@@ -1140,7 +1147,7 @@ if (nrow(seed_training) != expected_rows) {
   stop("Seed model has ", nrow(seed_training), " rows; expected ", expected_rows, ".")
 }
 seed_model <- stats::lm(
-  stats::reformulate(feature_columns, response = "seed"),
+  stats::reformulate(seed_feature_columns, response = "seed"),
   data = seed_training
 )
 if (any(!is.finite(stats::coef(seed_model)))) stop("Seed model has non-finite coefficients.")
@@ -1248,6 +1255,7 @@ models <- list(
   selection_model = selection_model,
   seed_model = seed_model,
   feature_columns = feature_columns,
+  seed_feature_columns = seed_feature_columns,
   impute_values = impute_values,
   historical_years = valid_years,
   field_sizes = setNames(ifelse(valid_years >= 2027L, 76L, 68L), valid_years),
@@ -1267,8 +1275,9 @@ meta <- list(
   processed_directory = "data/bracketology/historical/processed/",
   model_directory = "data/bracketology/model/",
   feature_columns = feature_columns,
-  selection_model = "Logistic regression trained on non-AQ teams; target is selected for the tournament.",
-  seed_model = "Linear regression trained on selected teams with actual tournament seeds.",
+  seed_feature_columns = seed_feature_columns,
+  selection_model = "Logistic regression trained on non-AQ teams; target is selected for the tournament, using all 24 résumé features.",
+  seed_model = "Linear regression trained on selected teams with actual tournament seeds, using 19 features after removing KPI, SOR, BPI, KP, and TRK.",
   selection_training_rows = nrow(selection_training),
   seed_training_rows = nrow(seed_training),
   aq_counts = as.list(models$aq_counts),
