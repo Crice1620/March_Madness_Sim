@@ -160,6 +160,7 @@ team_key <- function(x) {
     "california state northridge" = "csun",
     "texas a and m" = "texas am",
     "jacksonville state" = "jacksonville st",
+    "fairleigh dickerson" = "fairleigh dickinson",
     "eastern kentucky" = "eastern ky",
     "central arkansas" = "central ark",
     "north florida" = "north fla",
@@ -547,7 +548,7 @@ for (yr in years_to_process) {
   if (!nrow(champs)) stop("No automatic qualifiers retrieved for ", yr, ".")
 
   if (anyDuplicated(champs$aq_team_key)) {
-    stop("Duplicate AQ recipients for ", yr, ". Review conference source and aq_overrides.csv.")
+    stop("Duplicate AQ recipients for ", yr, ". Review the published automatic-qualifier table and team-name aliases.")
   }
   aq_idx <- match(champs$aq_team_key, sheet$team_key)
   if (anyNA(aq_idx)) {
@@ -716,7 +717,7 @@ meta <- list(
   historical_years = valid_years,
   excluded_year = 2020L,
   historical_sources = "User-uploaded BartTorvik Team Sheets CSVs; future seasons use the exact Selection Sunday daily resume snapshot.",
-  aq_source = aq_pdf_url,
+  aq_source = "Each tournament Wikipedia article: published Automatic qualifiers table; raw HTML cached by year in historical/raw/automatic_qualifiers_YYYY.html.",
   raw_directory = "data/bracketology/historical/raw/",
   processed_directory = "data/bracketology/historical/processed/",
   model_directory = "data/bracketology/model/",
