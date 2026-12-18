@@ -324,11 +324,20 @@ standardize_historical_sheet <- function(path, year) {
 # 4. Conference tournament champions (automatic qualifier source)
 # ---------------------------------------------------------------------------
 
+# Use the canonical S3 endpoint. The legacy virtual-host URL
+# fs.ncaa.org.s3.amazonaws.com presents a certificate whose SAN does not
+# match that hostname in GitHub Actions' curl/OpenSSL stack.
 aq_pdf_url <- paste0(
-  "https://fs.ncaa.org.s3.amazonaws.com/Docs/stats/",
+  "https://s3.amazonaws.com/fs.ncaa.org/Docs/stats/",
   "m_basketball_RB/DI_ConfHistory.pdf"
 )
 aq_pdf_file <- file.path(raw_dir, "ncaa_di_conference_history.pdf")
+
+if (file.exists(aq_pdf_file) &&
+    !identical(readBin(aq_pdf_file, "raw", n = 5L), charToRaw("%PDF-"))) {
+  warning("Cached NCAA conference-history file is not a PDF; replacing it.")
+  unlink(aq_pdf_file)
+}
 
 if (!file.exists(aq_pdf_file)) {
   message("Downloading NCAA Division I conference-history record book...")
@@ -339,7 +348,10 @@ if (!file.exists(aq_pdf_file)) {
     httr2::req_perform()
   httr2::resp_check_status(resp)
   bytes <- httr2::resp_body_raw(resp)
-  if (length(bytes) < 10000L) stop("NCAA conference-history PDF download was unexpectedly small.")
+  if (length(bytes) < 10000L ||
+      !identical(bytes[seq_len(5L)], charToRaw("%PDF-"))) {
+    stop("NCAA conference-history response was not a valid PDF. No source file was cached.")
+  }
   write_raw_bytes(bytes, aq_pdf_file)
 } else {
   message("Using cached NCAA conference-history PDF: ", aq_pdf_file)
