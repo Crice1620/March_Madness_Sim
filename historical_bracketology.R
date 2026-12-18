@@ -358,17 +358,31 @@ if (!file.exists(aq_pdf_file)) {
 }
 
 extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
-  pages <- pdftools::pdf_text(pdf_path)
+  # pdf_text() flattens table columns inconsistently across NCAA PDF pages.
+  # Rebuild each visual text row from word coordinates instead, preserving
+  # Season / No. / Conference Tournament as one row before parsing.
+  page_words <- pdftools::pdf_data(pdf_path)
+  page_lines <- lapply(seq_along(page_words), function(page_num) {
+    words <- page_words[[page_num]]
+    if (!nrow(words)) return(character())
+    words |>
+      mutate(y_row = round(y, 1)) |>
+      arrange(desc(y_row), x) |>
+      group_by(y_row) |>
+      summarise(line = str_squish(paste(text, collapse = " ")),
+                .groups = "drop") |>
+      arrange(desc(y_row)) |>
+      pull(line)
+  })
+
   in_d1 <- FALSE
   in_tournament <- FALSE
   current_conf <- NA_character_
   rows <- list()
 
-  for (page_num in seq_along(pages)) {
-    lines <- unlist(strsplit(pages[[page_num]], "\n", fixed = TRUE), use.names = FALSE)
-    for (line in lines) {
-      z <- str_squish(gsub("\\|", " ", line))
-      z <- gsub("^[[:space:]#*]+|[[:space:]#*]+$", "", z)
+  for (page_num in seq_along(page_lines)) {
+    for (line in page_lines[[page_num]]) {
+      z <- str_squish(gsub("[|]", " ", line))
       if (!nzchar(z)) next
       upper <- toupper(z)
 
@@ -377,19 +391,22 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
         in_tournament <- FALSE
         next
       }
-      if (grepl("DIVISION I CONFERENCE ALIGNMENT HISTORY", upper, fixed = TRUE)) {
+      if (grepl("DIVISION I CONFERENCE ALIGNMENT HISTORY", upper, fixed = TRUE) ||
+          grepl("DIVISION I ALIGNMENT HISTORY", upper, fixed = TRUE)) {
         in_d1 <- FALSE
         in_tournament <- FALSE
         next
       }
       if (!in_d1) next
 
-      if (nchar(upper) < 90L &&
-          (grepl("^[A-Z0-9 .&'()/’-]+ (CONFERENCE|LEAGUE|ASSOCIATION)$", upper) ||
-           grepl("^CONFERENCE [A-Z0-9 .&'()/’-]+$", upper))) {
-        current_conf <- str_to_title(str_to_lower(z))
+      # Conference names are not consistently formatted in the PDF's text
+      # layer, so recognize the common suffixes without requiring uppercase.
+      if (nchar(upper) < 100L &&
+          grepl("(CONFERENCE|LEAGUE|ASSOCIATION)$", upper)) {
+        current_conf <- str_trim(z)
         in_tournament <- FALSE
       }
+
       if (grepl("CONFERENCE TOURNAMENT", upper, fixed = TRUE)) {
         in_tournament <- TRUE
         next
@@ -400,13 +417,15 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
       }
       if (!in_tournament) next
 
+      # Coordinate-reconstructed rows may have tabs or multiple spaces;
+      # accept a dash in the conference-size column as NCAA prints it.
       m <- str_match(z, "^\\s*(20\\d{2})\\s+(?:\\d+|[-—])\\s+(.+?)\\s*$")
       if (is.na(m[1, 2])) next
       yr <- suppressWarnings(as.integer(m[1, 2]))
       champ <- str_trim(m[1, 3])
       if (!yr %in% requested_years ||
-          grepl("not played|incomplete|canceled|cancelled|no champion", champ,
-                ignore.case = TRUE)) next
+          grepl("not played|incomplete|canceled|cancelled|no champion",
+                champ, ignore.case = TRUE)) next
 
       champ <- str_trim(gsub("^[*†$]+|[*†$]+$", "", champ))
       teams <- str_trim(unlist(str_split(champ, "\\s*/\\s*"), use.names = FALSE))
@@ -425,7 +444,7 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
 
   result <- bind_rows(rows) |>
     filter(!is.na(champion_key), nzchar(champion_key)) |>
-    distinct(tournament_year, conference, champion_key, .keep_all = TRUE)
+    distinct(tournament_year, champion_key, .keep_all = TRUE)
 
   if (!nrow(result)) {
     stop("Could not parse conference tournament champions from the cached NCAA PDF. ",
@@ -434,8 +453,14 @@ extract_ncaa_conference_champions <- function(pdf_path, requested_years) {
   for (yr in requested_years) {
     n <- sum(result$tournament_year == yr)
     if (n < 30L || n > 33L) {
-      stop("NCAA PDF parser found ", n, " conference champions for ", yr,
-           " (expected roughly 31-32). Review the parser before training.")
+      diagnostic <- result |>
+        filter(tournament_year == yr) |>
+        select(conference, conference_champion, source_page)
+      diagnostic_path <- file.path(raw_dir, paste0("aq_parser_diagnostic_", yr, ".csv"))
+      readr::write_csv(diagnostic, diagnostic_path)
+      stop("NCAA PDF parser found ", n, " unique conference tournament champions for ",
+           yr, " (expected roughly 31-32). Parsed rows were saved to ",
+           diagnostic_path, ". The cached PDF is reused on the next run.")
     }
   }
   result
