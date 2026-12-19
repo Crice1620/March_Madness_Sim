@@ -1,12 +1,7 @@
-# Daily NCAA bracketology projection using Bart Torvik Team Sheets.
-#
-# Source files are downloaded once per date and cached untouched:
-#   data/bracketology/daily/<season>/teamsheets_YYYY-MM-DD.csv
-#   data/bracketology/daily/<season>/columns_now_YYYY-MM-DD.json
-#   data/bracketology/daily/<season>/espn_standings_YYYY-MM-DD.json
-#
-# The standardized daily resume uses the same 24 feature columns as the
-# historical model. No CBBData, toRvik, hoopR, or Kaggle dependency.
+# Daily NCAA bracketology using the same sources as historical training.
+# Bracketologists supplies NET and Q1-Q4 records; Torvik daily Parquet
+# supplies adjusted efficiencies, Barthag, and WAB. Both quadrant counts
+# AND win percentages are included in both selection and seeding models.
 
 options(stringsAsFactors = FALSE)
 
@@ -194,6 +189,7 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
 
 net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", date_tag, ".html"))
 torvik_raw_file <- file.path(daily_year_dir, paste0("torvik_daily_", season_year, ".parquet"))
+standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
 # Use the exact same two predictor sources as the historical workflow:
 # Bracketologists supplies current NET and Q1-Q4 records; the Torvik daily
@@ -435,7 +431,7 @@ if (nrow(standings) < 300L) {
 # use the best NET ranking within that conference as the provisional leader.
 # This is an estimate of AQs until conference tournaments are completed.
 conference_leaders <- standings |>
-  left_join(sheets |> select(team_key, Team, NET, TRK, Quality_Avg, WAB), by = "team_key") |>
+  left_join(sheets |> select(team_key, Team, NET, adj_oe, adj_de, barthag, wab), by = "team_key") |>
   group_by(conf) |>
   arrange(
     desc(coalesce(league_win_pct,
@@ -527,7 +523,7 @@ for (feature in feature_columns) {
     stop("Missing daily model feature ", feature, "; refusing to silently impute.")
   }
 }
-ratings_scaled <- apply_scaler <- function(data, scaler) {
+apply_scaler <- function(data, scaler) {
   out <- data
   for (v in scaler$features) out[[v]] <- (out[[v]] - scaler$centers[[v]]) / scaler$scales[[v]]
   out
