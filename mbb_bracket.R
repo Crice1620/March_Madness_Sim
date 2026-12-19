@@ -346,7 +346,7 @@ missing_torvik <- setdiff(required_torvik, names(torvik_all))
 if (length(missing_torvik)) stop("Current Torvik Parquet is missing: ", paste(missing_torvik, collapse=", "))
 torvik <- torvik_all |>
   mutate(snapshot_date = as.Date(date)) |>
-  filter(snapshot_date == today_et) |>
+  filter(snapshot_date == net_snapshot_date) |>
   transmute(
     torvik_team = as.character(team),
     team_key = team_key(torvik_team),
@@ -356,6 +356,7 @@ torvik <- torvik_all |>
 if (nrow(torvik) < 300L || anyDuplicated(torvik$team_key) ||
     anyNA(torvik$team_key) || anyNA(torvik[, c("adj_oe","adj_de","barthag","wab")])) {
   stop("Torvik Parquet has no valid complete current-date snapshot for ", today_et,
+       ". Required snapshot date: ", net_snapshot_date,
        ". Cached file: ", torvik_raw_file)
 }
 
