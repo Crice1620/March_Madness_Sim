@@ -631,10 +631,9 @@ field <- field |>
     aq_status = ifelse(bid_type == "Automatic",
       "Projected conference leader (not yet confirmed)",
       "At-large projection"),
-    conf, conf_wins, conf_losses, NET, KPI, SOR, Resume_Avg,
-    BPI, KP, TRK, Quality_Avg, WAB,
-    Q1A_W, Q1A_L, Q1A_Pct, Q1_W, Q1_L, Q1_Pct,
-    Q2_W, Q2_L, Q2_Pct, Q3_W, Q3_L, Q3_Pct, Q4_W, Q4_L, Q4_Pct,
+    conf, conf_wins, conf_losses, NET, adj_oe, adj_de, barthag, wab,
+    Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
+    Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
     logo, season_year, season
   ) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
