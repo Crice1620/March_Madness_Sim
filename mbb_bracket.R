@@ -372,65 +372,41 @@ if (!is.null(net_table)) {
     Q4_Record = as.character(net_table[[q_cols[[4]]]])
   )
 } else {
-  # The rankings are all present in this single snapshot. Do not request or
-  # parse individual team pages. Restrict parsing to team links, then inspect
-  # only a short chain of parent containers (the previous all-ancestor search
-  # repeatedly traversed large portions of the DOM and could take minutes).
-  message("No full rankings table found; parsing team rows from the snapshot HTML...")
-  team_links <- rvest::html_elements(net_page, "a[href*='team']")
-  parsed_rows <- vector("list", length(team_links))
+  # Bracketologists publishes the complete rankings as div rows, not an HTML
+  # <table>. Each team is represented by one .teamBarSmall element with
+  # dedicated child spans for rank, name, and overall/Q1-Q4/Non-D1 records.
+  # Parse those rows directly from the one downloaded snapshot.
+  team_rows <- rvest::html_elements(net_page, "div.teamBarSmall")
+  message("Found ", length(team_rows), " Bracketologists ranking rows in the snapshot.")
 
-  for (i in seq_along(team_links)) {
-    link <- team_links[[i]]
-    team_name <- stringr::str_squish(rvest::html_text2(link))
-    if (is.na(team_name) || !nzchar(team_name)) next
-
-    node <- link
-    row_text <- NULL
-
-    # A ranking row is normally the link's parent or a nearby wrapper.
-    # Six levels is a hard limit so malformed markup cannot cause a page-wide
-    # ancestor traversal.
-    for (depth in seq_len(6L)) {
-      node <- rvest::html_element(node, xpath = "..")
-      if (length(node) == 0L || inherits(node, "xml_missing")) break
-
-      candidate <- stringr::str_squish(rvest::html_text2(node))
-      records <- stringr::str_extract_all(
-        candidate, "\\b\\d+\\s*[-–]\\s*\\d+\\b"
-      )[[1]]
-
-      if (length(records) >= 6L &&
-          grepl("^\\s*\\d+\\s+\\d+", candidate)) {
-        row_text <- candidate
-        break
-      }
-    }
-
-    if (is.null(row_text)) next
-
-    leading <- stringr::str_match(row_text, "^\\s*(\\d+)\\s+(\\d+)")
-    records <- stringr::str_extract_all(
-      row_text, "\\b\\d+\\s*[-–]\\s*\\d+\\b"
-    )[[1]]
-
-    if (is.na(leading[1, 2]) || length(records) < 6L) next
-
-    parsed_rows[[i]] <- tibble(
-      Team = team_name,
-      NET = as.numeric(leading[1, 2]),
-      Q1_Record = records[[2]],
-      Q2_Record = records[[3]],
-      Q3_Record = records[[4]],
-      Q4_Record = records[[5]]
-    )
-
-    if (i %% 50L == 0L) {
-      message("Checked ", i, " of ", length(team_links), " team links...")
-    }
+  extract_text <- function(node, selector) {
+    value <- rvest::html_element(node, selector)
+    if (length(value) == 0L || inherits(value, "xml_missing")) return(NA_character_)
+    stringr::str_squish(rvest::html_text2(value))
   }
 
-  net <- bind_rows(parsed_rows) |> distinct(NET, .keep_all = TRUE)
+  net <- purrr::map_dfr(team_rows, function(row) {
+    tibble(
+      Team = extract_text(row, ".teamNameSmall"),
+      NET = suppressWarnings(as.numeric(extract_text(row, ".teamRankSmall"))),
+      Overall_Record = extract_text(row, ".teamRecordSmall.trfirst"),
+      Q1_Record = extract_text(row, ".teamRecordSmall.trs1"),
+      Q2_Record = extract_text(row, ".teamRecordSmall.trs2"),
+      Q3_Record = extract_text(row, ".teamRecordSmall.trs3"),
+      Q4_Record = extract_text(row, ".teamRecordSmall.trs4")
+    )
+  })
+
+  # Require all 365 Division I teams and their quadrant records.
+  if (nrow(net) != 365L ||
+      anyNA(net$NET) || anyNA(net$Team) ||
+      anyNA(net$Q1_Record) || anyNA(net$Q2_Record) ||
+      anyNA(net$Q3_Record) || anyNA(net$Q4_Record)) {
+    stop(
+      "Bracketologists div-row parser found ", nrow(net),
+      " rows; expected 365 complete teams. Check the cached snapshot markup."
+    )
+  }
 }
 
 net <- net |>
