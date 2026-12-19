@@ -168,7 +168,6 @@ team_key <- function(x) {
     "california state fullerton" = "cal st fullerton",
     "georgia southern" = "ga southern",
     "georgia state" = "georgia st",
-    "north carolina central" = "nc central",
     "east tennessee state" = "etsu",
     "east tennessee st" = "etsu",
     "saint josephs" = "st josephs",
@@ -240,7 +239,6 @@ team_key <- function(x) {
     "se missouri state" = "southeast missouri",
     "md eastern shore" = "maryland eastern shore",
     "saint francis bkn" = "st francis brooklyn",
-    "florida international" = "fiu",
     "texas am cc" = "texas am corpus christi",
     "se missouri st" = "southeast missouri"
   )
