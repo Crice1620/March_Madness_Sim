@@ -298,7 +298,7 @@ net_url <- paste0("https://bracketologists.com/date/", net_date_tag)
 download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
 
 parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$")
+  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
   tibble(wins = suppressWarnings(as.numeric(m[, 2])),
          losses = suppressWarnings(as.numeric(m[, 3])))
 }
@@ -308,11 +308,9 @@ net_page_text <- rvest::html_text2(net_page)
 
 # Verify the archive date before parsing. Bracketologists titles the snapshot
 # "Dec 18, 2026 NCAA NET Rankings" (month spelling may vary).
-date_formats <- c("%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y")
 expected_date_text <- format(net_snapshot_date, "%b %d, %Y")
 date_present <- grepl(
-  paste0("(?i)", gsub("([[:punct:]])", "\\\\1", expected_date_text)),
-  net_page_text, perl = TRUE
+  expected_date_text, net_page_text, fixed = TRUE
 )
 if (!date_present) {
   stop(
@@ -389,16 +387,16 @@ if (!is.null(net_table)) {
     row_text <- NULL
     for (ancestor in ancestors) {
       candidate <- stringr::str_squish(rvest::html_text2(ancestor))
-      records <- stringr::str_extract_all(candidate, "\\\\b\\\\d+\\\\s*[-–]\\\\s*\\\\d+\\\\b")[[1]]
+      records <- stringr::str_extract_all(candidate, "\\b\\d+\\s*[-–]\\s*\\d+\\b")[[1]]
       if (length(records) >= 6L &&
-          grepl("^\\\\s*\\\\d+\\\\s+\\\\d+", candidate)) {
+          grepl("^\\s*\\d+\\s+\\d+", candidate)) {
         row_text <- candidate
         break
       }
     }
     if (is.null(row_text)) next
-    leading <- stringr::str_match(row_text, "^\\\\s*(\\\\d+)\\\\s+(\\\\d+)")
-    records <- stringr::str_extract_all(row_text, "\\\\b\\\\d+\\\\s*[-–]\\\\s*\\\\d+\\\\b")[[1]]
+    leading <- stringr::str_match(row_text, "^\\s*(\\d+)\\s+(\\d+)")
+    records <- stringr::str_extract_all(row_text, "\\b\\d+\\s*[-–]\\s*\\d+\\b")[[1]]
     if (is.na(leading[1, 2]) || length(records) < 6L) next
     parsed_rows[[length(parsed_rows) + 1L]] <- tibble(
       Team = team_name,
