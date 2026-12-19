@@ -240,7 +240,7 @@ team_key <- function(x) {
     "saint francis bkn" = "st francis brooklyn",
     "florida international" = "fiu",
     "texas am cc" = "texas am corpus christi",
-    "se missouri st" = "southeast missouri",
+    "se missouri st" = "southeast missouri"
   )
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
