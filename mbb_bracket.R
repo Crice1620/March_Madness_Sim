@@ -1,8 +1,8 @@
 source("mbb_model_lib.R")
 # Daily NCAA bracketology using the same sources as historical training.
-# Bracketologists supplies NET and Q1-Q4 records; Torvik daily Parquet
-# supplies adjusted efficiencies, Barthag, and WAB. Both quadrant counts
-# AND win percentages are included in both selection and seeding models.
+# Bracketologists supplies NET and Q1-Q4 records; hoopR game-level box scores
+# supply opponent-adjusted efficiency and game-derived résumé metrics. Both
+# quadrant counts AND win percentages are included in selection and seeding.
 
 options(stringsAsFactors = FALSE)
 
@@ -42,8 +42,6 @@ date_tag <- format(today_et, "%Y-%m-%d")
 # current day uses the previous calendar day NET/quadrant snapshot.
 net_snapshot_date <- today_et - 1L
 net_date_tag <- format(net_snapshot_date, "%Y-%m-%d")
-# Torvik's daily date is also the date THROUGH which games are included.
-# The latest completed snapshot for today's run is therefore yesterday.
 
 base_dir <- "data/bracketology"
 daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
@@ -435,7 +433,7 @@ extract_standing_groups <- function(payload) {
       rows <- lapply(entries, function(entry) {
         team_obj <- entry$team
         # ESPN displayName may append a mascot (e.g. "Team Wildcats").
-        # location is the school name and is the best match to Torvik Team.
+        # location is the school name and is the best match to the NET team list.
         team_name <- if (!is.null(team_obj$location)) team_obj$location else
           if (!is.null(team_obj$shortDisplayName)) team_obj$shortDisplayName else
             if (!is.null(team_obj$displayName)) team_obj$displayName else
@@ -485,7 +483,7 @@ if (nrow(standings) < 300L) {
     extract_standing_groups(standings_json)$team_key, sheets$team_key
   )
   stop(
-    "Only ", nrow(standings), " ESPN teams matched Torvik. Unmatched examples: ",
+    "Only ", nrow(standings), " ESPN teams matched hoopR. Unmatched examples: ",
     paste(head(unmatched_standings, 25), collapse = "; "),
     ". Raw JSON and Team Sheets are cached."
   )
