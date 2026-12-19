@@ -1,0 +1,177 @@
+{
+  "trained_at_utc": "2026-12-19 07:47:25 UTC",
+  "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
+  "predictors": ["NET", "adj_oe", "adj_de", "barthag", "wab", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses", "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"],
+  "seed_predictors": ["NET", "adj_oe", "adj_de", "barthag", "wab", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses", "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"],
+  "q1a_included": false,
+  "selection_model": "Logistic regression; leave-one-season-out validation",
+  "seed_model": "Linear regression on selected teams; leave-one-season-out validation",
+  "selection_source": "Bracketologists Selection Sunday NET and quadrant records",
+  "torvik_source": "Bart Torvik daily Parquet Selection Sunday snapshots",
+  "label_source": "NCAA historical bracket API",
+  "selection_metrics": [
+    {
+      "held_out_year": 2019,
+      "teams": 353,
+      "selected": 68,
+      "accuracy": 0.9263,
+      "sensitivity": 0.7206,
+      "specificity": 0.9754,
+      "auc": 0.9721,
+      "brier_score": 0.051,
+      "log_loss": 0.1635,
+      "false_positives": 7,
+      "false_negatives": 19
+    },
+    {
+      "held_out_year": 2021,
+      "teams": 347,
+      "selected": 68,
+      "accuracy": 0.8761,
+      "sensitivity": 0.3824,
+      "specificity": 0.9964,
+      "auc": 0.9524,
+      "brier_score": 0.0986,
+      "log_loss": 0.3857,
+      "false_positives": 1,
+      "false_negatives": 42
+    },
+    {
+      "held_out_year": 2022,
+      "teams": 358,
+      "selected": 68,
+      "accuracy": 0.9246,
+      "sensitivity": 0.7647,
+      "specificity": 0.9621,
+      "auc": 0.9715,
+      "brier_score": 0.0511,
+      "log_loss": 0.1653,
+      "false_positives": 11,
+      "false_negatives": 16
+    },
+    {
+      "held_out_year": 2023,
+      "teams": 363,
+      "selected": 68,
+      "accuracy": 0.9256,
+      "sensitivity": 0.7941,
+      "specificity": 0.9559,
+      "auc": 0.9697,
+      "brier_score": 0.0516,
+      "log_loss": 0.1672,
+      "false_positives": 13,
+      "false_negatives": 14
+    },
+    {
+      "held_out_year": 2024,
+      "teams": 362,
+      "selected": 68,
+      "accuracy": 0.9171,
+      "sensitivity": 0.7059,
+      "specificity": 0.966,
+      "auc": 0.9562,
+      "brier_score": 0.0615,
+      "log_loss": 0.1988,
+      "false_positives": 10,
+      "false_negatives": 20
+    },
+    {
+      "held_out_year": 2025,
+      "teams": 364,
+      "selected": 68,
+      "accuracy": 0.9478,
+      "sensitivity": 0.8235,
+      "specificity": 0.9764,
+      "auc": 0.9682,
+      "brier_score": 0.045,
+      "log_loss": 0.1553,
+      "false_positives": 7,
+      "false_negatives": 12
+    },
+    {
+      "held_out_year": 2026,
+      "teams": 365,
+      "selected": 68,
+      "accuracy": 0.9205,
+      "sensitivity": 0.75,
+      "specificity": 0.9596,
+      "auc": 0.9555,
+      "brier_score": 0.0565,
+      "log_loss": 0.1865,
+      "false_positives": 12,
+      "false_negatives": 17
+    }
+  ],
+  "seed_metrics": [
+    {
+      "held_out_year": 2019,
+      "teams": 68,
+      "mae": 0.8829,
+      "rmse": 1.0766,
+      "clamped_mae": 0.7766,
+      "clamped_rmse": 0.9916,
+      "predictions_below_1": 3,
+      "predictions_above_16": 3
+    },
+    {
+      "held_out_year": 2021,
+      "teams": 68,
+      "mae": 1.5488,
+      "rmse": 1.8067,
+      "clamped_mae": 1.5488,
+      "clamped_rmse": 1.8067,
+      "predictions_below_1": 0,
+      "predictions_above_16": 0
+    },
+    {
+      "held_out_year": 2022,
+      "teams": 68,
+      "mae": 1.2911,
+      "rmse": 1.5299,
+      "clamped_mae": 1.286,
+      "clamped_rmse": 1.5294,
+      "predictions_below_1": 0,
+      "predictions_above_16": 2
+    },
+    {
+      "held_out_year": 2023,
+      "teams": 68,
+      "mae": 1.2623,
+      "rmse": 1.5108,
+      "clamped_mae": 1.1947,
+      "clamped_rmse": 1.4832,
+      "predictions_below_1": 1,
+      "predictions_above_16": 4
+    },
+    {
+      "held_out_year": 2024,
+      "teams": 68,
+      "mae": 1.2923,
+      "rmse": 1.6025,
+      "clamped_mae": 1.1375,
+      "clamped_rmse": 1.5058,
+      "predictions_below_1": 3,
+      "predictions_above_16": 5
+    },
+    {
+      "held_out_year": 2025,
+      "teams": 68,
+      "mae": 1.213,
+      "rmse": 1.5145,
+      "clamped_mae": 0.9787,
+      "clamped_rmse": 1.3068,
+      "predictions_below_1": 5,
+      "predictions_above_16": 4
+    },
+    {
+      "held_out_year": 2026,
+      "teams": 68,
+      "mae": 1.2361,
+      "rmse": 1.6759,
+      "clamped_mae": 0.8551,
+      "clamped_rmse": 1.1295,
+      "predictions_below_1": 6,
+      "predictions_above_16": 7
+    }
+  ]
+}
