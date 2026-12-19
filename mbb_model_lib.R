@@ -69,7 +69,7 @@ roster_bpm_after_outs <- function(base_roster_bpm, value, minutes, out) {
 # These are transparent, game-derived résumé/performance proxies, not copies
 # of proprietary WAB/SOR/KPI or KenPom ratings.
 bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
-  required <- c("game_id", "game_date", "team_id", "team_display_name",
+  required <- c("game_id", "game_date", "team_id", "team_location",
                 "team_home_away", "team_score", "opponent_team_id",
                 "opponent_team_score", "field_goals_attempted",
                 "offensive_rebounds", "turnovers", "free_throws_attempted")
@@ -89,8 +89,8 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   g$margin <- g$team_score - g$opponent_team_score
   g$win <- as.integer(g$margin > 0)
   g$close_game <- abs(g$margin) <= 5
-  g$team_key <- team_key(g$team_display_name)
-  g$opponent_key <- team_key(g$opponent_team_name)
+  g$team_key <- team_key(g$team_location)
+  g$opponent_key <- team_key(g$opponent_team_location)
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
 
   # Opponent-adjusted efficiency: iterative least-squares decomposition of
