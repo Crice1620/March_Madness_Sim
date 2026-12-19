@@ -229,8 +229,9 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
 # ---------------------------------------------------------------------------
 # Bracketology metrics from hoopR game-level team box scores
 # ---------------------------------------------------------------------------
-# These are transparent, game-derived résumé/performance proxies, not copies
-# of proprietary WAB/SOR/KPI or KenPom ratings.
+# These are transparent, game-derived résumé metrics. WAB follows the NCAA's
+# NET-45 reference-team concept, with expected-win probabilities estimated
+# from historical game outcomes, opponent NET ranks and game location.
 bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as_of_date) {
   required <- c("game_id", "game_date", "team_id",
                 "team_home_away", "team_score", "opponent_team_id",
