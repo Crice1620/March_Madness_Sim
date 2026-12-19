@@ -288,36 +288,51 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   invisible(path)
 }
 
-net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", net_date_tag, ".html"))
+net_raw_file <- file.path(daily_year_dir, paste0("ncaa_net_", net_date_tag, ".html"))
 hoopr_raw_file <- file.path(daily_year_dir, paste0("hoopr_team_box_", season_year, "_", date_tag, ".rds"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-# Bracketologists supplies NET and quadrant records. hoopR supplies the
-# underlying ESPN game-level team box scores used for all derived metrics.
-net_url <- paste0("https://bracketologists.com/date/", net_date_tag)
-download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
+# NCAA.com publishes the official daily NET table, including all 365 teams
+# and the official Q1-Q4 records. Cache the untouched page before parsing.
+net_url <- paste0(
+  "https://www.ncaa.com/rankings/basketball-men/d1/",
+  "ncaa-mens-basketball-net-rankings"
+)
+download_cached(net_url, net_raw_file, "NCAA men's NET/quadrant snapshot", 1000L)
 
 parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
+  m <- stringr::str_match(as.character(x), "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$")
   tibble(wins = suppressWarnings(as.numeric(m[, 2])),
          losses = suppressWarnings(as.numeric(m[, 3])))
 }
+
 net_page <- rvest::read_html(net_raw_file)
-net_rows <- rvest::html_elements(net_page, ".teamBarSmall")
-if (length(net_rows) < 300L) stop("Only ", length(net_rows), " teams parsed from current Bracketologists page.")
-net <- bind_rows(lapply(net_rows, function(row) {
-  get_text <- function(selector) {
-    node <- rvest::html_element(row, selector)
-    if (inherits(node, "xml_missing")) return(NA_character_)
-    rvest::html_text2(node)
-  }
-  records <- rvest::html_elements(row, ".teamRecordSmall") |> rvest::html_text2()
-  if (length(records) != 6L) stop("Unexpected quadrant-record layout.")
-  tibble(Team = get_text(".teamNameSmall"),
-         NET = suppressWarnings(as.numeric(get_text(".teamRankSmall"))),
-         Q1_Record = records[[2]], Q2_Record = records[[3]],
-         Q3_Record = records[[4]], Q4_Record = records[[5]])
-})) |> mutate(team_key = team_key(Team))
+net_tables <- rvest::html_elements(net_page, "table")
+if (!length(net_tables)) {
+  stop("NCAA NET page contained no HTML table. The download may be an error or verification page.")
+}
+net_table <- rvest::html_table(net_tables[[1]], convert = FALSE)
+names(net_table) <- tolower(gsub("[^a-z0-9]+", "_", names(net_table)))
+required_net_columns <- c("rank", "school", "quad_1", "quad_2", "quad_3", "quad_4")
+missing_net_columns <- setdiff(required_net_columns, names(net_table))
+if (length(missing_net_columns)) {
+  stop("NCAA NET table is missing expected columns: ",
+       paste(missing_net_columns, collapse = ", "),
+       ". The NCAA page layout may have changed.")
+}
+if (nrow(net_table) < 300L || nrow(net_table) > 400L) {
+  stop("NCAA NET table contained ", nrow(net_table),
+       " teams; expected approximately 365. Refusing to use an incomplete snapshot.")
+}
+net <- tibble(
+  Team = as.character(net_table$school),
+  NET = suppressWarnings(as.numeric(net_table$rank)),
+  Q1_Record = as.character(net_table$quad_1),
+  Q2_Record = as.character(net_table$quad_2),
+  Q3_Record = as.character(net_table$quad_3),
+  Q4_Record = as.character(net_table$quad_4)
+) |>
+  mutate(team_key = team_key(Team))
 for (q in c("Q1", "Q2", "Q3", "Q4")) {
   rec <- parse_record(net[[paste0(q, "_Record")]])
   net[[paste0(q, "_wins")]] <- rec$wins
@@ -325,8 +340,10 @@ for (q in c("Q1", "Q2", "Q3", "Q4")) {
   total <- rec$wins + rec$losses
   net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, 0)
 }
-if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key)) {
-  stop("Current Bracketologists snapshot has missing/duplicate NET or team data.")
+if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key) ||
+    anyNA(net$Q1_wins) || anyNA(net$Q2_wins) ||
+    anyNA(net$Q3_wins) || anyNA(net$Q4_wins)) {
+  stop("Current NCAA NET snapshot has missing/duplicate rankings, teams, or quadrant records.")
 }
 
 if (file.exists(hoopr_raw_file)) {
