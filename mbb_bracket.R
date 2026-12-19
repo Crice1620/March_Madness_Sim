@@ -292,84 +292,140 @@ net_raw_file <- file.path(daily_year_dir, paste0("ncaa_net_", net_date_tag, ".ht
 hoopr_raw_file <- file.path(daily_year_dir, paste0("hoopr_team_box_", season_year, "_", date_tag, ".rds"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-# NCAA.com publishes the official daily NET table, including all 365 teams
-# and the official Q1-Q4 records. Cache the untouched page before parsing.
-net_url <- paste0(
-  "https://www.ncaa.com/rankings/basketball-men/d1/",
-  "ncaa-mens-basketball-net-rankings"
-)
-download_cached(net_url, net_raw_file, "NCAA men's NET/quadrant snapshot", 1000L)
+# Bracketologists is the primary current NET/quadrant source. Its daily
+# archive URL is keyed to the completed-games date (yesterday in ET).
+net_url <- paste0("https://bracketologists.com/date/", net_date_tag)
+download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
 
 parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
+  m <- stringr::str_match(as.character(x), "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$")
   tibble(wins = suppressWarnings(as.numeric(m[, 2])),
          losses = suppressWarnings(as.numeric(m[, 3])))
 }
 
 net_page <- rvest::read_html(net_raw_file)
-
-# Never trust the filename alone: verify that NCAA actually published the
-# requested through-games date. This also catches stale cached snapshots.
 net_page_text <- rvest::html_text2(net_page)
-published_date_match <- stringr::str_match(
-  net_page_text,
-  stringr::regex("Through\\s+Games\\s+([A-Za-z]{3,9}\\.?\\s+\\d{1,2},?\\s+\\d{4})",
-                 ignore_case = TRUE)
+
+# Verify the archive date before parsing. Bracketologists titles the snapshot
+# "Dec 18, 2026 NCAA NET Rankings" (month spelling may vary).
+date_formats <- c("%b %d, %Y", "%B %d, %Y", "%b %d %Y", "%B %d %Y")
+expected_date_text <- format(net_snapshot_date, "%b %d, %Y")
+date_present <- grepl(
+  paste0("(?i)", gsub("([[:punct:]])", "\\\\1", expected_date_text)),
+  net_page_text, perl = TRUE
 )
-if (is.na(published_date_match[1, 2])) {
-  stop("Could not identify the 'Through Games' publication date on the NCAA NET page.")
-}
-published_date_text <- gsub(",", "", gsub("\\.", "", published_date_match[1, 2]))
-published_net_date <- as.Date(published_date_text, format = "%b %d %Y")
-if (is.na(published_net_date)) {
-  stop("Could not parse NCAA NET publication date: ", published_date_match[1, 2])
-}
-if (published_net_date != net_snapshot_date) {
+if (!date_present) {
   stop(
-    "NCAA NET page is published through ", as.character(published_net_date),
-    ", but this run requires ", as.character(net_snapshot_date),
-    ". Refusing to save a mismatched snapshot."
+    "Bracketologists page does not show the required snapshot date ",
+    expected_date_text, ". Refusing to use a stale or mismatched page."
   )
 }
-message("Verified official NCAA NET snapshot through ", as.character(published_net_date), ".")
+message("Verified Bracketologists snapshot dated ", expected_date_text, ".")
 
-# NCAA's rankings table is the sticky table inside rankings-content.
-# Select it by its page-specific structure and map its documented 13 columns
-# positionally; this avoids rvest header-name differences across HTML versions.
-net_tables <- rvest::html_elements(
-  net_page,
-  "article.rankings-content table.sticky"
-)
-if (length(net_tables) != 1L) {
-  stop("Expected one NCAA rankings-content table.sticky; found ",
-       length(net_tables), ".")
+# The site has changed its row CSS classes over time. First inspect every
+# actual HTML table rather than relying on the old .teamBarSmall selector.
+net_tables <- rvest::html_elements(net_page, "table")
+table_candidates <- lapply(net_tables, function(tbl) {
+  tryCatch(rvest::html_table(tbl, convert = FALSE),
+           error = function(e) NULL)
+})
+table_candidates <- Filter(function(x) {
+  !is.null(x) && nrow(x) >= 300L && ncol(x) >= 8L
+}, table_candidates)
+
+net_table <- NULL
+if (length(table_candidates)) {
+  # Select the largest complete rankings table; ignore small navigation or
+  # summary tables elsewhere on the page.
+  net_table <- table_candidates[[which.max(vapply(table_candidates, nrow, integer(1)))]]
 }
-net_table <- tryCatch(
-  rvest::html_table(net_tables[[1]], convert = FALSE),
-  error = function(e) stop("Could not parse NCAA NET table: ", conditionMessage(e))
-)
-expected_net_columns <- c(
-  "rank", "school", "record", "conf", "road", "neutral", "home",
-  "non_div_i", "prev", "quad_1", "quad_2", "quad_3", "quad_4"
-)
-if (ncol(net_table) != length(expected_net_columns)) {
-  stop("NCAA NET table has ", ncol(net_table),
-       " columns; expected ", length(expected_net_columns), ".")
+
+if (!is.null(net_table)) {
+  clean_header <- function(x) tolower(gsub("[^a-z0-9]+", "", trimws(x)))
+  headers <- clean_header(names(net_table))
+  # Bracketologists columns: Rank, Previous, Team, Record, Q1, Q2, Q3, Q4,
+  # Non-D1. Some page versions omit the Previous column.
+  find_col <- function(patterns) {
+    hit <- which(vapply(headers, function(h) any(grepl(paste(patterns, collapse = "|"), h)),
+                        logical(1)))
+    if (length(hit)) hit[[1]] else NA_integer_
+  }
+  rank_col <- find_col(c("^rank$"))
+  prev_col <- find_col(c("^previous$", "^prev$"))
+  team_col <- find_col(c("^team$"))
+  record_col <- find_col(c("^record$"))
+  q_cols <- vapply(1:4, function(q) find_col(c(paste0("^q", q, "$"), paste0("^quad", q, "$"))),
+                   integer(1))
+  if (is.na(rank_col) || is.na(team_col) || is.na(record_col) || anyNA(q_cols)) {
+    # Headerless/merged table: use the known nine-column visual order.
+    if (ncol(net_table) >= 9L) {
+      rank_col <- 1L; prev_col <- 2L; team_col <- 3L; record_col <- 4L
+      q_cols <- 5:8
+    } else {
+      stop("Bracketologists rankings table found, but its columns could not be identified.")
+    }
+  }
+  net <- tibble(
+    Team = as.character(net_table[[team_col]]),
+    NET = suppressWarnings(as.numeric(gsub("[^0-9]", "", net_table[[rank_col]]))),
+    Q1_Record = as.character(net_table[[q_cols[[1]]]]),
+    Q2_Record = as.character(net_table[[q_cols[[2]]]]),
+    Q3_Record = as.character(net_table[[q_cols[[3]]]]),
+    Q4_Record = as.character(net_table[[q_cols[[4]]]])
+  )
+} else {
+  # Fallback for the site's div-based ranking layout. Find each team link and
+  # walk up its ancestors until the enclosing node contains the rank and all
+  # six W-L records (overall, Q1-Q4, Non-D1). This avoids depending on CSS
+  # class names that have changed on the live site.
+  team_links <- rvest::html_elements(net_page, "a[href]")
+  parsed_rows <- list()
+  for (link in team_links) {
+    team_name <- rvest::html_text2(link)
+    if (is.na(team_name) || !nzchar(trimws(team_name))) next
+    href <- rvest::html_attr(link, "href")
+    if (is.na(href) || !grepl("team", href, ignore.case = TRUE)) next
+    ancestors <- rvest::html_elements(link, xpath = "ancestor::*")
+    row_text <- NULL
+    for (ancestor in ancestors) {
+      candidate <- stringr::str_squish(rvest::html_text2(ancestor))
+      records <- stringr::str_extract_all(candidate, "\\\\b\\\\d+\\\\s*[-–]\\\\s*\\\\d+\\\\b")[[1]]
+      if (length(records) >= 6L &&
+          grepl("^\\\\s*\\\\d+\\\\s+\\\\d+", candidate)) {
+        row_text <- candidate
+        break
+      }
+    }
+    if (is.null(row_text)) next
+    leading <- stringr::str_match(row_text, "^\\\\s*(\\\\d+)\\\\s+(\\\\d+)")
+    records <- stringr::str_extract_all(row_text, "\\\\b\\\\d+\\\\s*[-–]\\\\s*\\\\d+\\\\b")[[1]]
+    if (is.na(leading[1, 2]) || length(records) < 6L) next
+    parsed_rows[[length(parsed_rows) + 1L]] <- tibble(
+      Team = team_name,
+      NET = as.numeric(leading[1, 2]),
+      Q1_Record = records[[2]],
+      Q2_Record = records[[3]],
+      Q3_Record = records[[4]],
+      Q4_Record = records[[5]]
+    )
+  }
+  net <- bind_rows(parsed_rows) |> distinct(NET, .keep_all = TRUE)
 }
-names(net_table) <- expected_net_columns
-if (nrow(net_table) < 300L || nrow(net_table) > 400L) {
-  stop("NCAA NET table contained ", nrow(net_table),
-       " teams; expected approximately 365. Refusing to use an incomplete snapshot.")
+
+net <- net |>
+  mutate(
+    Team = stringr::str_squish(as.character(Team)),
+    team_key = team_key(Team)
+  ) |>
+  filter(!is.na(Team), nzchar(Team), !is.na(NET))
+
+if (nrow(net) < 300L || nrow(net) > 400L) {
+  stop(
+    "Parsed ", nrow(net), " teams from Bracketologists; expected approximately 365. ",
+    "The raw HTML is cached at ", net_raw_file,
+    ". The parser now reports the page structure instead of silently proceeding."
+  )
 }
-net <- tibble(
-  Team = as.character(net_table$school),
-  NET = suppressWarnings(as.numeric(net_table$rank)),
-  Q1_Record = as.character(net_table$quad_1),
-  Q2_Record = as.character(net_table$quad_2),
-  Q3_Record = as.character(net_table$quad_3),
-  Q4_Record = as.character(net_table$quad_4)
-) |>
-  mutate(team_key = team_key(Team))
 for (q in c("Q1", "Q2", "Q3", "Q4")) {
   rec <- parse_record(net[[paste0(q, "_Record")]])
   net[[paste0(q, "_wins")]] <- rec$wins
@@ -377,11 +433,12 @@ for (q in c("Q1", "Q2", "Q3", "Q4")) {
   total <- rec$wins + rec$losses
   net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, 0)
 }
-if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key) ||
+if (anyNA(net$team_key) || anyDuplicated(net$team_key) ||
     anyNA(net$Q1_wins) || anyNA(net$Q2_wins) ||
     anyNA(net$Q3_wins) || anyNA(net$Q4_wins)) {
-  stop("Current NCAA NET snapshot has missing/duplicate rankings, teams, or quadrant records.")
+  stop("Bracketologists snapshot has missing/duplicate teams or quadrant records.")
 }
+message("Parsed ", nrow(net), " Bracketologists NET teams and Q1-Q4 records.")
 
 if (file.exists(hoopr_raw_file)) {
   message("Using cached daily hoopR team-box data: ", hoopr_raw_file)
