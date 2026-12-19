@@ -15,7 +15,7 @@
 options(stringsAsFactors = FALSE)
 
 packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite",
-              "httr2", "rvest", "arrow")
+              "httr2", "rvest", "arrow", "pdftools")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
@@ -51,11 +51,16 @@ for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
 }
 
-# Selection Sunday dates are calendar facts, not a fixed "second Sunday"
-# rule (the date varies by tournament year). Add the announced date here when
-# the NCAA publishes a future tournament calendar. The workflow automatically
-# includes every tournament whose Selection Sunday has already occurred.
-selection_calendar <- tibble(
+# ---------------------------------------------------------------------------
+# SELECTION SUNDAY CALENDAR — EASY MANUAL FALLBACK / OVERRIDES
+# ---------------------------------------------------------------------------
+# Normally the workflow discovers the date from the NCAA's official annual
+# Division I Championships Automatic Qualification memo. If that source is
+# unavailable or its format changes, add/update the year below and rerun.
+#
+# Only edit this table when automatic discovery fails. Keep one row per year.
+# Example: 2028L, "2028-03-12"
+selection_calendar_overrides <- tibble(
   tournament_year = c(2019L, 2021L, 2022L, 2023L, 2024L, 2025L, 2026L, 2027L),
   selection_date = as.Date(c(
     "2019-03-17", "2021-03-14", "2022-03-13",
@@ -64,15 +69,124 @@ selection_calendar <- tibble(
   ))
 )
 
+selection_calendar_cache_dir <- file.path(raw_dir, "selection_calendar")
+dir.create(selection_calendar_cache_dir, recursive = TRUE, showWarnings = FALSE)
+
+# The NCAA memo uses the academic-year label immediately preceding the
+# tournament year (e.g. 2027-28 for the 2028 tournament).
+discover_selection_date <- function(tournament_year) {
+  tournament_year <- as.integer(tournament_year)
+  academic_year <- paste0(tournament_year - 1L, "-", substr(tournament_year, 3L, 4L))
+  pdf_url <- paste0(
+    "https://ncaaorg.s3.amazonaws.com/championships/resources/d1/",
+    academic_year, "D1Champ_AQMemo.pdf"
+  )
+  pdf_file <- file.path(
+    selection_calendar_cache_dir,
+    paste0("ncaa_AQ_memo_", tournament_year, ".pdf")
+  )
+
+  tryCatch({
+    if (!file.exists(pdf_file) || file.info(pdf_file)$size < 10000L) {
+      message("Discovering Selection Sunday for ", tournament_year,
+              " from the official NCAA calendar...")
+      download_cached(pdf_url, pdf_file, min_bytes = 10000L)
+    } else {
+      message("Using cached NCAA calendar memo: ", pdf_file)
+    }
+
+    memo_text <- paste(pdftools::pdf_text(pdf_file), collapse = " ")
+    memo_text <- stringr::str_squish(memo_text)
+    date_match <- stringr::str_match(
+      memo_text,
+      regex("Men.?s Basketball\\s+([A-Z][a-z]+\\.?\\s+\\d{1,2},\\s+\\d{4})",
+            ignore_case = TRUE)
+    )
+
+    if (is.na(date_match[1, 2])) {
+      stop("Could not find the Men's Basketball selection date in the NCAA memo.")
+    }
+
+    selection_date <- as.Date(date_match[1, 2], format = "%B %d, %Y")
+    if (is.na(selection_date)) {
+      selection_date <- as.Date(date_match[1, 2], format = "%b. %d, %Y")
+    }
+    if (is.na(selection_date) ||
+        as.integer(format(selection_date, "%Y")) != tournament_year ||
+        weekdays(selection_date) != "Sunday" ||
+        as.integer(format(selection_date, "%m")) != 3L) {
+      stop("NCAA memo returned an invalid Selection Sunday date: ",
+           date_match[1, 2])
+    }
+
+    selection_date
+  }, error = function(e) {
+    message("Automatic Selection Sunday lookup failed for ", tournament_year,
+            ": ", conditionMessage(e))
+    as.Date(NA)
+  })
+}
+
+current_year_et <- as.integer(format(
+  as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d")), "%Y"
+))
+
+# Discover dates for the current and next tournament years. A future date is
+# retained in the calendar but only processed after Selection Sunday passes.
+years_to_check <- seq.int(2019L, current_year_et + 1L)
+auto_rows <- lapply(years_to_check, function(yr) {
+  if (yr %in% selection_calendar_overrides$tournament_year) return(NULL)
+  discovered <- discover_selection_date(yr)
+  if (is.na(discovered)) return(NULL)
+  tibble(tournament_year = yr, selection_date = discovered)
+}) |>
+  bind_rows()
+
+selection_calendar <- bind_rows(
+  selection_calendar_overrides,
+  auto_rows
+) |>
+  arrange(tournament_year) |>
+  distinct(tournament_year, .keep_all = TRUE)
+
+# Save the resolved calendar for easy inspection and recovery.
+write_csv(
+  selection_calendar,
+  file.path(selection_calendar_cache_dir, "selection_sunday_dates.csv")
+)
+
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
 selection_dates <- selection_calendar |>
   filter(selection_date <= today_et) |>
   arrange(tournament_year)
 
 if (!nrow(selection_dates)) {
-  stop("No completed tournament seasons are available in selection_calendar.")
+  stop(
+    "No completed tournament seasons are available. If NCAA date discovery ",
+    "failed, add the date to selection_calendar_overrides near the top of ",
+    "historical_bracketology.R and rerun."
+  )
 }
 
+# Fail loudly if the upcoming/current year could not be discovered and has no
+# manual fallback. This avoids silently training without a newly completed year.
+latest_expected_year <- if (today_et >= as.Date(paste0(current_year_et, "-03-01"))) {
+  current_year_et
+} else {
+  current_year_et - 1L
+}
+if (latest_expected_year >= 2027L &&
+    !latest_expected_year %in% selection_calendar$tournament_year &&
+    today_et > as.Date(paste0(latest_expected_year, "-03-01"))) {
+  stop(
+    "Could not determine Selection Sunday for ", latest_expected_year,
+    ". Add one row to selection_calendar_overrides near the top of ",
+    "historical_bracketology.R (date format YYYY-MM-DD), then rerun."
+  )
+}
+
+message("Resolved Selection Sunday calendar:")
+print(selection_calendar, n = Inf)
 message(
   "Historical tournament seasons to process: ",
   paste(selection_dates$tournament_year, collapse = ", ")
