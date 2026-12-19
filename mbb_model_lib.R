@@ -115,23 +115,33 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   # mascot field in some ESPN directory seasons is abbreviated/inconsistent.
   # Resolve against the canonical school display name instead of mascot text.
   add_school_alias <- function(source_names, school_pattern) {
-    rows <- which(grepl(school_pattern, canonical, ignore.case = TRUE))
+    # Search every available ESPN directory name field, not only display_name.
+    # In some hoopR seasons display_name is abbreviated while location/team
+    # retain the full school name.
+    search_fields <- intersect(
+      c("display_name", "location", "team", "short_name", "name"),
+      names(d)
+    )
+    school_rows <- Reduce(
+      `|`,
+      lapply(search_fields, function(field) {
+        grepl(school_pattern, as.character(d[[field]]), ignore.case = TRUE)
+      })
+    )
+    rows <- which(school_rows & !is.na(canonical) & nzchar(canonical))
     targets <- unique(canonical[rows])
     if (length(targets) == 1L) {
       alias_map[team_key(source_names)] <<- targets
+    } else {
+      warning(
+        "Could not uniquely resolve ESPN directory school alias for ",
+        paste(source_names, collapse = ", "),
+        "; matching canonical targets: ",
+        paste(targets, collapse = " | ")
+      )
     }
     invisible(NULL)
   }
-  add_school_alias(
-    c("Appalachian State Mountaineers", "Appalachian St Mountaineers",
-      "Appalachian St", "Appalachian State", "App State"),
-    "appalachian"
-  )
-  add_school_alias(
-    c("San Jose State Spartans", "San Jose St Spartans",
-      "San Jose St", "San Jose State", "SJSU"),
-    "san jose"
-  )
 
   add_directory_alias(c("Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
   add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
