@@ -550,6 +550,8 @@ for (i in seq_len(nrow(selection_dates))) {
   net <- get_net_snapshot(yr, sel_date)
   torvik <- get_torvik_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
+  canonical_names_all[[as.character(yr)]] <- torvik |>
+    transmute(tournament_year = yr, torvik_team, torvik_key = team_key)
 
   # Bracketologists and NCAA labels include mascots in some years, while
   # Torvik generally uses school names only. Resolve both against Torvik's
@@ -587,7 +589,7 @@ for (i in seq_len(nrow(selection_dates))) {
       cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
       cleaned <- gsub("[’']", "", cleaned)
       cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
-      tokens <- strsplit(trimws(gsub("\\\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+      tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
       candidates <- vapply(seq_along(tokens), function(n) {
         team_key(paste(tokens[seq_len(n)], collapse = " "))
       }, character(1))
@@ -601,9 +603,6 @@ for (i in seq_len(nrow(selection_dates))) {
       bind_rows()
 
     resolution_debug_all[[as.character(yr)]] <- debug_rows
-    canonical_names_all[[as.character(yr)]] <- torvik |>
-      transmute(tournament_year = yr, torvik_team, torvik_key = team_key)
-
     message("Team-name resolution issues found for ", yr, ":")
     print(debug_rows)
     next
