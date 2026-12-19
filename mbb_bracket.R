@@ -1,8 +1,8 @@
 source("mbb_model_lib.R")
 # Daily NCAA bracketology using the same sources as historical training.
-# Bracketologists supplies NET and Q1-Q4 records; hoopR game-level box scores
-# supply opponent-adjusted efficiency and game-derived résumé metrics. Both
-# quadrant counts AND win percentages are included in selection and seeding.
+# The official NCAA NET page supplies NET rankings and Q1-Q4 records; hoopR
+# game-level box scores supply opponent-adjusted efficiency and game-derived
+# résumé metrics. Both quadrant counts AND win percentages are included.
 
 options(stringsAsFactors = FALSE)
 
@@ -38,8 +38,8 @@ month_now <- as.integer(format(today_et, "%m"))
 season_year <- if (month_now >= 11L) year_now + 1L else year_now
 season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
 date_tag <- format(today_et, "%Y-%m-%d")
-# Bracketologists dates represent games completed THROUGH that date, so the
-# current day uses the previous calendar day NET/quadrant snapshot.
+# The NCAA NET page is published through completed games. Use the previous
+# calendar day so the daily NET/quadrant snapshot aligns with the game metrics.
 net_snapshot_date <- today_et - 1L
 net_date_tag <- format(net_snapshot_date, "%Y-%m-%d")
 
@@ -307,6 +307,32 @@ parse_record <- function(x) {
 }
 
 net_page <- rvest::read_html(net_raw_file)
+
+# Never trust the filename alone: verify that NCAA actually published the
+# requested through-games date. This also catches stale cached snapshots.
+net_page_text <- rvest::html_text2(net_page)
+published_date_match <- stringr::str_match(
+  net_page_text,
+  stringr::regex("Through\\s+Games\\s+([A-Za-z]{3,9}\\.?\\s+\\d{1,2},?\\s+\\d{4})",
+                 ignore_case = TRUE)
+)
+if (is.na(published_date_match[1, 2])) {
+  stop("Could not identify the 'Through Games' publication date on the NCAA NET page.")
+}
+published_date_text <- gsub(",", "", gsub("\\.", "", published_date_match[1, 2]))
+published_net_date <- as.Date(published_date_text, format = "%b %d %Y")
+if (is.na(published_net_date)) {
+  stop("Could not parse NCAA NET publication date: ", published_date_match[1, 2])
+}
+if (published_net_date != net_snapshot_date) {
+  stop(
+    "NCAA NET page is published through ", as.character(published_net_date),
+    ", but this run requires ", as.character(net_snapshot_date),
+    ". Refusing to save a mismatched snapshot."
+  )
+}
+message("Verified official NCAA NET snapshot through ", as.character(published_net_date), ".")
+
 net_tables <- rvest::html_elements(net_page, "table")
 if (!length(net_tables)) {
   stop("NCAA NET page contained no HTML table. The download may be an error or verification page.")
@@ -784,7 +810,7 @@ jsonlite::write_json(
     raw_net_file = net_raw_file,
     raw_hoopr_file = hoopr_raw_file,
     raw_espn_standings_file = standings_raw_file,
-    source = "Bracketologists current-date NET/quadrant snapshot + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+    source = "Official NCAA NET rankings and Q1-Q4 records (publication date verified) + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
     automatic_qualifier_method = "Best available conference record, with game-derived efficiency and résumé tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
@@ -804,7 +830,7 @@ jsonlite::write_json(
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | snapshot: ", date_tag)
-message("Raw Bracketologists snapshot: ", net_raw_file)
+message("Official NCAA NET snapshot through ", net_date_tag, ": ", net_raw_file)
 message("Raw hoopR team-box data: ", hoopr_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
