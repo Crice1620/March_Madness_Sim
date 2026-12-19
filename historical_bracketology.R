@@ -575,9 +575,10 @@ for (i in seq_len(nrow(selection_dates))) {
   # hoopR school names are the canonical join keys. NET/Bracket
   # sources may include mascots, so resolve both external sources against
   # the same hoopR-derived key set used by the game metrics.
-  canonical_keys <- unique(hoop_metrics$team_key)
-  net$team_key <- resolve_team_keys(net$Team, canonical_keys)
-  labels$team_key <- resolve_team_keys(labels$label_team, canonical_keys)
+  team_directory <- attr(hoop_metrics, "espn_team_directory")
+  if (is.null(team_directory)) stop("ESPN team directory was not retained for ", yr, ".")
+  net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
+  labels$team_key <- resolve_espn_team_keys(labels$label_team, team_directory)
 
   if (anyNA(net$team_key) || anyNA(labels$team_key) ||
       anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
