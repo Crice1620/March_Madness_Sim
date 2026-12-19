@@ -372,33 +372,51 @@ if (!is.null(net_table)) {
     Q4_Record = as.character(net_table[[q_cols[[4]]]])
   )
 } else {
-  # Fallback for the site's div-based ranking layout. Find each team link and
-  # walk up its ancestors until the enclosing node contains the rank and all
-  # six W-L records (overall, Q1-Q4, Non-D1). This avoids depending on CSS
-  # class names that have changed on the live site.
-  team_links <- rvest::html_elements(net_page, "a[href]")
-  parsed_rows <- list()
-  for (link in team_links) {
-    team_name <- rvest::html_text2(link)
-    if (is.na(team_name) || !nzchar(trimws(team_name))) next
-    href <- rvest::html_attr(link, "href")
-    if (is.na(href) || !grepl("team", href, ignore.case = TRUE)) next
-    ancestors <- rvest::html_elements(link, xpath = "ancestor::*")
+  # The rankings are all present in this single snapshot. Do not request or
+  # parse individual team pages. Restrict parsing to team links, then inspect
+  # only a short chain of parent containers (the previous all-ancestor search
+  # repeatedly traversed large portions of the DOM and could take minutes).
+  message("No full rankings table found; parsing team rows from the snapshot HTML...")
+  team_links <- rvest::html_elements(net_page, "a[href*='team']")
+  parsed_rows <- vector("list", length(team_links))
+
+  for (i in seq_along(team_links)) {
+    link <- team_links[[i]]
+    team_name <- stringr::str_squish(rvest::html_text2(link))
+    if (is.na(team_name) || !nzchar(team_name)) next
+
+    node <- link
     row_text <- NULL
-    for (ancestor in ancestors) {
-      candidate <- stringr::str_squish(rvest::html_text2(ancestor))
-      records <- stringr::str_extract_all(candidate, "\\b\\d+\\s*[-–]\\s*\\d+\\b")[[1]]
+
+    # A ranking row is normally the link's parent or a nearby wrapper.
+    # Six levels is a hard limit so malformed markup cannot cause a page-wide
+    # ancestor traversal.
+    for (depth in seq_len(6L)) {
+      node <- rvest::html_element(node, xpath = "..")
+      if (length(node) == 0L || inherits(node, "xml_missing")) break
+
+      candidate <- stringr::str_squish(rvest::html_text2(node))
+      records <- stringr::str_extract_all(
+        candidate, "\\b\\d+\\s*[-–]\\s*\\d+\\b"
+      )[[1]]
+
       if (length(records) >= 6L &&
           grepl("^\\s*\\d+\\s+\\d+", candidate)) {
         row_text <- candidate
         break
       }
     }
+
     if (is.null(row_text)) next
+
     leading <- stringr::str_match(row_text, "^\\s*(\\d+)\\s+(\\d+)")
-    records <- stringr::str_extract_all(row_text, "\\b\\d+\\s*[-–]\\s*\\d+\\b")[[1]]
+    records <- stringr::str_extract_all(
+      row_text, "\\b\\d+\\s*[-–]\\s*\\d+\\b"
+    )[[1]]
+
     if (is.na(leading[1, 2]) || length(records) < 6L) next
-    parsed_rows[[length(parsed_rows) + 1L]] <- tibble(
+
+    parsed_rows[[i]] <- tibble(
       Team = team_name,
       NET = as.numeric(leading[1, 2]),
       Q1_Record = records[[2]],
@@ -406,7 +424,12 @@ if (!is.null(net_table)) {
       Q3_Record = records[[4]],
       Q4_Record = records[[5]]
     )
+
+    if (i %% 50L == 0L) {
+      message("Checked ", i, " of ", length(team_links), " team links...")
+    }
   }
+
   net <- bind_rows(parsed_rows) |> distinct(NET, .keep_all = TRUE)
 }
 
