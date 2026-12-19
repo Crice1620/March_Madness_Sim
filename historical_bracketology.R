@@ -230,7 +230,14 @@ team_key <- function(x) {
     "queens" = "queens university of charlotte",
     "queens nc" = "queens university of charlotte",
     "queens north carolina" = "queens university of charlotte",
-    "saint francis u" = "saint francis university"
+    "saint francis u" = "saint francis university",
+    "pennsylvania" = "penn",
+    "ualbany" = "albany",
+    "ut martin" = "tennessee martin",
+    "st peters" = "saint peters",
+    "se missouri state" = "southeast missouri",
+    "md eastern shore" = "maryland eastern shore",
+    "saint francis bkn" = "st francis brooklyn",
   )
   idx <- match(x, names(aliases))
   x[!is.na(idx)] <- unname(aliases[idx[!is.na(idx)]])
@@ -486,6 +493,30 @@ get_torvik_snapshot <- function(year, selection_date) {
   dat
 }
 
+
+# Resolve school-plus-mascot names against the actual Torvik school-name list.
+# The longest matching school-name prefix is used; this avoids treating mascots
+# as part of the school name and still supports source-specific aliases.
+resolve_team_keys <- function(team_names, canonical_keys) {
+  vapply(team_names, function(team_name) {
+    if (is.na(team_name) || !nzchar(team_name)) return(NA_character_)
+
+    cleaned <- tolower(as.character(team_name))
+    cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
+    cleaned <- gsub("[’']", "", cleaned)
+    cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
+    tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+
+    candidates <- vapply(seq_along(tokens), function(n) {
+      team_key(paste(tokens[seq_len(n)], collapse = " "))
+    }, character(1))
+
+    hits <- candidates[candidates %in% canonical_keys]
+    if (!length(hits)) return(NA_character_)
+    hits[[which.max(nchar(hits))]]
+  }, character(1))
+}
+
 # ---------------------------------------------------------------------------
 # 6. Build and validate season datasets
 # ---------------------------------------------------------------------------
@@ -506,6 +537,27 @@ for (i in seq_len(nrow(selection_dates))) {
   net <- get_net_snapshot(yr, sel_date)
   torvik <- get_torvik_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
+
+  # Bracketologists and NCAA labels include mascots in some years, while
+  # Torvik generally uses school names only. Resolve both against Torvik's
+  # actual team list before attempting joins.
+  canonical_keys <- unique(torvik$team_key)
+  net$team_key <- resolve_team_keys(net$Team, canonical_keys)
+  labels$team_key <- resolve_team_keys(labels$Team, canonical_keys)
+
+  if (anyNA(net$team_key) || anyNA(labels$team_key) ||
+      anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
+    unresolved <- bind_rows(
+      tibble(source = "Bracketologists", source_team = net$Team,
+             team_key = net$team_key) |> filter(is.na(team_key)),
+      tibble(source = "NCAA", source_team = labels$Team,
+             team_key = labels$team_key) |> filter(is.na(team_key))
+    ) |>
+      mutate(tournament_year = yr, .before = 1)
+    write_csv(unresolved, file.path(processed_dir, "unresolved_team_names.csv"))
+    stop("Team-name resolution failed for ", yr,
+         ". Review data/bracketology/historical/processed/unresolved_team_names.csv.")
+  }
 
   # Require exact agreement between the two D-I predictor sources.
   net_only <- anti_join(net, torvik, by = "team_key") |>
