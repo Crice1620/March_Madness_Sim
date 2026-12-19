@@ -93,6 +93,28 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   aliases <- aliases |> dplyr::inner_join(counts |> dplyr::filter(n == 1L), by = "alias")
   alias_map <- stats::setNames(aliases$canonical, aliases$alias)
 
+  # ESPN's historical directory has several abbreviated school names that
+  # collide under prefix matching. Resolve these using the directory mascot
+  # plus a school-specific discriminator, then register the source spellings.
+  add_directory_alias <- function(source_names, mascot_name, school_pattern = NULL) {
+    if (!"mascot" %in% names(d)) return(invisible(NULL))
+    mascot_key <- team_key(mascot_name)
+    rows <- which(team_key(d$mascot) == mascot_key)
+    if (!is.null(school_pattern)) {
+      rows <- rows[grepl(school_pattern, canonical[rows], fixed = TRUE)]
+    }
+    targets <- unique(canonical[rows])
+    if (length(targets) == 1L) {
+      alias_map[team_key(source_names)] <<- targets
+    }
+    invisible(NULL)
+  }
+  add_directory_alias(c("Seattle Redhawks", "Seattle U Redhawks"), "Redhawks", "seattle")
+  add_directory_alias(c("Appalachian State Mountaineers", "Appalachian St Mountaineers", "Appalachian St"), "Mountaineers", "appalachian")
+  add_directory_alias(c("San Jose State Spartans", "San Jose St Spartans", "San Jose St"), "Spartans", "san jose")
+  add_directory_alias(c("Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
+  add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
+
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
     cleaned <- tolower(trimws(as.character(nm)))
