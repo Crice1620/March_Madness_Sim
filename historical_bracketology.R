@@ -667,7 +667,7 @@ for (i in seq_len(nrow(selection_dates))) {
     ) |>
     arrange(NET)
 
-  if (nrow(merged) != nrow(net) || nrow(merged) != nrow(torvik)) {
+  if (nrow(merged) != nrow(net) || nrow(merged) != nrow(hoop_metrics)) {
     stop("Merged row count does not match both predictor sources for ", yr, ".")
   }
   expected_tournament_teams <- if (as.integer(yr) >= 2027L) 76L else 68L
@@ -708,7 +708,7 @@ if (length(resolution_failures) || length(join_failures)) {
   write_csv(debug_all,
             file.path(processed_dir, "team_resolution_debug.csv"))
   write_csv(canonical_all,
-            file.path(processed_dir, "torvik_canonical_names.csv"))
+            file.path(processed_dir, "hoopr_canonical_names.csv"))
 
   message("")
   message("============================================================")
