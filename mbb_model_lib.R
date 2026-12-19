@@ -92,6 +92,10 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   g$team_key <- resolve_team_keys(team_key(g$team_location), unique(net_snapshot$team_key))
   g$opponent_key <- resolve_team_keys(team_key(g$opponent_team_location), unique(net_snapshot$team_key))
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
+  if (!nrow(g)) {
+    stop("No hoopR games matched the NET team list on or before ",
+         as.Date(as_of_date), ". Check the 2019 team-name crosswalk.")
+  }
 
   # Opponent-adjusted efficiency: iterative least-squares decomposition of
   # observed game efficiency into team offense, opponent defense and venue.
