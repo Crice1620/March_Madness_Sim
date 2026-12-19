@@ -390,10 +390,11 @@ get_ncaa_labels <- function(year) {
   payload <- jsonlite::fromJSON(raw_file, simplifyVector = FALSE)
   labels <- extract_bracket_teams(payload)
 
-  if (nrow(labels) != 68L) {
+  expected_teams <- if (as.integer(year) >= 2027L) 76L else 68L
+  if (nrow(labels) != expected_teams) {
     stop(
       "NCAA bracket parser returned ", nrow(labels), " unique teams for ",
-      year, "; expected 68. Raw JSON is cached at ", raw_file,
+      year, "; expected ", expected_teams, ". Raw JSON is cached at ", raw_file,
       ". Fix the parser and rerun; the source will not be downloaded again."
     )
   }
