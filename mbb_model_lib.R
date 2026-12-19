@@ -208,6 +208,40 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     c(display_name = "san jose", mascot = "spartan")
   )
 
+  # NCAA NET uses compact school abbreviations that differ from ESPN's
+  # directory labels. Resolve these against the full directory text, requiring
+  # exactly one matching ESPN school. Also explicitly disambiguate schools
+  # whose shared prefixes/aliases can otherwise collide.
+  ncaa_directory_aliases <- list(
+    c("NIU", "northern illinois"),
+    c("Western Mich.", "western michigan"),
+    c("Eastern Mich.", "eastern michigan"),
+    c("Northern Ariz.", "northern arizona"),
+    c("Col. of Charleston", "college of charleston"),
+    c("A&M-Corpus Christi", "corpus christi"),
+    c("Western Caro.", "western carolina"),
+    c("N.C. A&T", "north carolina a and t"),
+    c("Central Mich.", "central michigan"),
+    c("UNI", "northern iowa"),
+    c("Southeastern La.", "southeastern louisiana"),
+    c("West Ga.", "west georgia"),
+    c("Central Conn. St.", "central connecticut"),
+    c("UIW", "incarnate word"),
+    c("Western Ill.", "western illinois"),
+    c("N.C. Central", "north carolina central"),
+    c("Eastern Ill.", "eastern illinois"),
+    c("UMES", "maryland eastern shore"),
+    c("Ark.-Pine Bluff", "arkansas pine bluff"),
+    c("Ole Miss", "ole miss"),
+    c("Southern Ill.", "southern illinois"),
+    c("Southern Ind.", "southern indiana"),
+    c("Southern U.", "southern university"),
+    c("Mississippi Val.", "mississippi valley")
+  )
+  for (entry in ncaa_directory_aliases) {
+    force_school_alias(entry[[1]], entry[[2]])
+  }
+
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
     cleaned <- tolower(trimws(as.character(nm)))
