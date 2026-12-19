@@ -151,6 +151,16 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   add_directory_alias(c("Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
   add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
 
+  # Resolve school-name collisions/abbreviations through the ESPN directory.
+  # These are directory-derived mappings, not hard-coded canonical team IDs.
+  add_school_alias(
+    c("Appalachian State Mountaineers", "Appalachian St."),
+    "appalachian"
+  )
+  add_school_alias("San Jose State Spartans", "san jose")
+  add_school_alias("Ohio State Buckeyes", "ohio state")
+  add_school_alias("Kent State Golden Flashes", "kent state")
+
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
     cleaned <- tolower(trimws(as.character(nm)))
