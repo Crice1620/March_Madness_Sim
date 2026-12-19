@@ -334,6 +334,20 @@ if (file.exists(hoopr_raw_file)) {
   if (is.null(team_box) || !nrow(team_box)) stop("hoopR returned no team-box rows.")
   saveRDS(team_box, hoopr_raw_file)
 }
+team_directory_file <- file.path(
+  daily_year_dir, paste0("hoopr_team_directory_", season_year, ".rds")
+)
+if (file.exists(team_directory_file)) {
+  message("Using cached hoopR ESPN team directory: ", team_directory_file)
+  team_directory <- readRDS(team_directory_file)
+} else {
+  message("Downloading hoopR ESPN team directory for ", season_year, "...")
+  team_directory <- hoopR::espn_mbb_teams(year = as.integer(season_year))
+  if (is.null(team_directory) || !nrow(team_directory)) {
+    stop("hoopR returned no ESPN team directory.")
+  }
+  saveRDS(team_directory, team_directory_file)
+}
 resolve_team_keys <- function(team_names, canonical_keys) {
   vapply(team_names, function(team_name) {
     if (is.na(team_name) || !nzchar(team_name)) return(NA_character_)
@@ -343,7 +357,9 @@ resolve_team_keys <- function(team_names, canonical_keys) {
     if (!length(hits)) NA_character_ else candidates[[max(hits)]]
   }, character(1))
 }
-hoop_metrics <- bracketology_team_metrics(team_box, net, net_snapshot_date)
+hoop_metrics <- bracketology_team_metrics(
+  team_box, team_directory, net, net_snapshot_date
+)
 hoop_metrics$team_key <- resolve_team_keys(hoop_metrics$team_key, unique(net$team_key))
 if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
     anyDuplicated(hoop_metrics$team_key)) {
