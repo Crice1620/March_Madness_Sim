@@ -120,23 +120,14 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   # mascot field in some ESPN directory seasons is abbreviated/inconsistent.
   # Resolve against the canonical school display name instead of mascot text.
   add_school_alias <- function(source_names, school_pattern) {
-    # Search every available ESPN directory name field, not only display_name.
-    # In some hoopR seasons display_name is abbreviated while location/team
-    # retain the full school name.
-    search_fields <- intersect(
-      c("display_name", "location", "team", "short_name", "name"),
-      names(d)
-    )
-    school_rows <- Reduce(
-      `|`,
-      lapply(search_fields, function(field) {
-        grepl(school_pattern, as.character(d[[field]]), ignore.case = TRUE)
-      })
-    )
-    rows <- which(school_rows & !is.na(canonical) & nzchar(canonical))
-    targets <- unique(canonical[rows])
+    # Search the normalized canonical ESPN display names directly. This avoids
+    # NA values and inconsistent abbreviations in the auxiliary directory fields.
+    hit <- !is.na(canonical) &
+      grepl(school_pattern, canonical, fixed = TRUE)
+    targets <- unique(canonical[hit & nzchar(canonical)])
     if (length(targets) == 1L) {
-      alias_map[team_key(source_names)] <<- targets
+      source_keys <- team_key(source_names)
+      alias_map[source_keys] <<- rep(targets, length(source_keys))
     } else {
       warning(
         "Could not uniquely resolve ESPN directory school alias for ",
