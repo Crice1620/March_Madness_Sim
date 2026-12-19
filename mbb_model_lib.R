@@ -145,9 +145,10 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   # Resolve school-name collisions/abbreviations through the ESPN directory.
   # Build explicit full-name aliases from the canonical display names. Do not
   # rely on the optional mascot/short_name fields: their contents vary by year.
+  # ESPN uses "App State Mountaineers", not "Appalachian State".
   add_school_alias(
     c("Appalachian State Mountaineers", "Appalachian St."),
-    "appalachian"
+    "app state"
   )
   add_school_alias("San Jose State Spartans", "san jose")
   add_school_alias(c("Ohio State Buckeyes", "Ohio St."), "ohio state")
@@ -210,6 +211,7 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
     cleaned <- tolower(trimws(as.character(nm)))
+    cleaned <- iconv(cleaned, from = "", to = "ASCII//TRANSLIT", sub = "")
     cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
     cleaned <- gsub("[’']", "", cleaned)
     tokens <- strsplit(trimws(gsub("[^a-z0-9]+", " ", cleaned)), " ", fixed = TRUE)[[1]]
