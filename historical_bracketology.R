@@ -3,7 +3,7 @@ source("mbb_model_lib.R")
 #
 # Predictors are sourced independently from the previous Team Sheets model:
 #   - NET + Q1/Q2/Q3/Q4 records: Bracketologists Selection Sunday pages
-#   - Adj OE, Adj DE, Barthag, WAB: Bart Torvik daily Parquet archive
+#   - Opponent-adjusted efficiency and game-derived résumé metrics: hoopR team box scores
 # Labels:
 #   - Actual selected teams and seeds: NCAA bracket API
 #
@@ -504,7 +504,7 @@ get_hoopr_snapshot <- function(year, selection_date, net_snapshot) {
 }
 
 
-# Resolve school-plus-mascot names against the actual Torvik school-name list.
+# Resolve school-plus-mascot names against the NET school-name list.
 # The longest matching school-name prefix is used; this avoids treating mascots
 # as part of the school name and still supports source-specific aliases.
 resolve_team_keys <- function(team_names, canonical_keys) {
@@ -556,7 +556,7 @@ for (i in seq_len(nrow(selection_dates))) {
   hoop_metrics <- get_hoopr_snapshot(yr, sel_date, net)
 
   # Bracketologists and NCAA labels include mascots in some years, while
-  # Torvik generally uses school names only. Resolve both against Torvik's
+  # hoopR generally uses school names only. Resolve both against Torvik's
   # actual team list before attempting joins.
   canonical_keys <- unique(net$team_key)
   net$team_key <- resolve_team_keys(net$Team, canonical_keys)
@@ -620,7 +620,7 @@ for (i in seq_len(nrow(selection_dates))) {
   if (nrow(unmatched)) {
     unmatched_rows[[as.character(yr)]] <- unmatched
     join_failures[[as.character(yr)]] <- unmatched
-    message("NET/Torvik join issues found for ", yr, ":")
+    message("NET/hoopR join issues found for ", yr, ":")
     print(unmatched, n = Inf)
     next
   }
@@ -640,7 +640,7 @@ for (i in seq_len(nrow(selection_dates))) {
     inner_join(
       hoop_metrics |> select(team_key, net_efficiency, sos_proxy, bubble_wab_proxy,
                               last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
-      by = c("tournament_year", "team_key")
+      by = "team_key"
     ) |>
     left_join(
       labels |> select(tournament_year, team_key, seed, selected),
@@ -687,7 +687,7 @@ if (length(join_failures)) {
   write_csv(unmatched_all,
             file.path(processed_dir, "unmatched_teams.csv"))
   message("")
-  message("NET/TORVIK JOIN ISSUES ACROSS ALL HISTORICAL SEASONS")
+  message("NET/HOOPR JOIN ISSUES ACROSS ALL HISTORICAL SEASONS")
   print(unmatched_all, n = Inf)
 }
 
