@@ -330,7 +330,9 @@ if (!date_present) {
     ". Refusing to use a stale or mismatched page."
   )
 }
-message("Verified Bracketologists snapshot dated ", format(net_snapshot_date, "%b %d, %Y"), ".")# The site has changed its row CSS classes over time. First inspect every
+message("Verified Bracketologists snapshot dated ", format(net_snapshot_date, "%b %d, %Y"), ".")
+
+# The site has changed its row CSS classes over time. First inspect every
 # actual HTML table rather than relying on the old .teamBarSmall selector.
 net_tables <- rvest::html_elements(net_page, "table")
 table_candidates <- lapply(net_tables, function(tbl) {
