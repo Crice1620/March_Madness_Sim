@@ -803,10 +803,14 @@ for (i in seq_len(nrow(selection_dates))) {
   if (nrow(merged) != nrow(net) || nrow(merged) != nrow(torvik)) {
     stop("Merged row count does not match both predictor sources for ", yr, ".")
   }
-  if (sum(merged$selected) != 68L ||
-      sum(!is.na(merged$seed)) != 68L ||
+  expected_tournament_teams <- if (as.integer(yr) >= 2027L) 76L else 68L
+  if (sum(merged$selected) != expected_tournament_teams ||
+      sum(!is.na(merged$seed)) != expected_tournament_teams ||
       anyNA(merged$seed[merged$selected == 1L])) {
-    stop("Historical tournament labels failed 68-team validation for ", yr, ".")
+    stop(
+      "Historical tournament labels failed ", expected_tournament_teams,
+      "-team validation for ", yr, "."
+    )
   }
   if (any(!is.na(merged$seed[merged$selected == 0L]))) {
     stop("A non-selected team unexpectedly has a seed in ", yr, ".")
