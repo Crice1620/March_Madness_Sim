@@ -84,6 +84,9 @@ model_meta <- if (file.exists(meta_file)) {
 
 team_key <- function(x) {
   x <- tolower(trimws(as.character(x)))
+  # Transliterate accented school names (e.g. San José State -> San Jose State)
+  # before punctuation cleanup so daily source labels match ESPN directory names.
+  x <- iconv(x, from = "", to = "ASCII//TRANSLIT", sub = "")
   x <- gsub("&", " and ", x, fixed = TRUE)
   # Remove Wikipedia reference markers (e.g. Jacksonville State[A]) before
   # normalizing punctuation and abbreviations.
