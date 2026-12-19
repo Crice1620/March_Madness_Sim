@@ -635,7 +635,7 @@ for (i in seq_len(nrow(selection_dates))) {
   # Team crosswalk records exact source spellings after normalized matching.
   crosswalk_rows[[as.character(yr)]] <- net |>
     select(tournament_year, net_team = Team, team_key) |>
-    left_join(torvik |> select(team_key, torvik_team), by = "team_key") |>
+    left_join(hoop_metrics |> select(team_key), by = "team_key") |>
     left_join(labels |> select(team_key, label_team, seed), by = "team_key")
 
   merged <- net |>
