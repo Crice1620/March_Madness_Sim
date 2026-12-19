@@ -687,13 +687,13 @@ for (i in seq_len(nrow(selection_dates))) {
       selected = if_else(is.na(selected), 0L, as.integer(selected)),
       seed = as.integer(seed),
       Q1_pct = if_else(Q1_wins + Q1_losses > 0,
-                       Q1_wins / (Q1_wins + Q1_losses), NA_real_),
+                       Q1_wins / (Q1_wins + Q1_losses), 0),
       Q2_pct = if_else(Q2_wins + Q2_losses > 0,
-                       Q2_wins / (Q2_wins + Q2_losses), NA_real_),
+                       Q2_wins / (Q2_wins + Q2_losses), 0),
       Q3_pct = if_else(Q3_wins + Q3_losses > 0,
-                       Q3_wins / (Q3_wins + Q3_losses), NA_real_),
+                       Q3_wins / (Q3_wins + Q3_losses), 0),
       Q4_pct = if_else(Q4_wins + Q4_losses > 0,
-                       Q4_wins / (Q4_wins + Q4_losses), NA_real_)
+                       Q4_wins / (Q4_wins + Q4_losses), 0)
     ) |>
     arrange(NET)
 
