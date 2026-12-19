@@ -77,7 +77,12 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
                stringsAsFactors = FALSE)
   })
   if ("mascot" %in% names(d)) {
-    for (field in intersect(c("team", "short_name", "location"), names(d))) {
+    # Register every directory school-name field paired with its mascot.
+    # This creates an unambiguous full-name alias even when the school-only
+    # alias (for example, "Appalachian State") collides with another ESPN
+    # abbreviation. Include display_name: it is the canonical field and was
+    # previously omitted from the mascot-qualified aliases.
+    for (field in fields) {
       alias_rows[[length(alias_rows) + 1L]] <- data.frame(
         alias = team_key(paste(d[[field]], d$mascot)), canonical = canonical,
         stringsAsFactors = FALSE
