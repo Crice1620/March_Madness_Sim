@@ -6,8 +6,8 @@
 # Labels:
 #   - Actual selected teams and seeds: NCAA bracket API
 #
-# Historical seasons: 2019, 2021, 2022, 2023, 2024, 2025, 2026.
-# 2020 is excluded because no tournament was played.
+# Historical seasons are selected automatically from the Selection Sunday
+# calendar below. 2020 is excluded because no tournament was played.
 # Q1A is intentionally excluded from the first selection and seeding models.
 #
 # Raw downloads are cached before parsing. Reruns reuse existing raw files.
@@ -51,12 +51,31 @@ for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
 }
 
-selection_dates <- tibble(
-  tournament_year = c(2019L, 2021L, 2022L, 2023L, 2024L, 2025L, 2026L),
+# Selection Sunday dates are calendar facts, not a fixed "second Sunday"
+# rule (the date varies by tournament year). Add the announced date here when
+# the NCAA publishes a future tournament calendar. The workflow automatically
+# includes every tournament whose Selection Sunday has already occurred.
+selection_calendar <- tibble(
+  tournament_year = c(2019L, 2021L, 2022L, 2023L, 2024L, 2025L, 2026L, 2027L),
   selection_date = as.Date(c(
     "2019-03-17", "2021-03-14", "2022-03-13",
-    "2023-03-12", "2024-03-17", "2025-03-16", "2026-03-15"
+    "2023-03-12", "2024-03-17", "2025-03-16", "2026-03-15",
+    "2027-03-14"
   ))
+)
+
+today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
+selection_dates <- selection_calendar |>
+  filter(selection_date <= today_et) |>
+  arrange(tournament_year)
+
+if (!nrow(selection_dates)) {
+  stop("No completed tournament seasons are available in selection_calendar.")
+}
+
+message(
+  "Historical tournament seasons to process: ",
+  paste(selection_dates$tournament_year, collapse = ", ")
 )
 
 write_raw_bytes <- function(bytes, path) {
