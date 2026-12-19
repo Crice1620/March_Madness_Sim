@@ -61,3 +61,87 @@ team_value <- function(value, minutes, out = FALSE, game_minutes = 200) {
 roster_bpm_after_outs <- function(base_roster_bpm, value, minutes, out) {
   base_roster_bpm - (team_value(value, minutes) - team_value(value, minutes, out = out))
 }
+
+
+# ---------------------------------------------------------------------------
+# Bracketology metrics from hoopR game-level team box scores
+# ---------------------------------------------------------------------------
+# These are transparent, game-derived résumé/performance proxies, not copies
+# of proprietary WAB/SOR/KPI or KenPom ratings.
+bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
+  required <- c("game_id", "game_date", "team_id", "team_display_name",
+                "team_home_away", "team_score", "opponent_team_id",
+                "opponent_team_score", "field_goals_attempted",
+                "offensive_rebounds", "turnovers", "free_throws_attempted")
+  missing <- setdiff(required, names(team_box))
+  if (length(missing)) stop("hoopR team_box missing columns: ",
+                            paste(missing, collapse = ", "))
+  g <- as.data.frame(team_box)
+  g$game_date <- as.Date(g$game_date)
+  g <- g[!is.na(g$game_date) & g$game_date <= as.Date(as_of_date), , drop = FALSE]
+  g$team_score <- as.numeric(g$team_score)
+  g$opponent_team_score <- as.numeric(g$opponent_team_score)
+  g$poss <- pmax(1, as.numeric(g$field_goals_attempted) -
+    as.numeric(g$offensive_rebounds) + as.numeric(g$turnovers) +
+    0.475 * as.numeric(g$free_throws_attempted))
+  g$off_eff <- 100 * g$team_score / g$poss
+  g$def_eff <- 100 * g$opponent_team_score / g$poss
+  g$margin <- g$team_score - g$opponent_team_score
+  g$win <- as.integer(g$margin > 0)
+  g$close_game <- abs(g$margin) <= 5
+  g$team_key <- team_key(g$team_display_name)
+  g$opponent_key <- team_key(g$opponent_team_name)
+  g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
+
+  # Opponent-adjusted efficiency: iterative least-squares decomposition of
+  # observed game efficiency into team offense, opponent defense and venue.
+  teams <- sort(unique(c(g$team_key, g$opponent_key)))
+  idx <- match(g$team_key, teams)
+  opp_idx <- match(g$opponent_key, teams)
+  home <- as.numeric(tolower(g$team_home_away) == "home")
+  fit_eff <- function(y) {
+    d <- data.frame(y = y, team = factor(idx, levels = seq_along(teams)),
+                    opp = factor(opp_idx, levels = seq_along(teams)), home = home)
+    fit <- stats::lm(y ~ team + opp + home, data = d)
+    co <- stats::coef(fit)
+    team_eff <- rep(0, length(teams))
+    names(team_eff) <- teams
+    terms <- grep("^team", names(co), value = TRUE)
+    if (length(terms)) {
+      lev <- as.integer(sub("^team", "", terms))
+      team_eff[lev] <- co[terms]
+    }
+    team_eff
+  }
+  off <- fit_eff(g$off_eff)
+  def_component <- fit_eff(g$def_eff)
+  # For defensive efficiency lower is better, so invert its fitted team effect.
+  net_eff <- off - def_component
+  g$opp_net <- net_snapshot$NET[match(g$opponent_key, net_snapshot$team_key)]
+  g$opp_net[!is.finite(g$opp_net)] <- median(net_snapshot$NET, na.rm = TRUE)
+  # NET No.45 is the season-specific bubble reference for expected-win proxy.
+  bubble_net <- net_snapshot$NET[order(net_snapshot$NET)][min(45L, nrow(net_snapshot))]
+  team_rows <- lapply(teams, function(k) {
+    z <- g[g$team_key == k, , drop = FALSE]
+    z <- z[order(z$game_date), , drop = FALSE]
+    n <- nrow(z)
+    if (!n) return(NULL)
+    # Expected wins by a NET-45 reference team against this exact schedule.
+    # Venue adjustment is applied in NET-rank space; lower NET is stronger.
+    expected_bubble <- stats::plogis((bubble_net - z$opp_net) / 18 +
+      ifelse(tolower(z$team_home_away) == "home", 0.22,
+        ifelse(tolower(z$team_home_away) == "away", -0.22, 0)))
+    tibble::tibble(
+      team_key = k,
+      game_count = n,
+      net_efficiency = unname(net_eff[k]),
+      sos_proxy = mean(z$opp_net, na.rm = TRUE),
+      bubble_wab_proxy = sum(z$win - expected_bubble, na.rm = TRUE),
+      last10_net_eff = mean((z$off_eff - z$def_eff)[tail(seq_len(n), 10)], na.rm = TRUE),
+      last10_win_pct = mean(z$win[tail(seq_len(n), 10)], na.rm = TRUE),
+      close_win_pct = if (any(z$close_game)) mean(z$win[z$close_game]) else 0.5,
+      margin_sd = if (n > 1) stats::sd(z$margin) else 0
+    )
+  })
+  dplyr::bind_rows(team_rows)
+}
