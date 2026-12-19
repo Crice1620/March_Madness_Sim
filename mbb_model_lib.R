@@ -89,8 +89,8 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   g$margin <- g$team_score - g$opponent_team_score
   g$win <- as.integer(g$margin > 0)
   g$close_game <- abs(g$margin) <= 5
-  g$team_key <- team_key(g$team_location)
-  g$opponent_key <- team_key(g$opponent_team_location)
+  g$team_key <- resolve_team_keys(team_key(g$team_location), unique(net_snapshot$team_key))
+  g$opponent_key <- resolve_team_keys(team_key(g$opponent_team_location), unique(net_snapshot$team_key))
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
 
   # Opponent-adjusted efficiency: iterative least-squares decomposition of
