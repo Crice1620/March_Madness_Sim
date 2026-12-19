@@ -9,7 +9,7 @@ source("mbb_model_lib.R")
 #
 # Historical seasons are selected automatically from the Selection Sunday
 # calendar below. 2020 is excluded because no tournament was played.
-# Q1A is intentionally excluded from the first selection and seeding models.
+# Q1A is reconstructed from the Selection Sunday NET ranks and each team's schedule.
 #
 # Raw downloads are cached before parsing. Reruns reuse existing raw files.
 
@@ -659,7 +659,8 @@ for (i in seq_len(nrow(selection_dates))) {
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
     ) |>
     inner_join(
-      hoop_metrics |> select(team_key, net_efficiency, sos_proxy, bubble_wab_proxy,
+      hoop_metrics |> select(team_key, net_efficiency, sos_proxy, WAB,
+                              Q1A_wins, Q1A_losses, Q1A_pct,
                               last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
       by = "team_key"
     ) |>
@@ -760,8 +761,9 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "net_efficiency", "sos_proxy", "bubble_wab_proxy",
+  "NET", "net_efficiency", "sos_proxy", "WAB",
   "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
+  "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
@@ -928,7 +930,7 @@ models <- list(
   historical_years = years,
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
-  q1a_included = FALSE,
+  q1a_included = TRUE,
   source_version = "NET+quadrants from Bracketologists; game-derived metrics from hoopR team box scores"
 )
 
@@ -939,7 +941,7 @@ meta <- list(
   historical_years = years,
   predictors = feature_columns,
   seed_predictors = seed_feature_columns,
-  q1a_included = FALSE,
+  q1a_included = TRUE,
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
   selection_source = "Bracketologists Selection Sunday NET and quadrant records",
@@ -962,5 +964,5 @@ print(selection_metrics_df)
 message("Seeding LOSO metrics:")
 print(seed_metrics_df)
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
-message("Q1A excluded from both initial models.")
+message("Q1A and NET-45 WAB included in both models.")
 message("============================================================")
