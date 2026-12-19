@@ -158,6 +158,8 @@ team_key <- function(x) {
     "texas a and m" = "texas am",
     "jacksonville state" = "jacksonville st",
     "fairleigh dickerson" = "fairleigh dickinson",
+    "fdu" = "fairleigh dickinson",
+    "n kentucky" = "northern kentucky",
     "eastern kentucky" = "eastern ky",
     "central arkansas" = "central ark",
     "north florida" = "north fla",
