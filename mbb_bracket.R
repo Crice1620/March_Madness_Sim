@@ -31,7 +31,10 @@ suppressPackageStartupMessages({
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
 year_now <- as.integer(format(today_et, "%Y"))
 month_now <- as.integer(format(today_et, "%m"))
-season_year <- if (month_now >= 7L) year_now + 1L else year_now
+# Use the calendar-year convention requested for the daily archive:
+# Jan-Oct belong to the current calendar year; Nov-Dec roll to next year's
+# tournament season (e.g. November 2026 -> 2027).
+season_year <- if (month_now >= 11L) year_now + 1L else year_now
 season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
 date_tag <- format(today_et, "%Y-%m-%d")
 
