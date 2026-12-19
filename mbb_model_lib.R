@@ -315,26 +315,76 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
   def_component <- fit_eff(g$def_eff)
   # For defensive efficiency lower is better, so invert its fitted team effect.
   net_eff <- off - def_component
+  g$team_net <- net_snapshot$NET[match(g$team_key, net_snapshot$team_key)]
   g$opp_net <- net_snapshot$NET[match(g$opponent_key, net_snapshot$team_key)]
-  g$opp_net[!is.finite(g$opp_net)] <- median(net_snapshot$NET, na.rm = TRUE)
-  # NET No.45 is the season-specific bubble reference for expected-win proxy.
-  bubble_net <- net_snapshot$NET[order(net_snapshot$NET)][min(45L, nrow(net_snapshot))]
+
+  # Fit an expected-win model from actual D-I results, using both teams' NET
+  # ranks and the venue from each team's perspective. The hypothetical bubble
+  # team is always NET No.45; this is independent of the selection model and
+  # does not use scoring margin or efficiency.
+  g$site <- tolower(trimws(as.character(g$team_home_away)))
+  g$site[!g$site %in% c("home", "away", "neutral")] <- NA_character_
+  wab_training <- g[
+    is.finite(g$team_net) & is.finite(g$opp_net) &
+      !is.na(g$win) & !is.na(g$site),
+    c("win", "team_net", "opp_net", "site"),
+    drop = FALSE
+  ]
+  if (nrow(wab_training) < 100L ||
+      length(unique(wab_training$team_net)) < 5L ||
+      length(unique(wab_training$opp_net)) < 5L) {
+    stop("Not enough matched D-I games/NET variation to fit the WAB expected-win model.")
+  }
+  wab_training$site <- factor(wab_training$site, levels = c("home", "neutral", "away"))
+  wab_fit <- stats::glm(
+    win ~ splines::ns(team_net, df = 4) +
+      splines::ns(opp_net, df = 4) + site,
+    data = wab_training,
+    family = stats::binomial()
+  )
+  if (!isTRUE(wab_fit$converged) || any(!is.finite(stats::coef(wab_fit)))) {
+    stop("NET/location WAB expected-win regression failed to converge.")
+  }
+
+  # Q1A uses the men's NET thresholds: home 1-15, neutral 1-25, away 1-40.
+  # Non-D-I opponents have no NET rank and are excluded from Q1A and WAB.
+  q1a_cutoff <- ifelse(g$site == "home", 15,
+                       ifelse(g$site == "neutral", 25,
+                              ifelse(g$site == "away", 40, NA_real_)))
+  g$is_q1a <- is.finite(g$opp_net) & !is.na(q1a_cutoff) &
+    g$opp_net >= 1 & g$opp_net <= q1a_cutoff
+
   team_rows <- lapply(teams, function(k) {
     z <- g[g$team_key == k, , drop = FALSE]
     z <- z[order(z$game_date), , drop = FALSE]
     n <- nrow(z)
     if (!n) return(NULL)
-    # Expected wins by a NET-45 reference team against this exact schedule.
-    # Venue adjustment is applied in NET-rank space; lower NET is stronger.
-    expected_bubble <- stats::plogis((z$opp_net - bubble_net) / 18 +
-      ifelse(tolower(z$team_home_away) == "home", 0.22,
-        ifelse(tolower(z$team_home_away) == "away", -0.22, 0)))
+    z_wab <- z[is.finite(z$opp_net) & !is.na(z$site), , drop = FALSE]
+    expected_bubble <- if (nrow(z_wab)) {
+      stats::predict(
+        wab_fit,
+        newdata = data.frame(
+          team_net = rep(45, nrow(z_wab)),
+          opp_net = z_wab$opp_net,
+          site = factor(z_wab$site, levels = c("home", "neutral", "away"))
+        ),
+        type = "response"
+      )
+    } else numeric(0)
+    q1a_games <- z[z$is_q1a %in% TRUE, , drop = FALSE]
+    q1a_wins <- sum(q1a_games$win == 1L, na.rm = TRUE)
+    q1a_losses <- sum(q1a_games$win == 0L, na.rm = TRUE)
     tibble::tibble(
       team_key = k,
       game_count = n,
       net_efficiency = unname(net_eff[k]),
       sos_proxy = mean(z$opp_net, na.rm = TRUE),
-      bubble_wab_proxy = sum(z$win - expected_bubble, na.rm = TRUE),
+      WAB = sum(z_wab$win - expected_bubble, na.rm = TRUE),
+      Q1A_wins = q1a_wins,
+      Q1A_losses = q1a_losses,
+      Q1A_pct = if (q1a_wins + q1a_losses > 0) {
+        q1a_wins / (q1a_wins + q1a_losses)
+      } else 0,
       last10_net_eff = mean((z$off_eff - z$def_eff)[tail(seq_len(n), 10)], na.rm = TRUE),
       last10_win_pct = mean(z$win[tail(seq_len(n), 10)], na.rm = TRUE),
       close_win_pct = if (any(z$close_game)) mean(z$win[z$close_game]) else 0.5,
