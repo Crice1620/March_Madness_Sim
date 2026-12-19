@@ -510,7 +510,6 @@ get_hoopr_snapshot <- function(year, selection_date, net_snapshot) {
   metrics <- bracketology_team_metrics(
     box, team_directory, net_snapshot, selection_date
   )
-  metrics$team_key <- resolve_team_keys(metrics$team_key, unique(net_snapshot$team_key))
   if (nrow(metrics) < 300L || anyNA(metrics$team_key) || anyDuplicated(metrics$team_key)) {
     stop("hoopR-derived metrics failed team-key validation for ", year,
          ". Cached raw data: ", raw_file)
