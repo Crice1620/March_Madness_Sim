@@ -648,9 +648,16 @@ extract_standing_groups <- function(payload) {
     invisible(NULL)
   }
   walk(payload)
-  bind_rows(groups) |>
-    filter(!is.na(team_key), nzchar(team_key), !is.na(conf), nzchar(conf)) |>
-    distinct(conf, team_key, .keep_all = TRUE)
+  out <- bind_rows(groups) |>
+    filter(!is.na(team), nzchar(team), !is.na(conf), nzchar(conf)) |>
+    distinct(conf, team, .keep_all = TRUE)
+
+  # ESPN standings use school-only labels (for example, "Central Michigan"),
+  # while hoopR's canonical keys are based on ESPN display_name and include
+  # mascots (for example, "Central Michigan Chippewas"). Resolve standings
+  # through the same directory crosswalk used for the NET snapshot.
+  out$team_key <- resolve_espn_team_keys(out$team, team_directory)
+  out
 }
 
 standings <- extract_standing_groups(standings_json)
@@ -662,12 +669,14 @@ if (nrow(standings) < 300L) {
   )
 }
 standings <- standings |>
-  mutate(conf = str_squish(conf)) |>
-  filter(team_key %in% sheets$team_key)
+  mutate(conf = str_squish(conf))
+unmatched_standings <- standings |>
+  filter(is.na(team_key) | !team_key %in% sheets$team_key) |>
+  distinct(team) |>
+  pull(team)
+standings <- standings |>
+  filter(!is.na(team_key), team_key %in% sheets$team_key)
 if (nrow(standings) < 300L) {
-  unmatched_standings <- setdiff(
-    extract_standing_groups(standings_json)$team_key, sheets$team_key
-  )
   stop(
     "Only ", nrow(standings), " ESPN teams matched hoopR. Unmatched examples: ",
     paste(head(unmatched_standings, 25), collapse = "; "),
