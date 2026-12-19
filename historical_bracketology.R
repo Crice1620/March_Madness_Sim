@@ -494,7 +494,22 @@ get_hoopr_snapshot <- function(year, selection_date, net_snapshot) {
     if (is.null(box) || !nrow(box)) stop("hoopR returned no team-box rows for ", year)
     saveRDS(box, raw_file)
   }
-  metrics <- bracketology_team_metrics(box, net_snapshot, selection_date)
+  directory_file <- file.path(hoopr_raw_dir, paste0("team_directory_", year, ".rds"))
+  if (file.exists(directory_file)) {
+    message("Using cached hoopR team directory: ", directory_file)
+    team_directory <- readRDS(directory_file)
+  } else {
+    message("Downloading hoopR ESPN team directory for ", year, "...")
+    team_directory <- hoopR::espn_mbb_teams(year = as.integer(year))
+    if (is.null(team_directory) || !nrow(team_directory)) {
+      stop("hoopR returned no ESPN team directory for ", year)
+    }
+    saveRDS(team_directory, directory_file)
+  }
+
+  metrics <- bracketology_team_metrics(
+    box, team_directory, net_snapshot, selection_date
+  )
   metrics$team_key <- resolve_team_keys(metrics$team_key, unique(net_snapshot$team_key))
   if (nrow(metrics) < 300L || anyNA(metrics$team_key) || anyDuplicated(metrics$team_key)) {
     stop("hoopR-derived metrics failed team-key validation for ", year,
