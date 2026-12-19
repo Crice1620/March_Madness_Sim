@@ -516,9 +516,12 @@ resolve_team_keys <- function(team_names, canonical_keys) {
       team_key(paste(tokens[seq_len(n)], collapse = " "))
     }, character(1))
 
-    hits <- candidates[candidates %in% canonical_keys]
-    if (!length(hits)) return(NA_character_)
-    hits[[which.max(nchar(hits))]]
+    # Choose the longest ORIGINAL name prefix, not the longest normalized
+    # key. Abbreviations such as FIU are shorter than generic prefixes like
+    # "Florida", but represent the more specific full school name.
+    hit_positions <- which(candidates %in% canonical_keys)
+    if (!length(hit_positions)) return(NA_character_)
+    candidates[[max(hit_positions)]]
   }, character(1))
 }
 
