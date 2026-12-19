@@ -558,7 +558,10 @@ for (i in seq_len(nrow(selection_dates))) {
   # Bracketologists and NCAA labels include mascots in some years, while
   # hoopR generally uses school names only. Resolve both against Torvik's
   # actual team list before attempting joins.
-  canonical_keys <- unique(net$team_key)
+  # hoopR school names are the canonical join keys. NET/Bracket
+  # sources may include mascots, so resolve both external sources against
+  # the same hoopR-derived key set used by the game metrics.
+  canonical_keys <- unique(hoop_metrics$team_key)
   net$team_key <- resolve_team_keys(net$Team, canonical_keys)
   labels$team_key <- resolve_team_keys(labels$label_team, canonical_keys)
 
