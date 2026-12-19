@@ -1,3 +1,4 @@
+source("mbb_model_lib.R")
 # Daily NCAA bracketology using the same sources as historical training.
 # Bracketologists supplies NET and Q1-Q4 records; Torvik daily Parquet
 # supplies adjusted efficiencies, Barthag, and WAB. Both quadrant counts
@@ -5,7 +6,7 @@
 
 options(stringsAsFactors = FALSE)
 
-packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest", "arrow")
+packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest", "hoopR")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
@@ -61,7 +62,8 @@ if (!file.exists(model_file)) {
 }
 models <- readRDS(model_file)
 feature_columns <- c(
-  "NET", "adj_oe", "adj_de", "barthag", "wab",
+  "NET", "net_efficiency", "sos_proxy", "bubble_wab_proxy",
+  "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
@@ -74,7 +76,7 @@ if (!identical(models$feature_columns, feature_columns) ||
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
-  stop("Historical model is missing the matching 17-feature scaler. Rerun historical_bracketology.R.")
+  stop("Historical model is missing the matching 21-feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
@@ -287,34 +289,22 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
 }
 
 net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", net_date_tag, ".html"))
-torvik_raw_file <- file.path(daily_year_dir, paste0("torvik_daily_", season_year, ".parquet"))
+hoopr_raw_file <- file.path(daily_year_dir, paste0("hoopr_team_box_", season_year, "_", date_tag, ".rds"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-# Use the exact same two predictor sources as the historical workflow:
-# Bracketologists supplies current NET and Q1-Q4 records; the Torvik daily
-# Parquet archive supplies the current-date efficiency, Barthag, and WAB data.
+# Bracketologists supplies NET and quadrant records. hoopR supplies the
+# underlying ESPN game-level team box scores used for all derived metrics.
 net_url <- paste0("https://bracketologists.com/date/", net_date_tag)
 download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
 
-torvik_url <- paste0(
-  "https://basketball-data.billmill.org/ncaam/",
-  "torvik/torvik_ratings_daily/season=", season_year, "/data.parquet"
-)
-download_cached(torvik_url, torvik_raw_file, "Torvik current-season daily Parquet", 1000L)
-
 parse_record <- function(x) {
   m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
-  tibble(
-    wins = suppressWarnings(as.numeric(m[, 2])),
-    losses = suppressWarnings(as.numeric(m[, 3]))
-  )
+  tibble(wins = suppressWarnings(as.numeric(m[, 2])),
+         losses = suppressWarnings(as.numeric(m[, 3])))
 }
-
 net_page <- rvest::read_html(net_raw_file)
 net_rows <- rvest::html_elements(net_page, ".teamBarSmall")
-if (length(net_rows) < 300L) {
-  stop("Only ", length(net_rows), " teams parsed from current Bracketologists page. Cached HTML: ", net_raw_file)
-}
+if (length(net_rows) < 300L) stop("Only ", length(net_rows), " teams parsed from current Bracketologists page.")
 net <- bind_rows(lapply(net_rows, function(row) {
   get_text <- function(selector) {
     node <- rvest::html_element(row, selector)
@@ -322,15 +312,12 @@ net <- bind_rows(lapply(net_rows, function(row) {
     rvest::html_text2(node)
   }
   records <- rvest::html_elements(row, ".teamRecordSmall") |> rvest::html_text2()
-  if (length(records) != 6L) stop("Unexpected quadrant-record layout in current Bracketologists snapshot.")
-  tibble(
-    Team = get_text(".teamNameSmall"),
-    NET = suppressWarnings(as.numeric(get_text(".teamRankSmall"))),
-    Q1_Record = records[[2]], Q2_Record = records[[3]],
-    Q3_Record = records[[4]], Q4_Record = records[[5]]
-  )
-})) |>
-  mutate(team_key = team_key(Team))
+  if (length(records) != 6L) stop("Unexpected quadrant-record layout.")
+  tibble(Team = get_text(".teamNameSmall"),
+         NET = suppressWarnings(as.numeric(get_text(".teamRankSmall"))),
+         Q1_Record = records[[2]], Q2_Record = records[[3]],
+         Q3_Record = records[[4]], Q4_Record = records[[5]])
+})) |> mutate(team_key = team_key(Team))
 for (q in c("Q1", "Q2", "Q3", "Q4")) {
   rec <- parse_record(net[[paste0(q, "_Record")]])
   net[[paste0(q, "_wins")]] <- rec$wins
@@ -338,80 +325,45 @@ for (q in c("Q1", "Q2", "Q3", "Q4")) {
   total <- rec$wins + rec$losses
   net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, 0)
 }
-if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key) ||
-    anyNA(net[, unlist(lapply(c("Q1","Q2","Q3","Q4"), function(q) c(paste0(q,"_wins"),paste0(q,"_losses"))))])) {
-  stop("Current Bracketologists snapshot has missing/duplicate NET or quadrant data.")
+if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key)) {
+  stop("Current Bracketologists snapshot has missing/duplicate NET or team data.")
 }
 
-torvik_all <- as.data.frame(arrow::read_parquet(torvik_raw_file))
-names(torvik_all) <- tolower(names(torvik_all))
-required_torvik <- c("date", "team", "adj_oe", "adj_de", "barthag", "wab")
-missing_torvik <- setdiff(required_torvik, names(torvik_all))
-if (length(missing_torvik)) stop("Current Torvik Parquet is missing: ", paste(missing_torvik, collapse=", "))
-torvik <- torvik_all |>
-  mutate(snapshot_date = as.Date(as.character(date))) |>
-  filter(snapshot_date == torvik_snapshot_date) |>
-  transmute(
-    torvik_team = as.character(team),
-    team_key = team_key(torvik_team),
-    adj_oe = as.numeric(adj_oe), adj_de = as.numeric(adj_de),
-    barthag = as.numeric(barthag), wab = as.numeric(wab)
-  )
-if (nrow(torvik) < 300L || anyDuplicated(torvik$team_key) ||
-    anyNA(torvik$team_key) || anyNA(torvik[, c("adj_oe","adj_de","barthag","wab")])) {
-  available_torvik_dates <- sort(unique(as.character(as.Date(as.character(torvik_all$date)))))
-  stop(
-    "Torvik Parquet has no valid complete snapshot through ", torvik_date_tag,
-    ". Required Torvik snapshot date: ", torvik_date_tag,
-    ". Available dates include: ",
-    paste(tail(available_torvik_dates, 10), collapse = ", "),
-    ". Cached file: ", torvik_raw_file
-  )
+if (file.exists(hoopr_raw_file)) {
+  message("Using cached daily hoopR team-box data: ", hoopr_raw_file)
+  team_box <- readRDS(hoopr_raw_file)
+} else {
+  message("Downloading hoopR team-box data for ", season_year, "...")
+  team_box <- hoopR::load_mbb_team_box(seasons = as.integer(season_year))
+  if (is.null(team_box) || !nrow(team_box)) stop("hoopR returned no team-box rows.")
+  saveRDS(team_box, hoopr_raw_file)
 }
-
-resolve_team_keys <- function(team_names, canonical_keys) {
-  vapply(team_names, function(team_name) {
-    if (is.na(team_name) || !nzchar(team_name)) return(NA_character_)
-    cleaned <- tolower(as.character(team_name))
-    cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
-    cleaned <- gsub("[’']", "", cleaned)
-    cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
-    tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
-    candidates <- vapply(seq_along(tokens), function(n) {
-      team_key(paste(tokens[seq_len(n)], collapse = " "))
-    }, character(1))
-    hits <- which(candidates %in% canonical_keys)
-    if (!length(hits)) NA_character_ else candidates[[max(hits)]]
-  }, character(1))
+hoop_metrics <- bracketology_team_metrics(team_box, net, net_snapshot_date)
+hoop_metrics$team_key <- resolve_team_keys(hoop_metrics$team_key, unique(net$team_key))
+if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
+    anyDuplicated(hoop_metrics$team_key)) {
+  stop("hoopR-derived metrics failed current team matching.")
 }
-net$team_key <- resolve_team_keys(net$Team, unique(torvik$team_key))
+net$team_key <- resolve_team_keys(net$Team, unique(hoop_metrics$team_key))
 if (anyNA(net$team_key) || anyDuplicated(net$team_key)) {
-  bad <- net |> filter(is.na(team_key)) |> pull(Team)
-  stop("Could not uniquely match current Bracketologists teams to Torvik names: ",
-       paste(head(bad, 30), collapse = "; "))
+  stop("Could not uniquely match current Bracketologists teams to hoopR team names.")
 }
-net_only <- anti_join(net, torvik, by = "team_key")
-torvik_only <- anti_join(torvik, net, by = "team_key")
-if (nrow(net_only) || nrow(torvik_only)) {
-  stop("Current NET/Torvik team lists do not match. NET-only: ",
+net_only <- anti_join(net, hoop_metrics, by = "team_key")
+hoopr_only <- anti_join(hoop_metrics, net, by = "team_key")
+if (nrow(net_only) || nrow(hoopr_only)) {
+  stop("Current NET/hoopR team lists do not match. NET-only: ",
        paste(head(net_only$Team, 15), collapse = "; "),
-       " | Torvik-only: ", paste(head(torvik_only$torvik_team, 15), collapse = "; "))
+       " | hoopR-only keys: ", paste(head(hoopr_only$team_key, 15), collapse = "; "))
 }
-
 sheets <- net |>
-  inner_join(torvik, by = "team_key") |>
-  mutate(
-    tournament_year = season_year,
-    snapshot_date = as.character(today_et),
-    Team = as.character(Team)
-  )
+  inner_join(hoop_metrics, by = "team_key") |>
+  mutate(tournament_year = season_year,
+         snapshot_date = as.character(today_et),
+         Team = as.character(Team))
 resume <- sheets
-required_features <- feature_columns
-missing_features <- setdiff(required_features, names(resume))
-if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse=", "))
+missing_features <- setdiff(feature_columns, names(resume))
+if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
 if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
-
-# Keep the daily snapshot in the same feature schema as historical training.
 snapshot_file <- file.path(daily_year_dir, paste0("resume_", date_tag, ".csv"))
 readr::write_csv(resume, snapshot_file, na = "")
 message("Saved standardized daily resume: ", snapshot_file)
@@ -536,7 +488,7 @@ if (nrow(standings) < 300L) {
 # use the best NET ranking within that conference as the provisional leader.
 # This is an estimate of AQs until conference tournaments are completed.
 conference_leaders <- standings |>
-  left_join(sheets |> select(team_key, Team, NET, adj_oe, adj_de, barthag, wab), by = "team_key") |>
+  left_join(sheets |> select(team_key, Team, NET, net_efficiency, bubble_wab_proxy), by = "team_key") |>
   group_by(conf) |>
   arrange(
     desc(coalesce(league_win_pct,
@@ -546,8 +498,8 @@ conference_leaders <- standings |>
     desc(conf_wins),
     conf_losses,
     NET,
-    desc(adj_oe),
-    desc(wab),
+    desc(net_efficiency),
+    desc(bubble_wab_proxy),
     Team,
     .by_group = TRUE
   ) |>
@@ -736,7 +688,8 @@ field <- field |>
     aq_status = ifelse(bid_type == "Automatic",
       "Projected conference leader (not yet confirmed)",
       "At-large projection"),
-    conf, conf_wins, conf_losses, NET, adj_oe, adj_de, barthag, wab,
+    conf, conf_wins, conf_losses, NET, net_efficiency, sos_proxy, bubble_wab_proxy,
+    last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
     logo, season_year, season
@@ -782,9 +735,9 @@ jsonlite::write_json(
     snapshot_date = as.character(today_et),
     snapshot_file = snapshot_file,
     raw_net_file = net_raw_file,
-    raw_torvik_file = torvik_raw_file,
+    raw_hoopr_file = hoopr_raw_file,
     raw_espn_standings_file = standings_raw_file,
-    source = "Bracketologists current-date NET/quadrant snapshot + Torvik current-date daily Parquet; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+    source = "Bracketologists current-date NET/quadrant snapshot + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
     automatic_qualifier_method = "Best available conference record, with Torvik ranking tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
@@ -805,7 +758,7 @@ message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | snapshot: ", date_tag)
 message("Raw Bracketologists snapshot: ", net_raw_file)
-message("Raw Torvik daily Parquet: ", torvik_raw_file)
+message("Raw hoopR team-box data: ", hoopr_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
