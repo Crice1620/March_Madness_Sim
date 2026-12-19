@@ -95,16 +95,17 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
 
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
-    key <- team_key(nm)
-    if (key %in% names(alias_map)) return(unname(alias_map[[key]]))
-    # Fallback: allow a source to append a mascot or campus qualifier after
-    # an unambiguous ESPN school-name alias; prefer the longest alias.
-    hits <- names(alias_map)[vapply(names(alias_map), function(a) {
-      startsWith(key, paste0(a, " "))
-    }, logical(1))]
-    if (!length(hits)) return(NA_character_)
-    best <- hits[nchar(hits) == max(nchar(hits))]
-    mapped <- unique(unname(alias_map[best]))
+    cleaned <- tolower(trimws(as.character(nm)))
+    cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
+    cleaned <- gsub("[’']", "", cleaned)
+    tokens <- strsplit(trimws(gsub("[^a-z0-9]+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+    candidates <- vapply(seq_along(tokens), function(n) {
+      team_key(paste(tokens[seq_len(n)], collapse = " "))
+    }, character(1))
+    matched <- which(candidates %in% names(alias_map))
+    if (!length(matched)) return(NA_character_)
+    longest <- max(matched)
+    mapped <- unique(unname(alias_map[candidates[matched[matched == longest]]]))
     if (length(mapped) == 1L) mapped else NA_character_
   }, character(1))
 }
