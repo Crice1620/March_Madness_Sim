@@ -68,9 +68,9 @@ roster_bpm_after_outs <- function(base_roster_bpm, value, minutes, out) {
 # ---------------------------------------------------------------------------
 # These are transparent, game-derived résumé/performance proxies, not copies
 # of proprietary WAB/SOR/KPI or KenPom ratings.
-bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
-  required <- c("game_id", "game_date", "team_id", "team_location",
-                "team_home_away", "team_score", "opponent_team_id", "opponent_team_location",
+bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as_of_date) {
+  required <- c("game_id", "game_date", "team_id",
+                "team_home_away", "team_score", "opponent_team_id",
                 "opponent_team_score", "field_goals_attempted",
                 "offensive_rebounds", "turnovers", "free_throws_attempted")
   missing <- setdiff(required, names(team_box))
@@ -89,20 +89,28 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   g$margin <- g$team_score - g$opponent_team_score
   g$win <- as.integer(g$margin > 0)
   g$close_game <- abs(g$margin) <= 5
-  # Use hoopR's own school-name values as the canonical keys. The
-  # Bracketologists NET page often includes mascots (e.g. "Duke Blue Devils"),
-  # while hoopR team_location is generally the school only ("Duke"). Matching
-  # hoopR names against NET keys that still contain mascots produces zero
-  # matches, even though the schools are the same.
-  canonical_keys <- unique(team_key(c(
-    as.character(g$team_location),
-    as.character(g$opponent_team_location)
-  )))
-  canonical_keys <- canonical_keys[!is.na(canonical_keys) & nzchar(canonical_keys)]
+  # Build the crosswalk from hoopR's ESPN team directory. Its team IDs
+  # connect the game rows to display_name (school + mascot), avoiding
+  # fragile matching of abbreviated school-only game labels.
+  directory_required <- c("team_id", "display_name")
+  directory_missing <- setdiff(directory_required, names(team_directory))
+  if (length(directory_missing)) {
+    stop("hoopR espn_mbb_teams lookup missing columns: ",
+         paste(directory_missing, collapse = ", "))
+  }
+  directory <- as.data.frame(team_directory) |>
+    dplyr::transmute(
+      team_id = as.character(team_id),
+      team_key = team_key(display_name)
+    ) |>
+    dplyr::filter(!is.na(team_key), nzchar(team_key)) |>
+    dplyr::distinct(team_id, .keep_all = TRUE)
+  g$team_key <- directory$team_key[match(as.character(g$team_id), directory$team_id)]
+  g$opponent_key <- directory$team_key[
+    match(as.character(g$opponent_team_id), directory$team_id)
+  ]
+  canonical_keys <- unique(directory$team_key)
   net_snapshot$team_key <- resolve_team_keys(net_snapshot$Team, canonical_keys)
-
-  g$team_key <- resolve_team_keys(g$team_location, canonical_keys)
-  g$opponent_key <- resolve_team_keys(g$opponent_team_location, canonical_keys)
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
   if (!nrow(g)) {
     stop("No hoopR games matched the NET team list on or before ",
