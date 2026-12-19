@@ -31,7 +31,7 @@ jobs:
 
       - name: Install R packages
         run: |
-          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest"), dependencies = NA)'
+          Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest", "arrow"), dependencies = NA)'
 
       - name: Check historical script syntax
         run: Rscript -e 'invisible(parse(file = "historical_bracketology.R")); cat("Historical script syntax is valid.\n")'
