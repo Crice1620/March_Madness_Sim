@@ -128,7 +128,7 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
     if (!n) return(NULL)
     # Expected wins by a NET-45 reference team against this exact schedule.
     # Venue adjustment is applied in NET-rank space; lower NET is stronger.
-    expected_bubble <- stats::plogis((bubble_net - z$opp_net) / 18 +
+    expected_bubble <- stats::plogis((z$opp_net - bubble_net) / 18 +
       ifelse(tolower(z$team_home_away) == "home", 0.22,
         ifelse(tolower(z$team_home_away) == "away", -0.22, 0)))
     tibble::tibble(
