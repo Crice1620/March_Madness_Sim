@@ -216,7 +216,7 @@ team_key <- function(x) {
     "liu brooklyn" = "liu",
     "long island" = "liu",
     "liu brooklyn campus" = "liu",
-    # Bart Torvik abbreviations / legacy names versus Wikipedia's formal
+    # hoopR abbreviations / legacy names versus Wikipedia's formal
     # current or historical program names.
     "usc" = "southern california",
     "southern miss" = "southern mississippi",
@@ -710,11 +710,11 @@ if (length(resolution_failures) || length(join_failures)) {
   print(unresolved_all, n = Inf)
   message("Detailed prefix candidates: ",
           file.path(processed_dir, "team_resolution_debug.csv"))
-  message("All Torvik canonical names: ",
+  message("All hoopR canonical names: ",
           file.path(processed_dir, "hoopr_canonical_names.csv"))
   stop(
     "Historical source-name validation failed. Resolution-failure seasons: ",
-    length(resolution_failures), "; NET/Torvik join-failure seasons: ",
+    length(resolution_failures), "; NET/hoopR join-failure seasons: ",
     length(join_failures),
     ". All seasons were checked; review consolidated diagnostics."
   )
