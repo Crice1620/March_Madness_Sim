@@ -534,6 +534,9 @@ resolve_team_keys <- function(team_names, canonical_keys) {
 season_data <- list()
 unmatched_rows <- list()
 crosswalk_rows <- list()
+resolution_failures <- list()
+resolution_debug_all <- list()
+canonical_names_all <- list()
 
 for (i in seq_len(nrow(selection_dates))) {
   yr <- selection_dates$tournament_year[[i]]
@@ -570,10 +573,9 @@ for (i in seq_len(nrow(selection_dates))) {
         transmute(source = "NCAA_DUPLICATE", source_team = label_team, team_key)
     ) |>
       mutate(tournament_year = yr, .before = 1)
-    write_csv(unresolved, file.path(processed_dir, "unresolved_team_names.csv"))
+    resolution_failures[[as.character(yr)]] <- unresolved
 
-    # Save the exact Torvik canonical names and every prefix candidate for
-    # unresolved/duplicate source names. This prevents further alias guesses.
+    # Accumulate diagnostics and continue so every historical season is checked.
     problem_names <- unresolved |>
       filter(source %in% c("Bracketologists", "NCAA",
                            "Bracketologists_DUPLICATE", "NCAA_DUPLICATE")) |>
@@ -585,11 +587,12 @@ for (i in seq_len(nrow(selection_dates))) {
       cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
       cleaned <- gsub("[’']", "", cleaned)
       cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
-      tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+      tokens <- strsplit(trimws(gsub("\\\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
       candidates <- vapply(seq_along(tokens), function(n) {
         team_key(paste(tokens[seq_len(n)], collapse = " "))
       }, character(1))
       tibble(
+        tournament_year = yr,
         source = problem_names$source[[j]],
         source_team = nm,
         candidate_prefix_keys = paste(unique(candidates), collapse = " | ")
@@ -597,26 +600,13 @@ for (i in seq_len(nrow(selection_dates))) {
     }) |>
       bind_rows()
 
-    torvik_debug <- torvik |>
-      transmute(
-        torvik_team,
-        torvik_key = team_key
-      )
+    resolution_debug_all[[as.character(yr)]] <- debug_rows
+    canonical_names_all[[as.character(yr)]] <- torvik |>
+      transmute(tournament_year = yr, torvik_team, torvik_key = team_key)
 
-    write_csv(debug_rows,
-              file.path(processed_dir, "team_resolution_debug.csv"))
-    write_csv(torvik_debug,
-              file.path(processed_dir, "torvik_canonical_names.csv"))
-
-    message("Team-resolution diagnostics written:")
-    message(" - ", file.path(processed_dir, "team_resolution_debug.csv"))
-    message(" - ", file.path(processed_dir, "torvik_florida_central_names.csv"))
+    message("Team-name resolution issues found for ", yr, ":")
     print(debug_rows)
-    print(torvik_debug)
-
-    stop("Team-name resolution failed for ", yr,
-         ". See unresolved_team_names.csv, team_resolution_debug.csv, ",
-         "and torvik_florida_central_names.csv in the processed folder.")
+    next
   }
 
   # Require exact agreement between the two D-I predictor sources.
@@ -680,6 +670,31 @@ for (i in seq_len(nrow(selection_dates))) {
   write_csv(merged, season_file, na = "")
   season_data[[as.character(yr)]] <- merged
   message("Validated ", yr, ": ", nrow(merged), " D-I teams; 68 selected.")
+}
+
+if (length(resolution_failures)) {
+  unresolved_all <- bind_rows(resolution_failures)
+  debug_all <- bind_rows(resolution_debug_all)
+  canonical_all <- bind_rows(canonical_names_all)
+
+  write_csv(unresolved_all,
+            file.path(processed_dir, "unresolved_team_names.csv"))
+  write_csv(debug_all,
+            file.path(processed_dir, "team_resolution_debug.csv"))
+  write_csv(canonical_all,
+            file.path(processed_dir, "torvik_canonical_names.csv"))
+
+  message("")
+  message("============================================================")
+  message("TEAM-NAME RESOLUTION ISSUES ACROSS ALL HISTORICAL SEASONS")
+  message("============================================================")
+  print(unresolved_all, n = Inf)
+  message("Detailed prefix candidates: ",
+          file.path(processed_dir, "team_resolution_debug.csv"))
+  message("All Torvik canonical names: ",
+          file.path(processed_dir, "torvik_canonical_names.csv"))
+  stop("Team-name resolution failed in ", length(resolution_failures),
+       " season(s). All seasons were checked; review consolidated diagnostics.")
 }
 
 historical <- bind_rows(season_data) |>
