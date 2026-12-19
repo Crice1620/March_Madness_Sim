@@ -546,14 +546,14 @@ for (i in seq_len(nrow(selection_dates))) {
   # actual team list before attempting joins.
   canonical_keys <- unique(torvik$team_key)
   net$team_key <- resolve_team_keys(net$Team, canonical_keys)
-  labels$team_key <- resolve_team_keys(labels$Team, canonical_keys)
+  labels$team_key <- resolve_team_keys(labels$label_team, canonical_keys)
 
   if (anyNA(net$team_key) || anyNA(labels$team_key) ||
       anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
     unresolved <- bind_rows(
       tibble(source = "Bracketologists", source_team = net$Team,
              team_key = net$team_key) |> filter(is.na(team_key)),
-      tibble(source = "NCAA", source_team = labels$Team,
+      tibble(source = "NCAA", source_team = labels$label_team,
              team_key = labels$team_key) |> filter(is.na(team_key))
     ) |>
       mutate(tournament_year = yr, .before = 1)
