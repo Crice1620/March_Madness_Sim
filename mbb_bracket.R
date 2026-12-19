@@ -364,7 +364,7 @@ if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
     anyDuplicated(hoop_metrics$team_key)) {
   stop("hoopR-derived metrics failed current team matching.")
 }
-net$team_key <- resolve_team_keys(net$Team, unique(hoop_metrics$team_key))
+net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
 if (anyNA(net$team_key) || anyDuplicated(net$team_key)) {
   stop("Could not uniquely match current Bracketologists teams to hoopR team names.")
 }
