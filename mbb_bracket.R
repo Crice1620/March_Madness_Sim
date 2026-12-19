@@ -70,7 +70,7 @@ feature_columns <- c(
 seed_feature_columns <- feature_columns
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 17-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match the 21-feature daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
@@ -747,7 +747,7 @@ jsonlite::write_json(
     raw_espn_standings_file = standings_raw_file,
     source = "Bracketologists current-date NET/quadrant snapshot + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
-    automatic_qualifier_method = "Best available conference record, with Torvik ranking tie-breakers; this is a projection, not a confirmed AQ.",
+    automatic_qualifier_method = "Best available conference record, with game-derived efficiency and résumé tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
