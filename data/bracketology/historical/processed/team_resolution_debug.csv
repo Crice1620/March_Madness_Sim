@@ -1,3 +1,6 @@
-source,source_team,candidate_prefix_keys
-NCAA,Pitt,pitt
-NCAA,FAU,fau
+tournament_year,source,source_team,candidate_prefix_keys
+2023,NCAA,Pitt,pitt
+2023,NCAA,FAU,fau
+2024,NCAA,FAU,fau
+2024,NCAA,Western Ky.,western | western ky
+2026,NCAA,Miami (Ohio),miami | miami ohio
