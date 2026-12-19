@@ -44,8 +44,6 @@ net_snapshot_date <- today_et - 1L
 net_date_tag <- format(net_snapshot_date, "%Y-%m-%d")
 # Torvik's daily date is also the date THROUGH which games are included.
 # The latest completed snapshot for today's run is therefore yesterday.
-torvik_snapshot_date <- today_et - 1L
-torvik_date_tag <- format(torvik_snapshot_date, "%Y-%m-%d")
 
 base_dir <- "data/bracketology"
 daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
@@ -548,7 +546,7 @@ if (nrow(aq_overrides)) {
     select(conf, team_key) |>
     left_join(
       standings |>
-        left_join(sheets |> select(team_key, Team, NET, adj_oe, adj_de, barthag, wab),
+        left_join(sheets |> select(team_key, Team, NET, net_efficiency, bubble_wab_proxy),
                   by = "team_key"),
       by = c("conf", "team_key")
     )
@@ -725,7 +723,8 @@ bubble <- ratings |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, adj_oe, adj_de, barthag, wab,
+    NET, net_efficiency, sos_proxy, bubble_wab_proxy,
+    last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
   )
