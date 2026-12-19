@@ -119,6 +119,9 @@ download_cached <- function(url, path, min_bytes = 100L) {
 
 team_key <- function(x) {
   x <- tolower(trimws(as.character(x)))
+  # Transliterate accented school names (e.g. San José State -> San Jose State)
+  # before punctuation cleanup so both directory and source labels retain the same letters.
+  x <- iconv(x, from = "", to = "ASCII//TRANSLIT", sub = "")
   x <- gsub("&", " and ", x, fixed = TRUE)
   # Remove Wikipedia reference markers (e.g. Jacksonville State[A]) before
   # normalizing punctuation and abbreviations.
