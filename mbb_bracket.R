@@ -58,8 +58,9 @@ if (!file.exists(model_file)) {
 }
 models <- readRDS(model_file)
 feature_columns <- c(
-  "NET", "net_efficiency", "sos_proxy", "bubble_wab_proxy",
+  "NET", "net_efficiency", "sos_proxy", "WAB",
   "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
+  "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
@@ -68,11 +69,11 @@ feature_columns <- c(
 seed_feature_columns <- feature_columns
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 21-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match the 24-feature daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
-  stop("Historical model is missing the matching 21-feature scaler. Rerun historical_bracketology.R.")
+  stop("Historical model is missing the matching 24-feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
@@ -511,7 +512,7 @@ if (nrow(standings) < 300L) {
 # use the best NET ranking within that conference as the provisional leader.
 # This is an estimate of AQs until conference tournaments are completed.
 conference_leaders <- standings |>
-  left_join(sheets |> select(team_key, Team, NET, net_efficiency, bubble_wab_proxy), by = "team_key") |>
+  left_join(sheets |> select(team_key, Team, NET, net_efficiency, WAB), by = "team_key") |>
   group_by(conf) |>
   arrange(
     desc(coalesce(league_win_pct,
@@ -522,7 +523,7 @@ conference_leaders <- standings |>
     conf_losses,
     NET,
     desc(net_efficiency),
-    desc(bubble_wab_proxy),
+    desc(WAB),
     Team,
     .by_group = TRUE
   ) |>
@@ -562,7 +563,7 @@ if (nrow(aq_overrides)) {
     select(conf, team_key) |>
     left_join(
       standings |>
-        left_join(sheets |> select(team_key, Team, NET, net_efficiency, bubble_wab_proxy),
+        left_join(sheets |> select(team_key, Team, NET, net_efficiency, WAB),
                   by = "team_key"),
       by = c("conf", "team_key")
     )
@@ -711,7 +712,7 @@ field <- field |>
     aq_status = ifelse(bid_type == "Automatic",
       "Projected conference leader (not yet confirmed)",
       "At-large projection"),
-    conf, conf_wins, conf_losses, NET, net_efficiency, sos_proxy, bubble_wab_proxy,
+    conf, conf_wins, conf_losses, NET, net_efficiency, sos_proxy, WAB,
     last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
@@ -739,7 +740,7 @@ bubble <- ratings |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, net_efficiency, sos_proxy, bubble_wab_proxy,
+    NET, net_efficiency, sos_proxy, WAB,
     last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
