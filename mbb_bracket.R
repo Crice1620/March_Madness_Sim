@@ -311,15 +311,20 @@ net_tables <- rvest::html_elements(net_page, "table")
 if (!length(net_tables)) {
   stop("NCAA NET page contained no HTML table. The download may be an error or verification page.")
 }
-net_table <- rvest::html_table(net_tables[[1]], convert = FALSE)
-names(net_table) <- tolower(gsub("[^a-z0-9]+", "_", names(net_table)))
 required_net_columns <- c("rank", "school", "quad_1", "quad_2", "quad_3", "quad_4")
-missing_net_columns <- setdiff(required_net_columns, names(net_table))
-if (length(missing_net_columns)) {
-  stop("NCAA NET table is missing expected columns: ",
-       paste(missing_net_columns, collapse = ", "),
-       ". The NCAA page layout may have changed.")
+parsed_tables <- lapply(net_tables, function(tbl) {
+  out <- tryCatch(rvest::html_table(tbl, convert = FALSE), error = function(e) NULL)
+  if (!is.null(out)) names(out) <- tolower(gsub("[^a-z0-9]+", "_", names(out)))
+  out
+})
+matching_tables <- which(vapply(parsed_tables, function(tbl) {
+  !is.null(tbl) && all(required_net_columns %in% names(tbl))
+}, logical(1)))
+if (length(matching_tables) != 1L) {
+  stop("Expected exactly one NCAA NET table with Rank, School, and Quad 1-4 columns; found ",
+       length(matching_tables), ". The download may be a verification page or the NCAA layout changed.")
 }
+net_table <- parsed_tables[[matching_tables]]
 if (nrow(net_table) < 300L || nrow(net_table) > 400L) {
   stop("NCAA NET table contained ", nrow(net_table),
        " teams; expected approximately 365. Refusing to use an incomplete snapshot.")
