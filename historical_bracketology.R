@@ -1,3 +1,4 @@
+source("mbb_model_lib.R")
 # Historical NCAA bracketology: Selection Sunday source rebuild + model training.
 #
 # Predictors are sourced independently from the previous Team Sheets model:
@@ -15,7 +16,7 @@
 options(stringsAsFactors = FALSE)
 
 packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite",
-              "httr2", "rvest", "arrow")
+              "httr2", "rvest", "hoopR")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
@@ -41,53 +42,50 @@ suppressPackageStartupMessages({
 root_dir <- "data/bracketology"
 historical_dir <- file.path(root_dir, "historical")
 raw_dir <- file.path(historical_dir, "raw")
-torvik_raw_dir <- file.path(raw_dir, "torvik_daily")
+hoopr_raw_dir <- file.path(raw_dir, "hoopr_team_box")
 net_raw_dir <- file.path(raw_dir, "net")
 processed_dir <- file.path(historical_dir, "processed")
 model_dir <- file.path(root_dir, "model")
 
-for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
+for (path in c(raw_dir, hoopr_raw_dir, net_raw_dir,
                processed_dir, model_dir)) {
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
 }
 
-# ---------------------------------------------------------------------------
-# SELECTION SUNDAY CALENDAR — EASY MANUAL UPDATE
-# ---------------------------------------------------------------------------
-# Add one row when a new Selection Sunday date is officially announced.
-# Dates are maintained here deliberately to avoid native PDF/qpdf dependencies.
+# Discover each completed Selection Sunday from the Bracketologists daily archive.
+# Probe Sundays in March; a valid snapshot must contain a full D-I team list.
+today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
+find_selection_sunday <- function(year) {
+  sundays <- seq(as.Date(sprintf("%d-03-08", year)),
+                 as.Date(sprintf("%d-03-22", year)), by = "day")
+  sundays <- sundays[as.POSIXlt(sundays)$wday == 0L]
+  for (d in rev(sundays)) {
+    raw <- file.path(net_raw_dir, paste0("bracketologists_", d, ".html"))
+    url <- paste0("https://bracketologists.com/date/", d)
+    try(download_cached(url, raw, min_bytes = 1000L), silent = TRUE)
+    if (!file.exists(raw)) next
+    ok <- tryCatch({
+      pg <- rvest::read_html(raw)
+      length(rvest::html_elements(pg, ".teamBarSmall")) >= 300L
+    }, error = function(e) FALSE)
+    if (isTRUE(ok)) return(d)
+  }
+  as.Date(NA)
+}
+candidate_years <- setdiff(2019L:as.integer(format(today_et, "%Y")), 2020L)
 selection_calendar <- tibble(
-  tournament_year = c(2019L, 2021L, 2022L, 2023L, 2024L, 2025L, 2026L, 2027L),
-  selection_date = as.Date(c(
-    "2019-03-17", "2021-03-14", "2022-03-13",
-    "2023-03-12", "2024-03-17", "2025-03-16",
-    "2026-03-15", "2027-03-14"
-  ))
-)
-
+  tournament_year = candidate_years,
+  selection_date = as.Date(vapply(candidate_years, function(y) {
+    as.character(find_selection_sunday(y))
+  }, character(1)))
+) |>
+  filter(!is.na(selection_date), selection_date <= today_et)
 selection_calendar_cache_dir <- file.path(raw_dir, "selection_calendar")
 dir.create(selection_calendar_cache_dir, recursive = TRUE, showWarnings = FALSE)
-today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
-
-write_csv(
-  selection_calendar,
-  file.path(selection_calendar_cache_dir, "selection_sunday_dates.csv")
-)
-
-selection_dates <- selection_calendar |>
-  filter(selection_date <= today_et) |>
-  arrange(tournament_year)
-
-if (!nrow(selection_dates)) {
-  stop("No completed tournament seasons are available in the Selection Sunday calendar.")
-}
-
-message("Resolved Selection Sunday calendar:")
-print(selection_calendar, n = Inf)
-message(
-  "Historical tournament seasons to process: ",
-  paste(selection_dates$tournament_year, collapse = ", ")
-)
+write_csv(selection_calendar, file.path(selection_calendar_cache_dir, "selection_sunday_dates.csv"))
+if (!nrow(selection_calendar)) stop("No completed Selection Sunday snapshots were discovered.")
+selection_dates <- selection_calendar |> arrange(tournament_year)
+message("Discovered completed seasons: ", paste(selection_dates$tournament_year, collapse = ", "))
 
 write_raw_bytes <- function(bytes, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -490,49 +488,26 @@ get_net_snapshot <- function(year, selection_date) {
 }
 
 # ---------------------------------------------------------------------------
-# 5. Torvik Selection Sunday metrics
+# 5. hoopR game-level team box scores
 # ---------------------------------------------------------------------------
-
-get_torvik_snapshot <- function(year, selection_date) {
-  raw_file <- file.path(torvik_raw_dir, paste0("torvik_daily_", year, ".parquet"))
-  url <- paste0(
-    "https://basketball-data.billmill.org/ncaam/",
-    "torvik/torvik_ratings_daily/season=", year, "/data.parquet"
-  )
-  download_cached(url, raw_file, min_bytes = 1000L)
-
-  dat <- as.data.frame(arrow::read_parquet(raw_file))
-  names(dat) <- tolower(names(dat))
-
-  required <- c("date", "team", "adj_oe", "adj_de", "barthag", "wab")
-  missing_cols <- setdiff(required, names(dat))
-  if (length(missing_cols)) {
-    stop("Torvik Parquet ", year, " is missing required columns: ",
-         paste(missing_cols, collapse = ", "), ". Raw file: ", raw_file)
+get_hoopr_snapshot <- function(year, selection_date, net_snapshot) {
+  raw_file <- file.path(hoopr_raw_dir, paste0("team_box_", year, ".rds"))
+  if (file.exists(raw_file)) {
+    message("Using cached hoopR team-box data: ", raw_file)
+    box <- readRDS(raw_file)
+  } else {
+    message("Downloading hoopR team-box data for ", year, "...")
+    box <- hoopR::load_mbb_team_box(seasons = as.integer(year))
+    if (is.null(box) || !nrow(box)) stop("hoopR returned no team-box rows for ", year)
+    saveRDS(box, raw_file)
   }
-
-  dat <- dat |>
-    mutate(snapshot_date = as.Date(date)) |>
-    filter(snapshot_date == as.Date(selection_date)) |>
-    transmute(
-      tournament_year = as.integer(year),
-      snapshot_date,
-      torvik_team = as.character(team),
-      team_key = team_key(torvik_team),
-      adj_oe = as.numeric(adj_oe),
-      adj_de = as.numeric(adj_de),
-      barthag = as.numeric(barthag),
-      wab = as.numeric(wab)
-    )
-
-  if (nrow(dat) < 300L || anyDuplicated(dat$team_key) ||
-      anyNA(dat$team_key) ||
-      anyNA(dat[, c("adj_oe", "adj_de", "barthag", "wab")])) {
-    stop("Torvik Selection Sunday snapshot failed validation for ", year,
-         ". Rows: ", nrow(dat), ". Raw file: ", raw_file)
+  metrics <- bracketology_team_metrics(box, net_snapshot, selection_date)
+  metrics$team_key <- resolve_team_keys(metrics$team_key, unique(net_snapshot$team_key))
+  if (nrow(metrics) < 300L || anyNA(metrics$team_key) || anyDuplicated(metrics$team_key)) {
+    stop("hoopR-derived metrics failed team-key validation for ", year,
+         ". Cached raw data: ", raw_file)
   }
-
-  dat
+  metrics
 }
 
 
@@ -584,15 +559,13 @@ for (i in seq_len(nrow(selection_dates))) {
   message("============================================================")
 
   net <- get_net_snapshot(yr, sel_date)
-  torvik <- get_torvik_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
-  canonical_names_all[[as.character(yr)]] <- torvik |>
-    transmute(tournament_year = yr, torvik_team, torvik_key = team_key)
+  hoop_metrics <- get_hoopr_snapshot(yr, sel_date, net)
 
   # Bracketologists and NCAA labels include mascots in some years, while
   # Torvik generally uses school names only. Resolve both against Torvik's
   # actual team list before attempting joins.
-  canonical_keys <- unique(torvik$team_key)
+  canonical_keys <- unique(net$team_key)
   net$team_key <- resolve_team_keys(net$Team, canonical_keys)
   labels$team_key <- resolve_team_keys(labels$label_team, canonical_keys)
 
@@ -645,12 +618,10 @@ for (i in seq_len(nrow(selection_dates))) {
   }
 
   # Require exact agreement between the two D-I predictor sources.
-  net_only <- anti_join(net, torvik, by = "team_key") |>
-    transmute(tournament_year = yr, source = "Bracketologists",
-              source_team = Team, team_key)
-  torvik_only <- anti_join(torvik, net, by = "team_key") |>
-    transmute(tournament_year = yr, source = "Torvik",
-              source_team = torvik_team, team_key)
+  net_only <- anti_join(net, hoop_metrics, by = "team_key") |>
+    transmute(tournament_year = yr, source = "Bracketologists", source_team = Team, team_key)
+  torvik_only <- anti_join(hoop_metrics, net, by = "team_key") |>
+    transmute(tournament_year = yr, source = "hoopR", source_team = team_key, team_key)
   unmatched <- bind_rows(net_only, torvik_only)
 
   if (nrow(unmatched)) {
@@ -674,9 +645,8 @@ for (i in seq_len(nrow(selection_dates))) {
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
     ) |>
     inner_join(
-      torvik |> select(
-        tournament_year, team_key, adj_oe, adj_de, barthag, wab
-      ),
+      hoop_metrics |> select(team_key, net_efficiency, sos_proxy, bubble_wab_proxy,
+                              last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
       by = c("tournament_year", "team_key")
     ) |>
     left_join(
@@ -716,7 +686,7 @@ for (i in seq_len(nrow(selection_dates))) {
   season_file <- file.path(processed_dir, paste0("bracketology_", yr, ".csv"))
   write_csv(merged, season_file, na = "")
   season_data[[as.character(yr)]] <- merged
-  message("Validated ", yr, ": ", nrow(merged), " D-I teams; 68 selected.")
+  message("Validated ", yr, ": ", nrow(merged), " D-I teams; ", expected_tournament_teams, " selected.")
 }
 
 if (length(join_failures)) {
@@ -776,7 +746,8 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "adj_oe", "adj_de", "barthag", "wab",
+  "NET", "net_efficiency", "sos_proxy", "bubble_wab_proxy",
+  "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
@@ -944,7 +915,7 @@ models <- list(
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = FALSE,
-  source_version = "NET+quadrants from Bracketologists; efficiencies/Barthag/WAB from Torvik daily Parquet"
+  source_version = "NET+quadrants from Bracketologists; game-derived metrics from hoopR team box scores"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -958,7 +929,7 @@ meta <- list(
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
   selection_source = "Bracketologists Selection Sunday NET and quadrant records",
-  torvik_source = "Bart Torvik daily Parquet Selection Sunday snapshots",
+  game_data_source = "hoopR ESPN mens college basketball team box scores",
   label_source = "NCAA historical bracket API",
   selection_metrics = selection_metrics_df,
   seed_metrics = seed_metrics_df
@@ -970,7 +941,7 @@ jsonlite::write_json(
 
 message("")
 message("============================================================")
-message("NEW-SOURCE HISTORICAL BRACKETOLOGY COMPLETE")
+message("HOOPR HISTORICAL BRACKETOLOGY COMPLETE")
 message("Historical dataset: ", file.path(processed_dir, "historical_bracketology_new_sources.csv"))
 message("Selection LOSO metrics:")
 print(selection_metrics_df)
