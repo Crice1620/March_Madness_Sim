@@ -56,21 +56,14 @@ for (path in c(raw_dir, hoopr_raw_dir, net_raw_dir,
 # Probe Sundays in March; a valid snapshot must contain a full D-I team list.
 today_et <- as.Date(format(Sys.time(), tz = "America/New_York", "%Y-%m-%d"))
 find_selection_sunday <- function(year) {
-  sundays <- seq(as.Date(sprintf("%d-03-08", year)),
-                 as.Date(sprintf("%d-03-22", year)), by = "day")
-  sundays <- sundays[as.POSIXlt(sundays)$wday == 0L]
-  for (d in rev(sundays)) {
-    raw <- file.path(net_raw_dir, paste0("bracketologists_", d, ".html"))
-    url <- paste0("https://bracketologists.com/date/", d)
-    try(download_cached(url, raw, min_bytes = 1000L), silent = TRUE)
-    if (!file.exists(raw)) next
-    ok <- tryCatch({
-      pg <- rvest::read_html(raw)
-      length(rvest::html_elements(pg, ".teamBarSmall")) >= 300L
-    }, error = function(e) FALSE)
-    if (isTRUE(ok)) return(d)
-  }
-  as.Date(NA)
+  # Selection Sunday in the modern NCAA calendar falls on the Sunday
+  # nearest March 15. Search the surrounding week rather than maintaining
+  # a manually edited year/date table.
+  candidates <- seq(as.Date(sprintf("%d-03-11", year)),
+                    as.Date(sprintf("%d-03-19", year)), by = "day")
+  candidates <- candidates[as.POSIXlt(candidates)$wday == 0L]
+  if (!length(candidates)) return(as.Date(NA))
+  candidates[[which.min(abs(as.integer(candidates - as.Date(sprintf("%d-03-15", year)))))]]
 }
 candidate_years <- setdiff(2019L:as.integer(format(today_et, "%Y")), 2020L)
 selection_calendar <- tibble(
@@ -620,9 +613,9 @@ for (i in seq_len(nrow(selection_dates))) {
   # Require exact agreement between the two D-I predictor sources.
   net_only <- anti_join(net, hoop_metrics, by = "team_key") |>
     transmute(tournament_year = yr, source = "Bracketologists", source_team = Team, team_key)
-  torvik_only <- anti_join(hoop_metrics, net, by = "team_key") |>
+  hoopr_only <- anti_join(hoop_metrics, net, by = "team_key") |>
     transmute(tournament_year = yr, source = "hoopR", source_team = team_key, team_key)
-  unmatched <- bind_rows(net_only, torvik_only)
+  unmatched <- bind_rows(net_only, hoopr_only)
 
   if (nrow(unmatched)) {
     unmatched_rows[[as.character(yr)]] <- unmatched
@@ -718,7 +711,7 @@ if (length(resolution_failures) || length(join_failures)) {
   message("Detailed prefix candidates: ",
           file.path(processed_dir, "team_resolution_debug.csv"))
   message("All Torvik canonical names: ",
-          file.path(processed_dir, "torvik_canonical_names.csv"))
+          file.path(processed_dir, "hoopr_canonical_names.csv"))
   stop(
     "Historical source-name validation failed. Resolution-failure seasons: ",
     length(resolution_failures), "; NET/Torvik join-failure seasons: ",
