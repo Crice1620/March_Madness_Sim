@@ -566,8 +566,55 @@ for (i in seq_len(nrow(selection_dates))) {
     ) |>
       mutate(tournament_year = yr, .before = 1)
     write_csv(unresolved, file.path(processed_dir, "unresolved_team_names.csv"))
+
+    # Save the exact Torvik canonical names and every prefix candidate for
+    # unresolved/duplicate source names. This prevents further alias guesses.
+    problem_names <- unresolved |>
+      filter(source %in% c("Bracketologists", "NCAA",
+                           "Bracketologists_DUPLICATE", "NCAA_DUPLICATE")) |>
+      distinct(source, source_team, team_key)
+
+    debug_rows <- lapply(seq_len(nrow(problem_names)), function(j) {
+      nm <- problem_names$source_team[[j]]
+      cleaned <- tolower(as.character(nm))
+      cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
+      cleaned <- gsub("[’']", "", cleaned)
+      cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
+      tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+      candidates <- vapply(seq_along(tokens), function(n) {
+        team_key(paste(tokens[seq_len(n)], collapse = " "))
+      }, character(1))
+      tibble(
+        source = problem_names$source[[j]],
+        source_team = nm,
+        candidate_prefix_keys = paste(unique(candidates), collapse = " | ")
+      )
+    }) |>
+      bind_rows()
+
+    torvik_debug <- torvik |>
+      filter(stringr::str_detect(
+        torvik_team, stringr::regex("florida|central", ignore_case = TRUE)
+      )) |>
+      transmute(
+        torvik_team,
+        torvik_key = team_key
+      )
+
+    write_csv(debug_rows,
+              file.path(processed_dir, "team_resolution_debug.csv"))
+    write_csv(torvik_debug,
+              file.path(processed_dir, "torvik_florida_central_names.csv"))
+
+    message("Team-resolution diagnostics written:")
+    message(" - ", file.path(processed_dir, "team_resolution_debug.csv"))
+    message(" - ", file.path(processed_dir, "torvik_florida_central_names.csv"))
+    print(debug_rows)
+    print(torvik_debug)
+
     stop("Team-name resolution failed for ", yr,
-         ". Review data/bracketology/historical/processed/unresolved_team_names.csv.")
+         ". See unresolved_team_names.csv, team_resolution_debug.csv, ",
+         "and torvik_florida_central_names.csv in the processed folder.")
   }
 
   # Require exact agreement between the two D-I predictor sources.
