@@ -70,7 +70,7 @@ roster_bpm_after_outs <- function(base_roster_bpm, value, minutes, out) {
 # of proprietary WAB/SOR/KPI or KenPom ratings.
 bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   required <- c("game_id", "game_date", "team_id", "team_location",
-                "team_home_away", "team_score", "opponent_team_id",
+                "team_home_away", "team_score", "opponent_team_id", "opponent_team_location",
                 "opponent_team_score", "field_goals_attempted",
                 "offensive_rebounds", "turnovers", "free_throws_attempted")
   missing <- setdiff(required, names(team_box))
