@@ -100,17 +100,29 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   opp_idx <- match(g$opponent_key, teams)
   home <- as.numeric(tolower(g$team_home_away) == "home")
   fit_eff <- function(y) {
-    d <- data.frame(y = y, team = factor(idx, levels = seq_along(teams)),
-                    opp = factor(opp_idx, levels = seq_along(teams)), home = home)
-    fit <- stats::lm(y ~ team + opp + home, data = d)
-    co <- stats::coef(fit)
-    team_eff <- rep(0, length(teams))
+    # Build the fixed-effect design matrix explicitly. Using lm(y ~ factor(...))
+    # can fail when a historical snapshot contains only one observed level
+    # after team-name matching; model.matrix then attempts to apply contrasts
+    # to a one-level factor. Numeric indicator columns avoid that failure and
+    # make the reference-team coding explicit.
+    n_team <- length(teams)
+    team_ind <- diag(n_team)[idx, , drop = FALSE]
+    opp_ind <- diag(n_team)[opp_idx, , drop = FALSE]
+    design <- cbind(
+      intercept = 1,
+      if (n_team > 1L) team_ind[, -1L, drop = FALSE],
+      if (n_team > 1L) opp_ind[, -1L, drop = FALSE],
+      home = home
+    )
+    fit <- stats::lm.fit(x = design, y = y)
+    co <- fit$coefficients
+    team_eff <- rep(0, n_team)
     names(team_eff) <- teams
-    terms <- grep("^team", names(co), value = TRUE)
-    if (length(terms)) {
-      lev <- as.integer(sub("^team", "", terms))
-      team_eff[lev] <- co[terms]
+    if (n_team > 1L) {
+      team_cols <- seq.int(2L, n_team)
+      team_eff[-1L] <- co[team_cols]
     }
+    team_eff[!is.finite(team_eff)] <- 0
     team_eff
   }
   off <- fit_eff(g$off_eff)
