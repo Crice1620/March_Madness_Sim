@@ -360,7 +360,6 @@ resolve_team_keys <- function(team_names, canonical_keys) {
 hoop_metrics <- bracketology_team_metrics(
   team_box, team_directory, net, net_snapshot_date
 )
-hoop_metrics$team_key <- resolve_team_keys(hoop_metrics$team_key, unique(net$team_key))
 if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
     anyDuplicated(hoop_metrics$team_key)) {
   stop("hoopR-derived metrics failed current team matching.")
