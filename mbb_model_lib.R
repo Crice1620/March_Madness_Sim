@@ -341,7 +341,11 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
       margin_sd = if (n > 1) stats::sd(z$margin) else 0
     )
   })
-  result <- dplyr::bind_rows(team_rows)
+  result <- dplyr::bind_rows(team_rows) |>
+    # Game-level hoopR data also includes non-D-I opponents. Keep those games
+    # in the efficiency calculations above, but only emit teams present in
+    # this season's D-I NET snapshot for the historical predictor join.
+    dplyr::filter(team_key %in% net_snapshot$team_key)
   attr(result, "espn_team_directory") <- team_directory
   result
 }
