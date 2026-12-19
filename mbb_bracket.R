@@ -441,8 +441,8 @@ conference_leaders <- standings |>
     desc(conf_wins),
     conf_losses,
     NET,
-    TRK,
-    desc(Quality_Avg),
+    desc(adj_oe),
+    desc(wab),
     Team,
     .by_group = TRUE
   ) |>
@@ -482,8 +482,7 @@ if (nrow(aq_overrides)) {
     select(conf, team_key) |>
     left_join(
       standings |>
-        left_join(sheets |> select(team_key, Team, NET, KPI, SOR, Resume_Avg,
-                                   BPI, KP, TRK, Quality_Avg, WAB),
+        left_join(sheets |> select(team_key, Team, NET, adj_oe, adj_de, barthag, wab),
                   by = "team_key"),
       by = c("conf", "team_key")
     )
@@ -660,8 +659,9 @@ bubble <- ratings |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, KPI, SOR, Resume_Avg, BPI, KP, TRK, Quality_Avg, WAB,
-    Q1A_W, Q1A_L, Q1_W, Q1_L, Q2_W, Q2_L, Q3_W, Q3_L, Q4_W, Q4_L
+    NET, adj_oe, adj_de, barthag, wab,
+    Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
+    Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
   )
 
 # ---------------------------------------------------------------------------
@@ -677,8 +677,8 @@ jsonlite::write_json(
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(today_et),
     snapshot_file = snapshot_file,
-    raw_teamsheets_file = teamsheets_raw_file,
-    raw_columns_file = columns_raw_file,
+    raw_net_file = net_raw_file,
+    raw_torvik_file = torvik_raw_file,
     raw_espn_standings_file = standings_raw_file,
     source = "Bracketologists current-date NET/quadrant snapshot + Torvik current-date daily Parquet; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
@@ -700,8 +700,8 @@ jsonlite::write_json(
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | snapshot: ", date_tag)
-message("Raw Team Sheets: ", teamsheets_raw_file)
-message("Raw quadrant JSON: ", columns_raw_file)
+message("Raw Bracketologists snapshot: ", net_raw_file)
+message("Raw Torvik daily Parquet: ", torvik_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
