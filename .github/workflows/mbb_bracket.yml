@@ -34,14 +34,42 @@ jobs:
       - name: Check daily script syntax
         run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily script syntax is valid.\\n")'
 
+      # Probe Bart Torvik directly, independently of the Bill Mill Parquet
+      # mirror. Keep this non-blocking so the normal diagnostic artifacts are
+      # still uploaded if Torvik is temporarily unavailable.
+      - name: Probe direct Bart Torvik daily bundle
+        continue-on-error: true
+        run: |
+          mkdir -p data/bracketology/diagnostics
+          curl -fL --retry 2 --retry-delay 3 \
+            -A "Mozilla/5.0" \
+            "https://barttorvik.com/timemachine/bundles/2027_team_results_daily.zip" \
+            -o data/bracketology/diagnostics/2027_team_results_daily.zip
+          Rscript -e '
+            f <- "data/bracketology/diagnostics/2027_team_results_daily.zip"
+            z <- unzip(f, list = TRUE)
+            print(z)
+            csv <- z$Name[grepl("\\.csv$", z$Name, ignore.case = TRUE)]
+            if (length(csv) != 1L) stop("Expected exactly one CSV in Torvik ZIP; found ", length(csv))
+            d <- read.csv(unz(f, csv), stringsAsFactors = FALSE)
+            cat("Direct Torvik rows:", nrow(d), "\\n")
+            cat("Direct Torvik date range:", as.character(min(as.Date(d$date))), "through",
+                as.character(max(as.Date(d$date))), "\\n")
+            cat("Rows on 2026-12-18:", sum(as.Date(d$date) == as.Date("2026-12-18")), "\\n")
+            cat("Columns:", paste(names(d), collapse = ", "), "\\n")
+          '
+
       - name: Run daily bracketology
         run: Rscript mbb_bracket.R
 
-      - name: Upload downloaded Bracketologists HTML for parser diagnostics
+      - name: Upload source files and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bracketologists-daily-html
-          path: data/bracketology/daily/*/bracketologists_*.html
+          name: bracketology-source-diagnostics
+          path: |
+            data/bracketology/daily/*/bracketologists_*.html
+            data/bracketology/daily/*/torvik_daily_*.parquet
+            data/bracketology/diagnostics/2027_team_results_daily.zip
           if-no-files-found: ignore
           retention-days: 3
