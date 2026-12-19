@@ -63,6 +63,52 @@ roster_bpm_after_outs <- function(base_roster_bpm, value, minutes, out) {
 }
 
 
+# Resolve external school names through hoopR's ESPN team directory.
+# School-only, short, and mascot-inclusive names all map to one display-name key.
+resolve_espn_team_keys <- function(team_names, team_directory) {
+  d <- as.data.frame(team_directory, stringsAsFactors = FALSE)
+  if (!all(c("team_id", "display_name") %in% names(d))) {
+    stop("ESPN team directory must contain team_id and display_name.")
+  }
+  canonical <- team_key(d$display_name)
+  fields <- intersect(c("team", "short_name", "display_name", "location", "name"), names(d))
+  alias_rows <- lapply(fields, function(field) {
+    data.frame(alias = team_key(d[[field]]), canonical = canonical,
+               stringsAsFactors = FALSE)
+  })
+  if ("mascot" %in% names(d)) {
+    for (field in intersect(c("team", "short_name", "location"), names(d))) {
+      alias_rows[[length(alias_rows) + 1L]] <- data.frame(
+        alias = team_key(paste(d[[field]], d$mascot)), canonical = canonical,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  aliases <- dplyr::bind_rows(alias_rows) |>
+    dplyr::filter(!is.na(alias), nzchar(alias), !is.na(canonical), nzchar(canonical)) |>
+    dplyr::distinct(alias, canonical)
+  # Ambiguous short aliases (for example, an unqualified "Miami") are not
+  # allowed to select an arbitrary school.
+  counts <- aliases |> dplyr::count(alias, name = "n")
+  aliases <- aliases |> dplyr::inner_join(counts |> dplyr::filter(n == 1L), by = "alias")
+  alias_map <- stats::setNames(aliases$canonical, aliases$alias)
+
+  vapply(as.character(team_names), function(nm) {
+    if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
+    key <- team_key(nm)
+    if (key %in% names(alias_map)) return(unname(alias_map[[key]]))
+    # Fallback: allow a source to append a mascot or campus qualifier after
+    # an unambiguous ESPN school-name alias; prefer the longest alias.
+    hits <- names(alias_map)[vapply(names(alias_map), function(a) {
+      startsWith(key, paste0(a, " "))
+    }, logical(1))]
+    if (!length(hits)) return(NA_character_)
+    best <- hits[nchar(hits) == max(nchar(hits))]
+    mapped <- unique(unname(alias_map[best]))
+    if (length(mapped) == 1L) mapped else NA_character_
+  }, character(1))
+}
+
 # ---------------------------------------------------------------------------
 # Bracketology metrics from hoopR game-level team box scores
 # ---------------------------------------------------------------------------
