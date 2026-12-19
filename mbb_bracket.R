@@ -37,6 +37,10 @@ month_now <- as.integer(format(today_et, "%m"))
 season_year <- if (month_now >= 11L) year_now + 1L else year_now
 season_label <- sprintf("%d-%02d", season_year - 1L, season_year %% 100L)
 date_tag <- format(today_et, "%Y-%m-%d")
+# Bracketologists dates represent games completed THROUGH that date, so the
+# current day uses the previous calendar day NET/quadrant snapshot.
+net_snapshot_date <- today_et - 1L
+net_date_tag <- format(net_snapshot_date, "%Y-%m-%d")
 
 base_dir <- "data/bracketology"
 daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
@@ -278,14 +282,14 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   invisible(path)
 }
 
-net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", date_tag, ".html"))
+net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", net_date_tag, ".html"))
 torvik_raw_file <- file.path(daily_year_dir, paste0("torvik_daily_", season_year, ".parquet"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
 # Use the exact same two predictor sources as the historical workflow:
 # Bracketologists supplies current NET and Q1-Q4 records; the Torvik daily
 # Parquet archive supplies the current-date efficiency, Barthag, and WAB data.
-net_url <- paste0("https://bracketologists.com/date/", date_tag)
+net_url <- paste0("https://bracketologists.com/date/", net_date_tag)
 download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
 
 torvik_url <- paste0(
