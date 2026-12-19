@@ -144,6 +144,10 @@ team_key <- function(x) {
     "st johns ny" = "st johns",
     "saint johns ny" = "st johns",
     "fla atlantic" = "florida atlantic",
+    "fau" = "florida atlantic",
+    "pitt" = "pittsburgh",
+    "western ky" = "western kentucky",
+    "miami ohio" = "miami oh",
     "sfa" = "stephen f austin",
     "a and m corpus christi" = "texas am corpus christi",
     "texas am corpus chris" = "texas am corpus christi",
@@ -535,6 +539,7 @@ season_data <- list()
 unmatched_rows <- list()
 crosswalk_rows <- list()
 resolution_failures <- list()
+join_failures <- list()
 resolution_debug_all <- list()
 canonical_names_all <- list()
 
@@ -619,10 +624,10 @@ for (i in seq_len(nrow(selection_dates))) {
 
   if (nrow(unmatched)) {
     unmatched_rows[[as.character(yr)]] <- unmatched
-    unmatched_file <- file.path(processed_dir, "unmatched_teams.csv")
-    write_csv(bind_rows(unmatched_rows), unmatched_file)
-    stop("Team-name join failed for ", yr, ". Review ", unmatched_file,
-         "; add/adjust aliases in team_key() and rerun.")
+    join_failures[[as.character(yr)]] <- unmatched
+    message("NET/Torvik join issues found for ", yr, ":")
+    print(unmatched, n = Inf)
+    next
   }
 
   # Team crosswalk records exact source spellings after normalized matching.
@@ -671,7 +676,16 @@ for (i in seq_len(nrow(selection_dates))) {
   message("Validated ", yr, ": ", nrow(merged), " D-I teams; 68 selected.")
 }
 
-if (length(resolution_failures)) {
+if (length(join_failures)) {
+  unmatched_all <- bind_rows(join_failures)
+  write_csv(unmatched_all,
+            file.path(processed_dir, "unmatched_teams.csv"))
+  message("")
+  message("NET/TORVIK JOIN ISSUES ACROSS ALL HISTORICAL SEASONS")
+  print(unmatched_all, n = Inf)
+}
+
+if (length(resolution_failures) || length(join_failures)) {
   unresolved_all <- bind_rows(resolution_failures)
   debug_all <- bind_rows(resolution_debug_all)
   canonical_all <- bind_rows(canonical_names_all)
@@ -692,8 +706,12 @@ if (length(resolution_failures)) {
           file.path(processed_dir, "team_resolution_debug.csv"))
   message("All Torvik canonical names: ",
           file.path(processed_dir, "torvik_canonical_names.csv"))
-  stop("Team-name resolution failed in ", length(resolution_failures),
-       " season(s). All seasons were checked; review consolidated diagnostics.")
+  stop(
+    "Historical source-name validation failed. Resolution-failure seasons: ",
+    length(resolution_failures), "; NET/Torvik join-failure seasons: ",
+    length(join_failures),
+    ". All seasons were checked; review consolidated diagnostics."
+  )
 }
 
 historical <- bind_rows(season_data) |>
