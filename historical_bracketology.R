@@ -15,7 +15,7 @@
 options(stringsAsFactors = FALSE)
 
 packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite",
-              "httr2", "rvest", "arrow")
+              "httr2", "rvest", "hoopR")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
@@ -41,12 +41,12 @@ suppressPackageStartupMessages({
 root_dir <- "data/bracketology"
 historical_dir <- file.path(root_dir, "historical")
 raw_dir <- file.path(historical_dir, "raw")
-torvik_raw_dir <- file.path(raw_dir, "torvik_daily")
+hoopr_raw_dir <- file.path(raw_dir, "hoopr")
 net_raw_dir <- file.path(raw_dir, "net")
 processed_dir <- file.path(historical_dir, "processed")
 model_dir <- file.path(root_dir, "model")
 
-for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
+for (path in c(raw_dir, hoopr_raw_dir, net_raw_dir,
                processed_dir, model_dir)) {
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
 }
@@ -490,51 +490,30 @@ get_net_snapshot <- function(year, selection_date) {
 }
 
 # ---------------------------------------------------------------------------
-# 5. Torvik Selection Sunday metrics
+# 5. hoopR game-level metrics through Selection Sunday
 # ---------------------------------------------------------------------------
-
-get_torvik_snapshot <- function(year, selection_date) {
-  raw_file <- file.path(torvik_raw_dir, paste0("torvik_daily_", year, ".parquet"))
-  url <- paste0(
-    "https://basketball-data.billmill.org/ncaam/",
-    "torvik/torvik_ratings_daily/season=", year, "/data.parquet"
-  )
-  download_cached(url, raw_file, min_bytes = 1000L)
-
-  dat <- as.data.frame(arrow::read_parquet(raw_file))
-  names(dat) <- tolower(names(dat))
-
-  required <- c("date", "team", "adj_oe", "adj_de", "barthag", "wab")
-  missing_cols <- setdiff(required, names(dat))
-  if (length(missing_cols)) {
-    stop("Torvik Parquet ", year, " is missing required columns: ",
-         paste(missing_cols, collapse = ", "), ". Raw file: ", raw_file)
+get_hoopr_snapshot <- function(year, selection_date, net) {
+  raw_file <- file.path(raw_dir, "hoopr", paste0("team_box_", year, ".rds"))
+  dir.create(dirname(raw_file), recursive = TRUE, showWarnings = FALSE)
+  if (file.exists(raw_file)) {
+    message("Using cached hoopR team-box data: ", raw_file)
+    team_box <- readRDS(raw_file)
+  } else {
+    message("Downloading hoopR team-box data for ", year, "...")
+    team_box <- hoopR::load_mbb_team_box(seasons = as.integer(year))
+    saveRDS(team_box, raw_file)
   }
-
-  dat <- dat |>
-    mutate(snapshot_date = as.Date(date)) |>
-    filter(snapshot_date == as.Date(selection_date)) |>
-    transmute(
-      tournament_year = as.integer(year),
-      snapshot_date,
-      torvik_team = as.character(team),
-      team_key = team_key(torvik_team),
-      adj_oe = as.numeric(adj_oe),
-      adj_de = as.numeric(adj_de),
-      barthag = as.numeric(barthag),
-      wab = as.numeric(wab)
-    )
-
-  if (nrow(dat) < 300L || anyDuplicated(dat$team_key) ||
-      anyNA(dat$team_key) ||
-      anyNA(dat[, c("adj_oe", "adj_de", "barthag", "wab")])) {
-    stop("Torvik Selection Sunday snapshot failed validation for ", year,
-         ". Rows: ", nrow(dat), ". Raw file: ", raw_file)
-  }
-
-  dat
+  metrics <- bracketology_hoopr_metrics(team_box, net, selection_date, year)
+  net_keys <- unique(net$team_key)
+  metrics$team_key <- resolve_team_keys(metrics$hoopr_team, net_keys)
+  if (anyNA(metrics$team_key) || anyDuplicated(metrics$team_key))
+    stop("Could not uniquely resolve hoopR teams to NET teams for ", year)
+  metrics |>
+    inner_join(net |> select(team_key, NET), by = "team_key") |>
+    transmute(tournament_year = as.integer(year), team_key,
+      hoopr_team, adj_oe, adj_de, barthag, wab, sor, kpi, sos,
+      last10_margin, last15_margin, margin_sd, close_win_pct)
 }
-
 
 # Resolve school-plus-mascot names against the actual Torvik school-name list.
 # The longest matching school-name prefix is used; this avoids treating mascots
@@ -584,15 +563,15 @@ for (i in seq_len(nrow(selection_dates))) {
   message("============================================================")
 
   net <- get_net_snapshot(yr, sel_date)
-  torvik <- get_torvik_snapshot(yr, sel_date)
+  hoopr <- get_hoopr_snapshot(yr, sel_date, net)
   labels <- get_ncaa_labels(yr)
-  canonical_names_all[[as.character(yr)]] <- torvik |>
-    transmute(tournament_year = yr, torvik_team, torvik_key = team_key)
+  canonical_names_all[[as.character(yr)]] <- hoopr |>
+    transmute(tournament_year = yr, hoopr_team, hoopr_key = team_key)
 
   # Bracketologists and NCAA labels include mascots in some years, while
   # Torvik generally uses school names only. Resolve both against Torvik's
   # actual team list before attempting joins.
-  canonical_keys <- unique(torvik$team_key)
+  canonical_keys <- unique(hoopr$team_key)
   net$team_key <- resolve_team_keys(net$Team, canonical_keys)
   labels$team_key <- resolve_team_keys(labels$label_team, canonical_keys)
 
@@ -645,18 +624,18 @@ for (i in seq_len(nrow(selection_dates))) {
   }
 
   # Require exact agreement between the two D-I predictor sources.
-  net_only <- anti_join(net, torvik, by = "team_key") |>
+  net_only <- anti_join(net, hoopr, by = "team_key") |>
     transmute(tournament_year = yr, source = "Bracketologists",
               source_team = Team, team_key)
-  torvik_only <- anti_join(torvik, net, by = "team_key") |>
-    transmute(tournament_year = yr, source = "Torvik",
-              source_team = torvik_team, team_key)
+  torvik_only <- anti_join(hoopr, net, by = "team_key") |>
+    transmute(tournament_year = yr, source = "hoopR",
+              source_team = hoopr_team, team_key)
   unmatched <- bind_rows(net_only, torvik_only)
 
   if (nrow(unmatched)) {
     unmatched_rows[[as.character(yr)]] <- unmatched
     join_failures[[as.character(yr)]] <- unmatched
-    message("NET/Torvik join issues found for ", yr, ":")
+    message("NET/hoopR join issues found for ", yr, ":")
     print(unmatched, n = Inf)
     next
   }
@@ -664,7 +643,7 @@ for (i in seq_len(nrow(selection_dates))) {
   # Team crosswalk records exact source spellings after normalized matching.
   crosswalk_rows[[as.character(yr)]] <- net |>
     select(tournament_year, net_team = Team, team_key) |>
-    left_join(torvik |> select(team_key, torvik_team), by = "team_key") |>
+    left_join(hoopr |> select(team_key, hoopr_team), by = "team_key") |>
     left_join(labels |> select(team_key, label_team, seed), by = "team_key")
 
   merged <- net |>
@@ -674,8 +653,9 @@ for (i in seq_len(nrow(selection_dates))) {
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
     ) |>
     inner_join(
-      torvik |> select(
-        tournament_year, team_key, adj_oe, adj_de, barthag, wab
+      hoopr |> select(
+        tournament_year, team_key, adj_oe, adj_de, barthag, wab, sor, kpi, sos,
+        last10_margin, last15_margin, margin_sd, close_win_pct
       ),
       by = c("tournament_year", "team_key")
     ) |>
@@ -700,7 +680,7 @@ for (i in seq_len(nrow(selection_dates))) {
   if (nrow(merged) != nrow(net) || nrow(merged) != nrow(torvik)) {
     stop("Merged row count does not match both predictor sources for ", yr, ".")
   }
-  expected_tournament_teams <- if (as.integer(yr) >= 2027L) 76L else 68L
+  expected_tournament_teams <- 68L
   if (sum(merged$selected) != expected_tournament_teams ||
       sum(!is.na(merged$seed)) != expected_tournament_teams ||
       anyNA(merged$seed[merged$selected == 1L])) {
@@ -751,7 +731,7 @@ if (length(resolution_failures) || length(join_failures)) {
           file.path(processed_dir, "torvik_canonical_names.csv"))
   stop(
     "Historical source-name validation failed. Resolution-failure seasons: ",
-    length(resolution_failures), "; NET/Torvik join-failure seasons: ",
+    length(resolution_failures), "; NET/hoopR join-failure seasons: ",
     length(join_failures),
     ". All seasons were checked; review consolidated diagnostics."
   )
@@ -776,7 +756,8 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "adj_oe", "adj_de", "barthag", "wab",
+  "NET", "adj_oe", "adj_de", "barthag", "wab", "sor", "kpi", "sos",
+  "last10_margin", "last15_margin", "margin_sd", "close_win_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
@@ -944,7 +925,7 @@ models <- list(
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = FALSE,
-  source_version = "NET+quadrants from Bracketologists; efficiencies/Barthag/WAB from Torvik daily Parquet"
+  source_version = "NET+quadrants from Bracketologists; game metrics from hoopR team box scores"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -958,7 +939,7 @@ meta <- list(
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
   selection_source = "Bracketologists Selection Sunday NET and quadrant records",
-  torvik_source = "Bart Torvik daily Parquet Selection Sunday snapshots",
+  game_source = "hoopR team box scores through Selection Sunday",
   label_source = "NCAA historical bracket API",
   selection_metrics = selection_metrics_df,
   seed_metrics = seed_metrics_df
