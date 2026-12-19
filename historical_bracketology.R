@@ -846,13 +846,15 @@ for (held_year in years) {
       predicted_seed_clamped = seed_clamped
     )
 
+  seed_actual <- as.numeric(seed_test$seed)
+
   seed_metrics[[as.character(held_year)]] <- tibble(
     held_out_year = held_year,
     teams = nrow(seed_test),
-    mae = mean(abs(seed - seed_raw)),
-    rmse = sqrt(mean((seed - seed_raw)^2)),
-    clamped_mae = mean(abs(seed - seed_clamped)),
-    clamped_rmse = sqrt(mean((seed - seed_clamped)^2)),
+    mae = mean(abs(seed_actual - seed_raw)),
+    rmse = sqrt(mean((seed_actual - seed_raw)^2)),
+    clamped_mae = mean(abs(seed_actual - seed_clamped)),
+    clamped_rmse = sqrt(mean((seed_actual - seed_clamped)^2)),
     predictions_below_1 = sum(seed_raw < 1),
     predictions_above_16 = sum(seed_raw > 16)
   )
