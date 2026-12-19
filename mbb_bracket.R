@@ -328,7 +328,7 @@ for (q in c("Q1", "Q2", "Q3", "Q4")) {
   net[[paste0(q, "_wins")]] <- rec$wins
   net[[paste0(q, "_losses")]] <- rec$losses
   total <- rec$wins + rec$losses
-  net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, NA_real_)
+  net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, 0)
 }
 if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key) ||
     anyNA(net[, unlist(lapply(c("Q1","Q2","Q3","Q4"), function(q) c(paste0(q,"_wins"),paste0(q,"_losses"))))])) {
