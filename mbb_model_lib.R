@@ -143,7 +143,8 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
 
   # Resolve school-name collisions/abbreviations through the ESPN directory.
-  # These are directory-derived mappings, not hard-coded canonical team IDs.
+  # Build explicit full-name aliases from the canonical display names. Do not
+  # rely on the optional mascot/short_name fields: their contents vary by year.
   add_school_alias(
     c("Appalachian State Mountaineers", "Appalachian St."),
     "appalachian"
@@ -151,6 +152,29 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   add_school_alias("San Jose State Spartans", "san jose")
   add_school_alias(c("Ohio State Buckeyes", "Ohio St."), "ohio state")
   add_school_alias(c("Kent State Golden Flashes", "Kent St."), "kent state")
+
+  # Last-resort source-name matching: some ESPN year directories expose these
+  # schools under a shortened display_name. Match the distinctive school
+  # phrase against every directory text field and resolve to its display_name.
+  # This is deliberately done after the unique-alias map is built, so it can
+  # repair aliases discarded as ambiguous without changing other schools.
+  force_school_alias <- function(source_names, pattern) {
+    searchable <- do.call(paste, c(
+      lapply(d[intersect(c("display_name", "team", "short_name", "location", "name", "mascot"),
+                         names(d))], function(x) ifelse(is.na(x), "", as.character(x))),
+      sep = " "
+    ))
+    rows <- grepl(pattern, tolower(searchable), fixed = TRUE)
+    targets <- unique(canonical[rows & !is.na(canonical) & nzchar(canonical)])
+    if (length(targets) == 1L) {
+      alias_map[team_key(source_names)] <<- rep(targets, length(source_names))
+    }
+  }
+  force_school_alias(
+    c("Appalachian State Mountaineers", "Appalachian St."),
+    "appalachian"
+  )
+  force_school_alias("San Jose State Spartans", "san jose")
 
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
