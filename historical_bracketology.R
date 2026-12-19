@@ -556,7 +556,13 @@ for (i in seq_len(nrow(selection_dates))) {
       tibble(source = "Bracketologists", source_team = net$Team,
              team_key = net$team_key) |> filter(is.na(team_key)),
       tibble(source = "NCAA", source_team = labels$label_team,
-             team_key = labels$team_key) |> filter(is.na(team_key))
+             team_key = labels$team_key) |> filter(is.na(team_key)),
+      net |> count(team_key, name = "n") |> filter(!is.na(team_key), n > 1) |>
+        left_join(net |> select(Team, team_key), by = "team_key") |>
+        transmute(source = "Bracketologists_DUPLICATE", source_team = Team, team_key),
+      labels |> count(team_key, name = "n") |> filter(!is.na(team_key), n > 1) |>
+        left_join(labels |> select(label_team, team_key), by = "team_key") |>
+        transmute(source = "NCAA_DUPLICATE", source_team = label_team, team_key)
     ) |>
       mutate(tournament_year = yr, .before = 1)
     write_csv(unresolved, file.path(processed_dir, "unresolved_team_names.csv"))
