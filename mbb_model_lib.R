@@ -176,6 +176,37 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   )
   force_school_alias("San Jose State Spartans", "san jose")
 
+  # ESPN directory rows can abbreviate the school in display_name while
+  # retaining the identifying mascot or location in another field. Resolve
+  # Appalachian State by its unique Mountaineers mascot and San Jose State by
+  # its location plus Spartan mascot; then register the exact source labels.
+  force_alias_from_fields <- function(source_names, field_patterns) {
+    available <- intersect(names(field_patterns), names(d))
+    if (!length(available)) return(invisible(NULL))
+    hit <- rep(TRUE, nrow(d))
+    for (field in available) {
+      value <- tolower(ifelse(is.na(d[[field]]), "", as.character(d[[field]])))
+      hit <- hit & grepl(field_patterns[[field]], value)
+    }
+    targets <- unique(canonical[hit & !is.na(canonical) & nzchar(canonical)])
+    if (length(targets) == 1L) {
+      alias_map[team_key(source_names)] <<- rep(targets, length(source_names))
+    }
+    invisible(NULL)
+  }
+  force_alias_from_fields(
+    c("Appalachian State Mountaineers", "Appalachian St."),
+    c(mascot = "mountaineer")
+  )
+  force_alias_from_fields(
+    "San Jose State Spartans",
+    c(location = "san jose", mascot = "spartan")
+  )
+  force_alias_from_fields(
+    "San Jose State Spartans",
+    c(display_name = "san jose", mascot = "spartan")
+  )
+
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
     cleaned <- tolower(trimws(as.character(nm)))
