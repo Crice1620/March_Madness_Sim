@@ -89,8 +89,20 @@ bracketology_team_metrics <- function(team_box, net_snapshot, as_of_date) {
   g$margin <- g$team_score - g$opponent_team_score
   g$win <- as.integer(g$margin > 0)
   g$close_game <- abs(g$margin) <= 5
-  g$team_key <- resolve_team_keys(team_key(g$team_location), unique(net_snapshot$team_key))
-  g$opponent_key <- resolve_team_keys(team_key(g$opponent_team_location), unique(net_snapshot$team_key))
+  # Use hoopR's own school-name values as the canonical keys. The
+  # Bracketologists NET page often includes mascots (e.g. "Duke Blue Devils"),
+  # while hoopR team_location is generally the school only ("Duke"). Matching
+  # hoopR names against NET keys that still contain mascots produces zero
+  # matches, even though the schools are the same.
+  canonical_keys <- unique(team_key(c(
+    as.character(g$team_location),
+    as.character(g$opponent_team_location)
+  )))
+  canonical_keys <- canonical_keys[!is.na(canonical_keys) & nzchar(canonical_keys)]
+  net_snapshot$team_key <- resolve_team_keys(net_snapshot$Team, canonical_keys)
+
+  g$team_key <- resolve_team_keys(g$team_location, canonical_keys)
+  g$opponent_key <- resolve_team_keys(g$opponent_team_location, canonical_keys)
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
   if (!nrow(g)) {
     stop("No hoopR games matched the NET team list on or before ",
