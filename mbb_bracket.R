@@ -338,6 +338,15 @@ if (file.exists(hoopr_raw_file)) {
   if (is.null(team_box) || !nrow(team_box)) stop("hoopR returned no team-box rows.")
   saveRDS(team_box, hoopr_raw_file)
 }
+resolve_team_keys <- function(team_names, canonical_keys) {
+  vapply(team_names, function(team_name) {
+    if (is.na(team_name) || !nzchar(team_name)) return(NA_character_)
+    tokens <- strsplit(trimws(gsub("\\s+", " ", tolower(as.character(team_name)))), " ", fixed = TRUE)[[1]]
+    candidates <- vapply(seq_along(tokens), function(n) team_key(paste(tokens[seq_len(n)], collapse = " ")), character(1))
+    hits <- which(candidates %in% canonical_keys)
+    if (!length(hits)) NA_character_ else candidates[[max(hits)]]
+  }, character(1))
+}
 hoop_metrics <- bracketology_team_metrics(team_box, net, net_snapshot_date)
 hoop_metrics$team_key <- resolve_team_keys(hoop_metrics$team_key, unique(net$team_key))
 if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
