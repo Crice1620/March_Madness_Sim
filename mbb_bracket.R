@@ -301,7 +301,7 @@ net_url <- paste0(
 download_cached(net_url, net_raw_file, "NCAA men's NET/quadrant snapshot", 1000L)
 
 parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$")
+  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
   tibble(wins = suppressWarnings(as.numeric(m[, 2])),
          losses = suppressWarnings(as.numeric(m[, 3])))
 }
