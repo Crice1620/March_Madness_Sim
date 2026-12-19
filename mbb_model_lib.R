@@ -110,8 +110,29 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     invisible(NULL)
   }
   add_directory_alias(c("Seattle Redhawks", "Seattle U Redhawks"), "Redhawks", "seattle")
-  add_directory_alias(c("Appalachian State Mountaineers", "Appalachian St Mountaineers", "Appalachian St"), "Mountaineers", "appalachian")
-  add_directory_alias(c("San Jose State Spartans", "San Jose St Spartans", "San Jose St"), "Spartans", "san jose")
+
+  # These two schools remain unresolved in the historical runs because the
+  # mascot field in some ESPN directory seasons is abbreviated/inconsistent.
+  # Resolve against the canonical school display name instead of mascot text.
+  add_school_alias <- function(source_names, school_pattern) {
+    rows <- which(grepl(school_pattern, canonical, ignore.case = TRUE))
+    targets <- unique(canonical[rows])
+    if (length(targets) == 1L) {
+      alias_map[team_key(source_names)] <<- targets
+    }
+    invisible(NULL)
+  }
+  add_school_alias(
+    c("Appalachian State Mountaineers", "Appalachian St Mountaineers",
+      "Appalachian St", "Appalachian State", "App State"),
+    "appalachian"
+  )
+  add_school_alias(
+    c("San Jose State Spartans", "San Jose St Spartans",
+      "San Jose St", "San Jose State", "SJSU"),
+    "san jose"
+  )
+
   add_directory_alias(c("Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
   add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
 
