@@ -52,23 +52,6 @@ for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
 }
 
 # ---------------------------------------------------------------------------
-# 1. Paths and historical Selection Sunday dates
-# ---------------------------------------------------------------------------
-
-root_dir <- "data/bracketology"
-historical_dir <- file.path(root_dir, "historical")
-raw_dir <- file.path(historical_dir, "raw")
-torvik_raw_dir <- file.path(raw_dir, "torvik_daily")
-net_raw_dir <- file.path(raw_dir, "net")
-processed_dir <- file.path(historical_dir, "processed")
-model_dir <- file.path(root_dir, "model")
-
-for (path in c(raw_dir, torvik_raw_dir, net_raw_dir,
-               processed_dir, model_dir)) {
-  dir.create(path, recursive = TRUE, showWarnings = FALSE)
-}
-
-# ---------------------------------------------------------------------------
 # SELECTION SUNDAY CALENDAR — EASY MANUAL UPDATE
 # ---------------------------------------------------------------------------
 # Keep one row per completed or announced tournament year. Update this table
