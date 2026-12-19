@@ -155,8 +155,7 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
   g$opponent_key <- directory$team_key[
     match(as.character(g$opponent_team_id), directory$team_id)
   ]
-  canonical_keys <- unique(directory$team_key)
-  net_snapshot$team_key <- resolve_team_keys(net_snapshot$Team, canonical_keys)
+  net_snapshot$team_key <- resolve_espn_team_keys(net_snapshot$Team, team_directory)
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
   if (!nrow(g)) {
     stop("No hoopR games matched the NET team list on or before ",
@@ -225,5 +224,7 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
       margin_sd = if (n > 1) stats::sd(z$margin) else 0
     )
   })
-  dplyr::bind_rows(team_rows)
+  result <- dplyr::bind_rows(team_rows)
+  attr(result, "espn_team_directory") <- team_directory
+  result
 }
