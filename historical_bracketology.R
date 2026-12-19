@@ -110,6 +110,8 @@ team_key <- function(x) {
   x <- sub(" state$", " st", x)
   aliases <- c(
     "uconn" = "connecticut",
+    "ucsb" = "uc santa barbara",
+    "eastern wash" = "eastern washington",
     "nc central" = "north carolina central",
     "florida international" = "fiu",
     "university of connecticut" = "connecticut",
@@ -596,9 +598,6 @@ for (i in seq_len(nrow(selection_dates))) {
       bind_rows()
 
     torvik_debug <- torvik |>
-      filter(stringr::str_detect(
-        torvik_team, stringr::regex("florida|central", ignore_case = TRUE)
-      )) |>
       transmute(
         torvik_team,
         torvik_key = team_key
@@ -607,7 +606,7 @@ for (i in seq_len(nrow(selection_dates))) {
     write_csv(debug_rows,
               file.path(processed_dir, "team_resolution_debug.csv"))
     write_csv(torvik_debug,
-              file.path(processed_dir, "torvik_florida_central_names.csv"))
+              file.path(processed_dir, "torvik_canonical_names.csv"))
 
     message("Team-resolution diagnostics written:")
     message(" - ", file.path(processed_dir, "team_resolution_debug.csv"))
