@@ -423,8 +423,55 @@ if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
   stop("hoopR-derived metrics failed current team matching.")
 }
 net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
-if (anyNA(net$team_key) || anyDuplicated(net$team_key)) {
-  stop("Could not uniquely match current Bracketologists teams to hoopR team names.")
+
+# Some NCAA school labels are shorter than the ESPN directory's canonical
+# display_name (which commonly includes the mascot). For unresolved labels,
+# allow a unique school-name prefix match against canonical display names.
+# Keep the longest matching prefix so "Alabama A&M" does not collapse to
+# "Alabama"; reject any prefix that points to multiple ESPN schools.
+unresolved <- which(is.na(net$team_key) | !nzchar(net$team_key))
+if (length(unresolved)) {
+  directory_names <- as.character(team_directory$display_name)
+  directory_keys <- team_key(directory_names)
+  for (i in unresolved) {
+    source_key <- team_key(net$Team[[i]])
+    if (is.na(source_key) || !nzchar(source_key)) next
+    source_tokens <- strsplit(source_key, " ", fixed = TRUE)[[1]]
+    candidates <- vapply(seq_along(source_tokens), function(n) {
+      paste(source_tokens[seq_len(n)], collapse = " ")
+    }, character(1))
+    matched <- lapply(candidates, function(candidate) {
+      which(directory_keys == candidate |
+              startsWith(directory_keys, paste0(candidate, " ")))
+    })
+    hit_counts <- lengths(matched)
+    valid <- which(hit_counts == 1L)
+    if (length(valid)) {
+      best <- max(valid)
+      net$team_key[[i]] <- directory_keys[matched[[best]][[1]]]
+    }
+  }
+}
+
+unmatched_net <- which(is.na(net$team_key) | !nzchar(net$team_key))
+duplicate_net <- unique(net$team_key[!is.na(net$team_key) &
+                                       duplicated(net$team_key) |
+                                       !is.na(net$team_key) &
+                                       duplicated(net$team_key, fromLast = TRUE)])
+if (length(unmatched_net) || length(duplicate_net)) {
+  unmatched_names <- net$Team[unmatched_net]
+  duplicate_names <- net$Team[!is.na(net$team_key) &
+                                net$team_key %in% duplicate_net]
+  stop(
+    "Could not uniquely match NCAA NET teams to hoopR ESPN team names. ",
+    "Unmatched NCAA names (", length(unmatched_names), "): ",
+    paste(head(unmatched_names, 30), collapse = "; "),
+    ". Duplicate ESPN matches (", length(duplicate_names), "): ",
+    paste(head(duplicate_names, 30), collapse = "; "),
+    ". ESPN directory columns: ",
+    paste(names(team_directory), collapse = ", "),
+    ". The raw NCAA and ESPN directory snapshots are cached."
+  )
 }
 net_only <- anti_join(net, hoop_metrics, by = "team_key")
 hoopr_only <- anti_join(hoop_metrics, net, by = "team_key")
