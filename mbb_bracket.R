@@ -10,7 +10,7 @@
 
 options(stringsAsFactors = FALSE)
 
-packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2")
+packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest", "arrow")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
@@ -48,38 +48,27 @@ for (p in c(daily_year_dir, model_dir, output_dir)) {
   dir.create(p, recursive = TRUE, showWarnings = FALSE)
 }
 
-model_file <- file.path(model_dir, "bracketology_models.rds")
-meta_file <- file.path(model_dir, "model_meta.json")
+model_file <- file.path(model_dir, "bracketology_models_new_sources.rds")
+meta_file <- file.path(model_dir, "model_meta_new_sources.json")
 if (!file.exists(model_file)) {
-  stop("Model file not found. Run historical_bracketology.R first: ", model_file)
+  stop("New-source model file not found. Run historical_bracketology.R first: ", model_file)
 }
 models <- readRDS(model_file)
 feature_columns <- c(
-  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "WAB",
-  "Q1A_W", "Q1A_L", "Q1A_Pct", "Q1_W", "Q1_L", "Q1_Pct",
-  "Q2_W", "Q2_L", "Q2_Pct", "Q3_W", "Q3_L", "Q3_Pct",
-  "Q4_W", "Q4_L", "Q4_Pct"
+  "NET", "adj_oe", "adj_de", "barthag", "wab",
+  "Q1_wins", "Q1_losses", "Q1_pct",
+  "Q2_wins", "Q2_losses", "Q2_pct",
+  "Q3_wins", "Q3_losses", "Q3_pct",
+  "Q4_wins", "Q4_losses", "Q4_pct"
 )
-seed_feature_columns <- setdiff(
-  feature_columns,
-  c("KPI", "SOR", "BPI", "KP", "TRK")
-)
-if (!identical(models$feature_columns, feature_columns)) {
-  stop(
-    "Historical selection-model feature schema does not match the daily Team Sheets schema. ",
-    "Expected: ", paste(feature_columns, collapse = ", "),
-    ". Run the updated historical workflow first."
-  )
+seed_feature_columns <- feature_columns
+if (!identical(models$feature_columns, feature_columns) ||
+    !identical(models$seed_feature_columns, seed_feature_columns)) {
+  stop("Historical model feature schema does not match the 17-feature daily schema. Rerun historical_bracketology.R.")
 }
-if (!identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop(
-    "Historical seed-model feature schema does not match the validated 19-feature model. ",
-    "Run the updated historical workflow first."
-  )
-}
-if (is.null(models$impute_values) ||
-    !all(feature_columns %in% names(models$impute_values))) {
-  stop("Historical model is missing feature imputation values. Retrain it first.")
+if (is.null(models$scaler) ||
+    !identical(models$scaler$features, feature_columns)) {
+  stop("Historical model is missing the matching 17-feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
@@ -203,153 +192,128 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   invisible(path)
 }
 
-teamsheets_raw_file <- file.path(daily_year_dir, paste0("teamsheets_", date_tag, ".csv"))
-columns_raw_file <- file.path(daily_year_dir, paste0("columns_now_", date_tag, ".json"))
-standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
+net_raw_file <- file.path(daily_year_dir, paste0("bracketologists_", date_tag, ".html"))
+torvik_raw_file <- file.path(daily_year_dir, paste0("torvik_daily_", season_year, ".parquet"))
 
-# Cache both Bart Torvik source files before parsing either one.
-download_cached("https://barttorvik.com/teamsheets.csv",
-                teamsheets_raw_file, "Bart Torvik teamsheets.csv", 1000L)
-download_cached("https://barttorvik.com/columns_now.json",
-                columns_raw_file, "Bart Torvik columns_now.json", 100L)
+# Use the exact same two predictor sources as the historical workflow:
+# Bracketologists supplies current NET and Q1-Q4 records; the Torvik daily
+# Parquet archive supplies the current-date efficiency, Barthag, and WAB data.
+net_url <- paste0("https://bracketologists.com/date/", date_tag)
+download_cached(net_url, net_raw_file, "Bracketologists current NET/quadrant snapshot", 1000L)
 
-# ---------------------------------------------------------------------------
-# 3. Parse the 10-column Bart Torvik Team Sheets file
-# ---------------------------------------------------------------------------
-
-torvik_names <- c(
-  "Team", "NET", "KPI", "SOR", "Resume_Avg",
-  "BPI", "KP", "TRK", "Quality_Avg", "WAB"
+torvik_url <- paste0(
+  "https://basketball-data.billmill.org/ncaam/",
+  "torvik/torvik_ratings_daily/season=", season_year, "/data.parquet"
 )
-raw_sheets <- suppressMessages(readr::read_csv(
-  teamsheets_raw_file,
-  col_names = FALSE,
-  col_types = readr::cols(.default = readr::col_character()),
-  na = c("", "NA"),
-  trim_ws = TRUE,
-  show_col_types = FALSE,
-  progress = FALSE
-))
-if (ncol(raw_sheets) != length(torvik_names)) {
-  stop(
-    "teamsheets.csv has ", ncol(raw_sheets), " columns; expected 10. ",
-    "The untouched file is cached at ", teamsheets_raw_file,
-    ". Update the column mapping only after inspecting the raw file."
+download_cached(torvik_url, torvik_raw_file, "Torvik current-season daily Parquet", 1000L)
+
+parse_record <- function(x) {
+  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
+  tibble(
+    wins = suppressWarnings(as.numeric(m[, 2])),
+    losses = suppressWarnings(as.numeric(m[, 3]))
   )
 }
-names(raw_sheets) <- torvik_names
-sheets <- raw_sheets |>
-  mutate(
-    Team = trimws(Team),
-    team_key = team_key(Team),
-    across(all_of(setdiff(torvik_names, "Team")),
-           ~ suppressWarnings(readr::parse_number(as.character(.x))))
-  ) |>
-  filter(!is.na(Team), nzchar(Team), !is.na(team_key), nzchar(team_key))
 
-if (nrow(sheets) < 300L) {
-  stop("Only ", nrow(sheets), " Division I teams parsed from teamsheets.csv; expected >300.")
+net_page <- rvest::read_html(net_raw_file)
+net_rows <- rvest::html_elements(net_page, ".teamBarSmall")
+if (length(net_rows) < 300L) {
+  stop("Only ", length(net_rows), " teams parsed from current Bracketologists page. Cached HTML: ", net_raw_file)
 }
-duplicate_names <- sheets |> count(team_key) |> filter(n > 1L)
-if (nrow(duplicate_names)) {
-  stop("Duplicate Team Sheets team keys after alias normalization: ",
-       paste(duplicate_names$team_key, collapse = ", "))
-}
-
-# ---------------------------------------------------------------------------
-# 4. Parse columns_now.json into quadrant win/loss counts
-# ---------------------------------------------------------------------------
-
-columns_json <- jsonlite::fromJSON(columns_raw_file, simplifyVector = FALSE)
-if (!is.list(columns_json) || length(columns_json) < 14L) {
-  stop("columns_now.json did not contain the expected 14 top-level objects.")
-}
-
-map_to_table <- function(map_object, output_name) {
-  if (is.null(map_object) || !is.list(map_object) || is.null(names(map_object))) {
-    stop("Quadrant JSON object ", output_name, " is not a named team-to-count map.")
+net <- bind_rows(lapply(net_rows, function(row) {
+  get_text <- function(selector) {
+    node <- rvest::html_element(row, selector)
+    if (inherits(node, "xml_missing")) return(NA_character_)
+    rvest::html_text2(node)
   }
-  values <- suppressWarnings(as.numeric(unlist(map_object, use.names = FALSE)))
-  teams <- names(map_object)
-  if (length(teams) != length(values)) {
-    stop("Could not align team names and values in quadrant map ", output_name, ".")
-  }
+  records <- rvest::html_elements(row, ".teamRecordSmall") |> rvest::html_text2()
+  if (length(records) != 6L) stop("Unexpected quadrant-record layout in current Bracketologists snapshot.")
   tibble(
-    team_key = team_key(teams),
-    value = values
-  ) |>
-    filter(!is.na(team_key), nzchar(team_key)) |>
-    group_by(team_key) |>
-    summarise(value = sum(value, na.rm = TRUE), .groups = "drop") |>
-    rename(!!output_name := value)
+    Team = get_text(".teamNameSmall"),
+    NET = suppressWarnings(as.numeric(get_text(".teamRankSmall"))),
+    Q1_Record = records[[2]], Q2_Record = records[[3]],
+    Q3_Record = records[[4]], Q4_Record = records[[5]]
+  )
+})) |>
+  mutate(team_key = team_key(Team))
+for (q in c("Q1", "Q2", "Q3", "Q4")) {
+  rec <- parse_record(net[[paste0(q, "_Record")]])
+  net[[paste0(q, "_wins")]] <- rec$wins
+  net[[paste0(q, "_losses")]] <- rec$losses
+  total <- rec$wins + rec$losses
+  net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, NA_real_)
+}
+if (anyNA(net$NET) || anyNA(net$team_key) || anyDuplicated(net$team_key) ||
+    anyNA(net[, unlist(lapply(c("Q1","Q2","Q3","Q4"), function(q) c(paste0(q,"_wins"),paste0(q,"_losses"))))])) {
+  stop("Current Bracketologists snapshot has missing/duplicate NET or quadrant data.")
 }
 
-quadrant_maps <- list(
-  Q1_W = columns_json[[1]],
-  Q1_L = columns_json[[2]],
-  Q2_W = columns_json[[3]],
-  Q2_L = columns_json[[4]],
-  Q3_W = columns_json[[5]],
-  Q3_L = columns_json[[6]],
-  Q4_W = columns_json[[7]],
-  Q4_L = columns_json[[8]],
-  Q1A_W = columns_json[[13]],
-  Q1A_L = columns_json[[14]]
-)
-quadrant_data <- sheets |> select(team_key)
-for (nm in names(quadrant_maps)) {
-  quadrant_data <- quadrant_data |>
-    left_join(map_to_table(quadrant_maps[[nm]], nm), by = "team_key")
-  quadrant_data[[nm]][is.na(quadrant_data[[nm]])] <- 0
+torvik_all <- as.data.frame(arrow::read_parquet(torvik_raw_file))
+names(torvik_all) <- tolower(names(torvik_all))
+required_torvik <- c("date", "team", "adj_oe", "adj_de", "barthag", "wab")
+missing_torvik <- setdiff(required_torvik, names(torvik_all))
+if (length(missing_torvik)) stop("Current Torvik Parquet is missing: ", paste(missing_torvik, collapse=", "))
+torvik <- torvik_all |>
+  mutate(snapshot_date = as.Date(date)) |>
+  filter(snapshot_date == today_et) |>
+  transmute(
+    torvik_team = as.character(team),
+    team_key = team_key(torvik_team),
+    adj_oe = as.numeric(adj_oe), adj_de = as.numeric(adj_de),
+    barthag = as.numeric(barthag), wab = as.numeric(wab)
+  )
+if (nrow(torvik) < 300L || anyDuplicated(torvik$team_key) ||
+    anyNA(torvik$team_key) || anyNA(torvik[, c("adj_oe","adj_de","barthag","wab")])) {
+  stop("Torvik Parquet has no valid complete current-date snapshot for ", today_et,
+       ". Cached file: ", torvik_raw_file)
 }
 
-for (q in c("Q1A", "Q1", "Q2", "Q3", "Q4")) {
-  w <- paste0(q, "_W")
-  l <- paste0(q, "_L")
-  p <- paste0(q, "_Pct")
-  total <- quadrant_data[[w]] + quadrant_data[[l]]
-  quadrant_data[[p]] <- ifelse(total > 0, quadrant_data[[w]] / total, NA_real_)
+resolve_team_keys <- function(team_names, canonical_keys) {
+  vapply(team_names, function(team_name) {
+    if (is.na(team_name) || !nzchar(team_name)) return(NA_character_)
+    cleaned <- tolower(as.character(team_name))
+    cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
+    cleaned <- gsub("[’']", "", cleaned)
+    cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
+    tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
+    candidates <- vapply(seq_along(tokens), function(n) {
+      team_key(paste(tokens[seq_len(n)], collapse = " "))
+    }, character(1))
+    hits <- which(candidates %in% canonical_keys)
+    if (!length(hits)) NA_character_ else candidates[[max(hits)]]
+  }, character(1))
+}
+net$team_key <- resolve_team_keys(net$Team, unique(torvik$team_key))
+if (anyNA(net$team_key) || anyDuplicated(net$team_key)) {
+  bad <- net |> filter(is.na(team_key)) |> pull(Team)
+  stop("Could not uniquely match current Bracketologists teams to Torvik names: ",
+       paste(head(bad, 30), collapse = "; "))
+}
+net_only <- anti_join(net, torvik, by = "team_key")
+torvik_only <- anti_join(torvik, net, by = "team_key")
+if (nrow(net_only) || nrow(torvik_only)) {
+  stop("Current NET/Torvik team lists do not match. NET-only: ",
+       paste(head(net_only$Team, 15), collapse = "; "),
+       " | Torvik-only: ", paste(head(torvik_only$torvik_team, 15), collapse = "; "))
 }
 
-resume <- sheets |>
-  left_join(quadrant_data, by = "team_key") |>
+sheets <- net |>
+  inner_join(torvik, by = "team_key") |>
   mutate(
     tournament_year = season_year,
     snapshot_date = as.character(today_et),
-    season = season_label
+    Team = as.character(Team)
   )
-
+resume <- sheets
 required_features <- feature_columns
 missing_features <- setdiff(required_features, names(resume))
-if (length(missing_features)) {
-  stop("Daily resume is missing model features: ", paste(missing_features, collapse = ", "))
-}
+if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse=", "))
 if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
 
-# Save the standardized daily snapshot in the same column format expected by
-# historical_bracketology.R. The raw CSV and JSON remain untouched.
+# Keep the daily snapshot in the same feature schema as historical training.
 snapshot_file <- file.path(daily_year_dir, paste0("resume_", date_tag, ".csv"))
-snapshot_is_compatible <- FALSE
-if (file.exists(snapshot_file)) {
-  existing_snapshot <- suppressMessages(readr::read_csv(
-    snapshot_file, n_max = 1, show_col_types = FALSE, progress = FALSE
-  ))
-  snapshot_is_compatible <- all(c("Team", feature_columns) %in% names(existing_snapshot))
-}
-if (!snapshot_is_compatible) {
-  if (file.exists(snapshot_file)) {
-    message("Replacing today's older/incompatible standardized snapshot; raw source files remain unchanged.")
-  }
-  temp_snapshot <- paste0(snapshot_file, ".tmp")
-  readr::write_csv(resume, temp_snapshot, na = "")
-  if (!file.rename(temp_snapshot, snapshot_file)) {
-    if (file.exists(temp_snapshot)) unlink(temp_snapshot)
-    stop("Could not finalize daily standardized resume: ", snapshot_file)
-  }
-  message("Saved standardized daily resume: ", snapshot_file)
-} else {
-  message("Today's compatible standardized snapshot already exists; preserving it: ", snapshot_file)
-}
+readr::write_csv(resume, snapshot_file, na = "")
+message("Saved standardized daily resume: ", snapshot_file)
 
 # ---------------------------------------------------------------------------
 # 5. Get conference membership / standings for provisional automatic bids
@@ -559,22 +523,28 @@ ratings <- resume |>
 
 for (feature in feature_columns) {
   ratings[[feature]] <- suppressWarnings(as.numeric(ratings[[feature]]))
-  median_value <- models$impute_values[[feature]]
-  if (is.null(median_value) || !is.finite(median_value)) median_value <- 0
-  ratings[[feature]][is.na(ratings[[feature]])] <- median_value
+  if (anyNA(ratings[[feature]])) {
+    stop("Missing daily model feature ", feature, "; refusing to silently impute.")
+  }
 }
+ratings_scaled <- apply_scaler <- function(data, scaler) {
+  out <- data
+  for (v in scaler$features) out[[v]] <- (out[[v]] - scaler$centers[[v]]) / scaler$scales[[v]]
+  out
+}
+ratings_scaled <- apply_scaler(ratings, models$scaler)
 
 ratings$selection_probability <- pmin(
   0.999, pmax(0.001, as.numeric(stats::predict(
     models$selection_model,
-    newdata = ratings[, feature_columns, drop = FALSE],
+    newdata = ratings_scaled[, feature_columns, drop = FALSE],
     type = "response"
   )))
 )
 ratings$predicted_seed <- pmin(
   16, pmax(1, as.numeric(stats::predict(
     models$seed_model,
-    newdata = ratings[, seed_feature_columns, drop = FALSE]
+    newdata = ratings_scaled[, seed_feature_columns, drop = FALSE]
   )))
 )
 
@@ -714,7 +684,7 @@ jsonlite::write_json(
     raw_teamsheets_file = teamsheets_raw_file,
     raw_columns_file = columns_raw_file,
     raw_espn_standings_file = standings_raw_file,
-    source = "Bart Torvik teamsheets.csv + columns_now.json; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+    source = "Bracketologists current-date NET/quadrant snapshot + Torvik current-date daily Parquet; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
     automatic_qualifier_method = "Best available conference record, with Torvik ranking tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
