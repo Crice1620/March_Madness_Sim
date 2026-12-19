@@ -32,7 +32,16 @@ jobs:
           Rscript -e 'options(repos = c(CRAN = "https://cloud.r-project.org")); install.packages(c("dplyr", "readr", "stringr", "tibble", "jsonlite", "httr2", "rvest", "arrow"), dependencies = NA)'
 
       - name: Check daily script syntax
-        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily script syntax is valid.\n")'
+        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily script syntax is valid.\\n")'
 
       - name: Run daily bracketology
         run: Rscript mbb_bracket.R
+
+      - name: Upload downloaded Bracketologists HTML for parser diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bracketologists-daily-html
+          path: data/bracketology/daily/*/bracketologists_*.html
+          if-no-files-found: ignore
+          retention-days: 3
