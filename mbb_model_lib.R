@@ -158,8 +158,8 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     "appalachian"
   )
   add_school_alias("San Jose State Spartans", "san jose")
-  add_school_alias("Ohio State Buckeyes", "ohio state")
-  add_school_alias("Kent State Golden Flashes", "kent state")
+  add_school_alias(c("Ohio State Buckeyes", "Ohio St."), "ohio state")
+  add_school_alias(c("Kent State Golden Flashes", "Kent St."), "kent state")
 
   vapply(as.character(team_names), function(nm) {
     if (is.na(nm) || !nzchar(trimws(nm))) return(NA_character_)
