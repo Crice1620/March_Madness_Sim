@@ -333,24 +333,30 @@ if (published_net_date != net_snapshot_date) {
 }
 message("Verified official NCAA NET snapshot through ", as.character(published_net_date), ".")
 
-net_tables <- rvest::html_elements(net_page, "table")
-if (!length(net_tables)) {
-  stop("NCAA NET page contained no HTML table. The download may be an error or verification page.")
+# NCAA's rankings table is the sticky table inside rankings-content.
+# Select it by its page-specific structure and map its documented 13 columns
+# positionally; this avoids rvest header-name differences across HTML versions.
+net_tables <- rvest::html_elements(
+  net_page,
+  "article.rankings-content table.sticky"
+)
+if (length(net_tables) != 1L) {
+  stop("Expected one NCAA rankings-content table.sticky; found ",
+       length(net_tables), ".")
 }
-required_net_columns <- c("rank", "school", "quad_1", "quad_2", "quad_3", "quad_4")
-parsed_tables <- lapply(net_tables, function(tbl) {
-  out <- tryCatch(rvest::html_table(tbl, convert = FALSE), error = function(e) NULL)
-  if (!is.null(out)) names(out) <- tolower(gsub("[^a-z0-9]+", "_", names(out)))
-  out
-})
-matching_tables <- which(vapply(parsed_tables, function(tbl) {
-  !is.null(tbl) && all(required_net_columns %in% names(tbl))
-}, logical(1)))
-if (length(matching_tables) != 1L) {
-  stop("Expected exactly one NCAA NET table with Rank, School, and Quad 1-4 columns; found ",
-       length(matching_tables), ". The download may be a verification page or the NCAA layout changed.")
+net_table <- tryCatch(
+  rvest::html_table(net_tables[[1]], convert = FALSE),
+  error = function(e) stop("Could not parse NCAA NET table: ", conditionMessage(e))
+)
+expected_net_columns <- c(
+  "rank", "school", "record", "conf", "road", "neutral", "home",
+  "non_div_i", "prev", "quad_1", "quad_2", "quad_3", "quad_4"
+)
+if (ncol(net_table) != length(expected_net_columns)) {
+  stop("NCAA NET table has ", ncol(net_table),
+       " columns; expected ", length(expected_net_columns), ".")
 }
-net_table <- parsed_tables[[matching_tables]]
+names(net_table) <- expected_net_columns
 if (nrow(net_table) < 300L || nrow(net_table) > 400L) {
   stop("NCAA NET table contained ", nrow(net_table),
        " teams; expected approximately 365. Refusing to use an incomplete snapshot.")
