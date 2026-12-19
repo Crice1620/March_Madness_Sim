@@ -111,7 +111,7 @@ team_key <- function(x) {
   aliases <- c(
     "uconn" = "connecticut",
     "nc central" = "north carolina central",
-    "florida international" = "florida intl",
+    "florida international" = "fiu",
     "university of connecticut" = "connecticut",
     "ole miss" = "mississippi",
     "mississippi rebels" = "mississippi",
