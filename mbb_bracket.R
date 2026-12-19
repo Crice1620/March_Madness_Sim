@@ -41,6 +41,10 @@ date_tag <- format(today_et, "%Y-%m-%d")
 # current day uses the previous calendar day NET/quadrant snapshot.
 net_snapshot_date <- today_et - 1L
 net_date_tag <- format(net_snapshot_date, "%Y-%m-%d")
+# Torvik's daily date is also the date THROUGH which games are included.
+# The latest completed snapshot for today's run is therefore yesterday.
+torvik_snapshot_date <- today_et - 1L
+torvik_date_tag <- format(torvik_snapshot_date, "%Y-%m-%d")
 
 base_dir <- "data/bracketology"
 daily_year_dir <- file.path(base_dir, "daily", as.character(season_year))
@@ -345,8 +349,8 @@ required_torvik <- c("date", "team", "adj_oe", "adj_de", "barthag", "wab")
 missing_torvik <- setdiff(required_torvik, names(torvik_all))
 if (length(missing_torvik)) stop("Current Torvik Parquet is missing: ", paste(missing_torvik, collapse=", "))
 torvik <- torvik_all |>
-  mutate(snapshot_date = as.Date(date)) |>
-  filter(snapshot_date == net_snapshot_date) |>
+  mutate(snapshot_date = as.Date(as.character(date))) |>
+  filter(snapshot_date == torvik_snapshot_date) |>
   transmute(
     torvik_team = as.character(team),
     team_key = team_key(torvik_team),
@@ -355,9 +359,14 @@ torvik <- torvik_all |>
   )
 if (nrow(torvik) < 300L || anyDuplicated(torvik$team_key) ||
     anyNA(torvik$team_key) || anyNA(torvik[, c("adj_oe","adj_de","barthag","wab")])) {
-  stop("Torvik Parquet has no valid complete current-date snapshot for ", today_et,
-       ". Required snapshot date: ", net_snapshot_date,
-       ". Cached file: ", torvik_raw_file)
+  available_torvik_dates <- sort(unique(as.character(as.Date(as.character(torvik_all$date)))))
+  stop(
+    "Torvik Parquet has no valid complete snapshot through ", torvik_date_tag,
+    ". Required Torvik snapshot date: ", torvik_date_tag,
+    ". Available dates include: ",
+    paste(tail(available_torvik_dates, 10), collapse = ", "),
+    ". Cached file: ", torvik_raw_file
+  )
 }
 
 resolve_team_keys <- function(team_names, canonical_keys) {
