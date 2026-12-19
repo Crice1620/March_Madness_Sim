@@ -304,23 +304,33 @@ parse_record <- function(x) {
 }
 
 net_page <- rvest::read_html(net_raw_file)
-net_page_text <- rvest::html_text2(net_page)
 
-# Verify the archive date before parsing. Bracketologists titles the snapshot
-# "Dec 18, 2026 NCAA NET Rankings" (month spelling may vary).
-expected_date_text <- format(net_snapshot_date, "%b %d, %Y")
-date_present <- grepl(
-  expected_date_text, net_page_text, fixed = TRUE
+# Verify the archive date against the original downloaded HTML. The page
+# includes both long-form dates (December 18, 2026) and a short-form label
+# (Dec 18, 2026); checking the raw source avoids html_text2/encoding issues.
+net_raw_text <- readr::read_file(net_raw_file)
+month_full <- format(net_snapshot_date, "%B")
+month_short <- format(net_snapshot_date, "%b")
+day_number <- as.integer(format(net_snapshot_date, "%d"))
+year_number <- format(net_snapshot_date, "%Y")
+date_patterns <- c(
+  paste0(month_full, "[[:space:]]+", day_number, ",?[[:space:]]+", year_number),
+  paste0(month_short, "[[:space:]]+", day_number, ",?[[:space:]]+", year_number),
+  format(net_snapshot_date, "%Y-%m-%d")
 )
+date_present <- any(vapply(
+  date_patterns,
+  function(pattern) grepl(pattern, net_raw_text, ignore.case = TRUE, perl = TRUE),
+  logical(1)
+))
 if (!date_present) {
   stop(
     "Bracketologists page does not show the required snapshot date ",
-    expected_date_text, ". Refusing to use a stale or mismatched page."
+    format(net_snapshot_date, "%b %d, %Y"),
+    ". Refusing to use a stale or mismatched page."
   )
 }
-message("Verified Bracketologists snapshot dated ", expected_date_text, ".")
-
-# The site has changed its row CSS classes over time. First inspect every
+message("Verified Bracketologists snapshot dated ", format(net_snapshot_date, "%b %d, %Y"), ".")# The site has changed its row CSS classes over time. First inspect every
 # actual HTML table rather than relying on the old .teamBarSmall selector.
 net_tables <- rvest::html_elements(net_page, "table")
 table_candidates <- lapply(net_tables, function(tbl) {
