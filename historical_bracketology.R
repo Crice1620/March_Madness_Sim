@@ -654,7 +654,15 @@ for (i in seq_len(nrow(selection_dates))) {
     ) |>
     mutate(
       selected = if_else(is.na(selected), 0L, as.integer(selected)),
-      seed = as.integer(seed)
+      seed = as.integer(seed),
+      Q1_pct = if_else(Q1_wins + Q1_losses > 0,
+                       Q1_wins / (Q1_wins + Q1_losses), NA_real_),
+      Q2_pct = if_else(Q2_wins + Q2_losses > 0,
+                       Q2_wins / (Q2_wins + Q2_losses), NA_real_),
+      Q3_pct = if_else(Q3_wins + Q3_losses > 0,
+                       Q3_wins / (Q3_wins + Q3_losses), NA_real_),
+      Q4_pct = if_else(Q4_wins + Q4_losses > 0,
+                       Q4_wins / (Q4_wins + Q4_losses), NA_real_)
     ) |>
     arrange(NET)
 
@@ -734,10 +742,10 @@ write_csv(bind_rows(crosswalk_rows),
 
 feature_columns <- c(
   "NET", "adj_oe", "adj_de", "barthag", "wab",
-  "Q1_wins", "Q1_losses",
-  "Q2_wins", "Q2_losses",
-  "Q3_wins", "Q3_losses",
-  "Q4_wins", "Q4_losses"
+  "Q1_wins", "Q1_losses", "Q1_pct",
+  "Q2_wins", "Q2_losses", "Q2_pct",
+  "Q3_wins", "Q3_losses", "Q3_pct",
+  "Q4_wins", "Q4_losses", "Q4_pct"
 )
 seed_feature_columns <- feature_columns
 
