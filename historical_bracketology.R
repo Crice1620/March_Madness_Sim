@@ -709,8 +709,7 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
-  "net_efficiency", "sos_proxy", "WAB",
+  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
