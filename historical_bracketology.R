@@ -653,7 +653,7 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg",
+  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "Quality_Avg",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -684,6 +684,10 @@ rank_model_features <- function(data, features) {
 }
 
 historical <- rank_model_features(historical, feature_columns)
+# WAB was not published in the archived Torvik sheets before 2025. Keep it
+# as a predictor: use the neutral within-season midpoint rank when unavailable,
+# while preserving the real WAB ordering in seasons where Torvik supplied it.
+historical$WAB[is.na(historical$WAB)] <- (nrow(historical) / length(unique(historical$tournament_year)) + 1) / 2
 
 for (feature in feature_columns) {
   historical[[feature]] <- suppressWarnings(as.numeric(historical[[feature]]))
@@ -845,7 +849,7 @@ models <- list(
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = TRUE,
-  source_version = "Historical Torvik Team Sheets only (ratings, averages, and quadrant records)"
+  source_version = "Historical Torvik Team Sheets only (ratings, WAB, averages, and quadrant records)"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -859,7 +863,7 @@ meta <- list(
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
   selection_source = "Bart Torvik Selection Sunday Team Sheets",
-  game_data_source = "hoopR ESPN mens college basketball team box scores",
+  game_data_source = "Not used; predictors are sourced from Torvik Team Sheets",
   label_source = "NCAA historical bracket API",
   selection_metrics = selection_metrics_df,
   seed_metrics = seed_metrics_df
@@ -871,12 +875,12 @@ jsonlite::write_json(
 
 message("")
 message("============================================================")
-message("HOOPR HISTORICAL BRACKETOLOGY COMPLETE")
+message("TORVIK HISTORICAL BRACKETOLOGY COMPLETE")
 message("Historical dataset: ", file.path(processed_dir, "historical_bracketology_new_sources.csv"))
 message("Selection LOSO metrics:")
 print(selection_metrics_df)
 message("Seeding LOSO metrics:")
 print(seed_metrics_df)
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
-message("Torvik Team Sheet résumé, quality, and quadrant metrics included in both models.")
+message("Torvik ratings, WAB, résumé/quality averages, and quadrant metrics included in both models.")
 message("============================================================")
