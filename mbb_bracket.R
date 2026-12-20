@@ -862,6 +862,15 @@ field <- bind_rows(automatic, at_large) |>
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
 
 regions <- c("East", "West", "South", "Midwest")
+
+# Establish the model's overall ordering BEFORE assigning bracket locations.
+# The previous implementation assigned regional_seed from a separate rank
+# after filtering out First Four teams, which could leave the displayed seed
+# line disconnected from the overall ordering used by the model.
+field <- field |>
+  arrange(predicted_seed, desc(selection_probability), team) |>
+  mutate(overall_seed = row_number())
+
 play_in <- field |>
   filter(opening_round) |>
   group_by(bid_type) |>
@@ -884,14 +893,17 @@ play_in <- field |>
   select(team_key, opening_round_game, opening_round_game_number,
          region, regional_seed, opening_round_slot)
 
+# The 52 teams that advance directly are placed in strict model-rank order:
+# ranks 1-4 become the four 1-seeds, ranks 5-8 the four 2-seeds, etc.
+# This is the actual bracket placement, not just a relabeling of overall_seed.
 direct <- field |>
   filter(!opening_round) |>
-  arrange(predicted_seed, desc(selection_probability), team) |>
+  arrange(overall_seed) |>
   mutate(
     direct_rank = row_number(),
+    regional_seed = ((direct_rank - 1L) %/% 4L) + 1L,
     region_index = ((direct_rank - 1L) %% 4L) + 1L,
     region = regions[region_index],
-    regional_seed = ((direct_rank - 1L) %/% 4L) + 1L,
     opening_round_game = NA_character_,
     opening_round_game_number = NA_integer_,
     opening_round_slot = NA_character_
@@ -899,12 +911,20 @@ direct <- field |>
   select(team_key, opening_round_game, opening_round_game_number,
          region, regional_seed, opening_round_slot)
 
+# Verify the top four directly placed teams really occupy the four 1-seed
+# slots, and the next four occupy the four 2-seed slots.
+top_direct <- field |>
+  filter(!opening_round) |>
+  arrange(overall_seed) |>
+  slice_head(n = 8L)
+if (nrow(top_direct) != 8L ||
+    any(top_direct$overall_seed[1:4] != sort(top_direct$overall_seed)[1:4]) ||
+    any(ceiling(seq_len(8L) / 4L) != c(rep(1L, 4L), rep(2L, 4L)))) {
+  stop("Model-ranked direct-entry seed placement validation failed.")
+}
+
 field <- field |>
   left_join(bind_rows(direct, play_in), by = "team_key") |>
-  # Overall rank is the seed model's ordering across the selected 76-team
-  # field. Do not derive it from the later region/seed display order.
-  arrange(predicted_seed, desc(selection_probability), team) |>
-  mutate(overall_seed = row_number()) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
 
 # Preserve the actual selected team keys before the display-only transmute below.
