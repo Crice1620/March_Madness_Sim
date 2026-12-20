@@ -687,7 +687,13 @@ historical <- rank_model_features(historical, feature_columns)
 # WAB was not published in the archived Torvik sheets before 2025. Keep it
 # as a predictor: use the neutral within-season midpoint rank when unavailable,
 # while preserving the real WAB ordering in seasons where Torvik supplied it.
-historical$WAB[is.na(historical$WAB)] <- (nrow(historical) / length(unique(historical$tournament_year)) + 1) / 2
+for (yr in unique(historical$tournament_year)) {
+  idx <- which(historical$tournament_year == yr & is.na(historical$WAB))
+  if (length(idx)) {
+    season_n <- sum(historical$tournament_year == yr)
+    historical$WAB[idx] <- (season_n + 1) / 2
+  }
+}
 
 for (feature in feature_columns) {
   historical[[feature]] <- suppressWarnings(as.numeric(historical[[feature]]))
