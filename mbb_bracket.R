@@ -58,7 +58,7 @@ if (!file.exists(model_file)) {
 }
 models <- readRDS(model_file)
 feature_columns <- c(
-  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
+  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -70,7 +70,7 @@ seed_feature_columns <- feature_columns
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "sos_proxy", "margin_sd",
+  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg", "sos_proxy", "margin_sd",
                        "Q1A_losses", "Q1_losses", "Q2_losses",
                        "Q3_losses", "Q4_losses")
   out <- data
@@ -90,7 +90,7 @@ rank_model_features <- function(data, features) {
 
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 26-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match the 24-feature daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
