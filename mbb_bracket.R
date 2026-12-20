@@ -397,7 +397,7 @@ net <- net |>
 
 if (nrow(net) < 300L || nrow(net) > 400L) {
   stop(
-    "Parsed ", nrow(net), " teams from Bracketologists; expected approximately 365. ",
+    "Parsed ", nrow(net), " teams from the official NCAA NET table; expected approximately 365. ",
     "The raw HTML is cached at ", net_raw_file,
     ". The parser now reports the page structure instead of silently proceeding."
   )
@@ -412,7 +412,7 @@ for (q in c("Q1", "Q2", "Q3", "Q4")) {
 if (anyNA(net$team_key) || anyDuplicated(net$team_key) ||
     anyNA(net$Q1_wins) || anyNA(net$Q2_wins) ||
     anyNA(net$Q3_wins) || anyNA(net$Q4_wins)) {
-  stop("Bracketologists snapshot has missing/duplicate teams or quadrant records.")
+  stop("Official NCAA NET snapshot has missing/duplicate teams or quadrant records.")
 }
 message("Parsed ", nrow(net), " Bracketologists NET teams and Q1-Q4 records.")
 
