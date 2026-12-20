@@ -51,11 +51,26 @@ def main() -> None:
                 wait_until="domcontentloaded",
                 timeout=60000,
             )
-            page.wait_for_selector("table", timeout=30000)
-            page.wait_for_function(
-                "() => document.querySelectorAll('table tr').length >= 300",
-                timeout=30000,
-            )
+            try:
+                page.wait_for_selector("table", timeout=30000)
+                page.wait_for_function(
+                    "() => document.querySelectorAll('table tr').length >= 300",
+                    timeout=30000,
+                )
+            except Exception as exc:
+                diagnostic_html = output_path.with_suffix(".page.html")
+                diagnostic_png = output_path.with_suffix(".page.png")
+                diagnostic_html.write_text(page.content(), encoding="utf-8")
+                try:
+                    page.screenshot(path=str(diagnostic_png), full_page=True)
+                except Exception:
+                    diagnostic_png = None
+                body_text = page.locator("body").inner_text(timeout=5000)[:2000]
+                raise RuntimeError(
+                    f"Torvik table did not load. URL={page.url!r}; "
+                    f"title={page.title()!r}; body={body_text!r}; "
+                    f"HTML diagnostic={diagnostic_html}; screenshot={diagnostic_png}"
+                ) from exc
             html = page.content()
         finally:
             browser.close()
