@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch the current Bart Torvik Team Sheets and save a validated daily CSV."""
+"""Fetch and validate the current Bart Torvik Team Sheets."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import time
 from io import StringIO
 from pathlib import Path
 
@@ -16,25 +17,15 @@ REQUIRED_COLUMNS = {
     "Rk", "Team", "NET", "KPI", "SOR", "WAB", "Avg",
     "BPI", "KP", "TRK", "Avg.1", "Q1A", "Q1", "Q2", "Q1&2", "Q3", "Q4",
 }
+URL = "https://barttorvik.com/teamsheets.php"
+RETRY_DELAYS_SECONDS = (15, 30, 60)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--output", required=True, help="Destination CSV path")
-    parser.add_argument(
-        "--headless",
-        action="store_true",
-        default=os.getenv("TORVIK_HEADLESS", "0").lower() in {"1", "true", "yes"},
-        help="Run Chromium headless (enabled in GitHub Actions for a controlled runner test)",
-    )
-    args = parser.parse_args()
-
-    output_path = Path(args.output)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
+def fetch_page(headless: bool, output_path: Path) -> str:
+    """Use a fresh browser/context for each attempt."""
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            headless=args.headless,
+            headless=headless,
             args=["--disable-blink-features=AutomationControlled"],
         )
         try:
@@ -46,37 +37,38 @@ def main() -> None:
                 )
             )
             page = context.new_page()
-            page.goto(
-                "https://barttorvik.com/teamsheets.php",
-                wait_until="domcontentloaded",
-                timeout=60000,
+            page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_selector("table", timeout=30000)
+            page.wait_for_function(
+                "() => document.querySelectorAll('table tr').length >= 300",
+                timeout=30000,
             )
+            return page.content()
+        except Exception as exc:
+            diagnostic_html = output_path.with_suffix(".page.html")
+            diagnostic_png = output_path.with_suffix(".page.png")
             try:
-                page.wait_for_selector("table", timeout=30000)
-                page.wait_for_function(
-                    "() => document.querySelectorAll('table tr').length >= 300",
-                    timeout=30000,
-                )
-            except Exception as exc:
-                diagnostic_html = output_path.with_suffix(".page.html")
-                diagnostic_png = output_path.with_suffix(".page.png")
                 diagnostic_html.write_text(page.content(), encoding="utf-8")
-                try:
-                    page.screenshot(path=str(diagnostic_png), full_page=True)
-                except Exception:
-                    diagnostic_png = None
+            except Exception:
+                diagnostic_html = None
+            try:
+                page.screenshot(path=str(diagnostic_png), full_page=True)
+            except Exception:
+                diagnostic_png = None
+            try:
                 body_text = page.locator("body").inner_text(timeout=5000)[:4000]
-                diagnostic = (
-                    f"TORVIK_PAGE_DIAGNOSTIC URL={page.url!r} "
-                    f"TITLE={page.title()!r} BODY={body_text!r} "
-                    f"HTML={diagnostic_html} SCREENSHOT={diagnostic_png}"
-                )
-                print(diagnostic, flush=True)
-                raise RuntimeError(diagnostic) from exc
-            html = page.content()
+            except Exception:
+                body_text = "<page body unavailable>"
+            diagnostic = (
+                f"URL={page.url!r} TITLE={page.title()!r} BODY={body_text!r} "
+                f"HTML={diagnostic_html} SCREENSHOT={diagnostic_png}"
+            )
+            raise RuntimeError(f"{exc}; TORVIK_PAGE_DIAGNOSTIC {diagnostic}") from exc
         finally:
             browser.close()
 
+
+def parse_and_validate(html: str) -> pd.DataFrame:
     tables = pd.read_html(StringIO(html), header=1)
     if not tables:
         raise RuntimeError("Torvik page did not contain a readable Team Sheets table.")
@@ -92,7 +84,6 @@ def main() -> None:
             + ", ".join(df.columns)
         )
 
-    # Remove repeated header rows that appear within the long HTML table.
     df["Rk"] = pd.to_numeric(df["Rk"], errors="coerce")
     df["NET"] = pd.to_numeric(df["NET"], errors="coerce")
     df = df.loc[df["Rk"].notna() & df["NET"].notna()].copy()
@@ -105,10 +96,59 @@ def main() -> None:
         )
     if df["Team"].duplicated().any() or df["NET"].duplicated().any():
         raise RuntimeError("Torvik Team Sheets contains duplicate teams or NET ranks.")
+    return df
 
-    # Latin-1 matches the historical CSV exports already stored in the repository.
-    df.to_csv(output_path, index=False, encoding="latin-1")
-    print(f"Saved {len(df)} validated Torvik teams to {output_path}")
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", required=True, help="Destination CSV path")
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        default=os.getenv("TORVIK_HEADLESS", "0").lower() in {"1", "true", "yes"},
+        help="Run Chromium headless",
+    )
+    args = parser.parse_args()
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    html = None
+    last_error = None
+    for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
+        try:
+            print(
+                f"Torvik retrieval attempt {attempt + 1}/"
+                f"{len(RETRY_DELAYS_SECONDS) + 1}...",
+                flush=True,
+            )
+            html = fetch_page(args.headless, output_path)
+            df = parse_and_validate(html)
+            break
+        except Exception as exc:
+            last_error = exc
+            if attempt >= len(RETRY_DELAYS_SECONDS):
+                break
+            delay = RETRY_DELAYS_SECONDS[attempt]
+            print(
+                f"Torvik attempt {attempt + 1} failed: {exc}\n"
+                f"Waiting {delay} seconds before retrying with a fresh browser...",
+                flush=True,
+            )
+            time.sleep(delay)
+
+    if html is None or last_error is not None and "df" not in locals():
+        raise RuntimeError(
+            f"Torvik retrieval failed after {len(RETRY_DELAYS_SECONDS) + 1} attempts. "
+            f"Last error: {last_error}"
+        )
+
+    # Write to a temporary file first so an interrupted refresh never damages
+    # a previously saved, valid daily snapshot.
+    temp_path = output_path.with_suffix(output_path.suffix + ".tmp")
+    df.to_csv(temp_path, index=False, encoding="latin-1")
+    temp_path.replace(output_path)
+    print(f"Saved {len(df)} validated Torvik teams to {output_path}", flush=True)
 
 
 if __name__ == "__main__":
