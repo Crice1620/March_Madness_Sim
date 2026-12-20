@@ -18,9 +18,8 @@ CSV_URL = "https://barttorvik.com/teamsheets.csv"
 QUAD_URL = "https://barttorvik.com/columns_now.json"
 RETRY_DELAYS_SECONDS = (15, 30, 60)
 
-# The first eight JSON objects are paired team dictionaries:
-# Quad 1 wins, Quad 1 losses, ..., Quad 4 wins, Quad 4 losses.
-# The remaining objects contain schedule/opponent data and are not used.
+# JSON objects 0-7 are the Q1-Q4 win/loss pairs. Objects 8-11 are
+# schedule/opponent lists. Objects 12-13 are the Q1A win/loss pair.
 
 
 def fetch_data(headless: bool, output_path: Path) -> tuple[str, str]:
