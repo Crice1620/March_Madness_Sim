@@ -59,7 +59,6 @@ if (!file.exists(model_file)) {
 models <- readRDS(model_file)
 feature_columns <- c(
   "NET", "net_efficiency", "sos_proxy", "WAB",
-  "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -91,11 +90,11 @@ rank_model_features <- function(data, features) {
 
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 23-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match the 19-feature daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
-  stop("Historical model is missing the matching 23-feature scaler. Rerun historical_bracketology.R.")
+  stop("Historical model is missing the matching 19-feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
