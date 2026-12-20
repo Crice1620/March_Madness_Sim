@@ -418,69 +418,16 @@ get_ncaa_labels <- function(year) {
 # 4. Bracketologists NET + quadrant records
 # ---------------------------------------------------------------------------
 
-get_net_snapshot <- function(year, selection_date) {
-  date_text <- format(as.Date(selection_date), "%Y-%m-%d")
-  raw_file <- file.path(net_raw_dir, paste0("bracketologists_", date_text, ".html"))
-  url <- paste0("https://bracketologists.com/date/", date_text)
-  download_cached(url, raw_file, min_bytes = 1000L)
-
-  page <- rvest::read_html(raw_file)
-  rows <- rvest::html_elements(page, ".teamBarSmall")
-  if (length(rows) < 300L) {
-    stop("Only ", length(rows), " team rows parsed from Bracketologists ",
-         date_text, ". Cached HTML: ", raw_file)
-  }
-
-  parsed <- lapply(rows, function(row) {
-    get_text <- function(selector) {
-      node <- rvest::html_element(row, selector)
-      if (inherits(node, "xml_missing")) return(NA_character_)
-      rvest::html_text2(node)
-    }
-    records <- rvest::html_elements(row, ".teamRecordSmall") |>
-      rvest::html_text2()
-    if (length(records) != 6L) {
-      stop("Unexpected quadrant-record layout on Bracketologists ", date_text)
-    }
-    tibble(
-      tournament_year = as.integer(year),
-      snapshot_date = as.Date(selection_date),
-      NET = suppressWarnings(as.numeric(get_text(".teamRankSmall"))),
-      Team = get_text(".teamNameSmall"),
-      Overall_Record = records[[1]],
-      Q1_Record = records[[2]],
-      Q2_Record = records[[3]],
-      Q3_Record = records[[4]],
-      Q4_Record = records[[5]],
-      Non_D1_Record = records[[6]]
+get_torvik_snapshot <- function(year, selection_date) {
+  raw_file <- file.path(raw_dir, paste0(year, "_teamsheets.csv"))
+  if (!file.exists(raw_file)) {
+    stop(
+      "Historical Torvik Team Sheets are missing for ", year,
+      ". Expected file: ", raw_file
     )
-  })
-
-  out <- bind_rows(parsed) |>
-    mutate(team_key = team_key(Team))
-
-  if (anyNA(out$NET) || anyNA(out$team_key) ||
-      anyDuplicated(out$team_key)) {
-    stop("NET page has missing NET/team keys or duplicate teams for ", year,
-         ". Cached HTML: ", raw_file)
   }
-
-  for (q in c("Q1", "Q2", "Q3", "Q4")) {
-    rec <- parse_record(out[[paste0(q, "_Record")]])
-    out[[paste0(q, "_wins")]] <- rec$wins
-    out[[paste0(q, "_losses")]] <- rec$losses
-  }
-
-  quadrant_cols <- unlist(lapply(
-    c("Q1", "Q2", "Q3", "Q4"),
-    function(q) c(paste0(q, "_wins"), paste0(q, "_losses"))
-  ))
-  if (anyNA(out[, quadrant_cols])) {
-    stop("Could not parse one or more quadrant records for ", year,
-         ". Cached HTML: ", raw_file)
-  }
-
-  out
+  message("Reading cached historical Torvik Team Sheets: ", raw_file)
+  read_torvik_teamsheets(raw_file, year, selection_date)
 }
 
 # ---------------------------------------------------------------------------
@@ -568,11 +515,11 @@ for (i in seq_len(nrow(selection_dates))) {
   message("Building ", yr, " | Selection Sunday: ", sel_date)
   message("============================================================")
 
-  net <- get_net_snapshot(yr, sel_date)
+  net <- get_torvik_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
   hoop_metrics <- get_hoopr_snapshot(yr, sel_date, net)
 
-  # Bracketologists and NCAA labels include mascots in some years, while
+  # Torvik Team Sheets and NCAA labels include mascots in some years, while
   # hoopR generally uses school names only. Resolve both against Torvik's
   # actual team list before attempting joins.
   # hoopR school names are the canonical join keys. NET/Bracket
@@ -586,7 +533,7 @@ for (i in seq_len(nrow(selection_dates))) {
   if (anyNA(net$team_key) || anyNA(labels$team_key) ||
       anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
     unresolved <- bind_rows(
-      tibble(source = "Bracketologists", source_team = net$Team,
+      tibble(source = "Torvik Team Sheets", source_team = net$Team,
              team_key = net$team_key) |> filter(is.na(team_key)),
       tibble(source = "NCAA", source_team = labels$label_team,
              team_key = labels$team_key) |> filter(is.na(team_key)),
@@ -633,7 +580,7 @@ for (i in seq_len(nrow(selection_dates))) {
 
   # Require exact agreement between the two D-I predictor sources.
   net_only <- anti_join(net, hoop_metrics, by = "team_key") |>
-    transmute(tournament_year = yr, source = "Bracketologists", source_team = Team, team_key)
+    transmute(tournament_year = yr, source = "Torvik Team Sheets", source_team = Team, team_key)
   hoopr_only <- anti_join(hoop_metrics, net, by = "team_key") |>
     transmute(tournament_year = yr, source = "hoopR", source_team = team_key, team_key)
   unmatched <- bind_rows(net_only, hoopr_only)
@@ -641,7 +588,7 @@ for (i in seq_len(nrow(selection_dates))) {
   if (nrow(unmatched)) {
     unmatched_rows[[as.character(yr)]] <- unmatched
     join_failures[[as.character(yr)]] <- unmatched
-    message("NET/hoopR join issues found for ", yr, ":")
+    message("Torvik/hoopR join issues found for ", yr, ":")
     print(unmatched, n = Inf)
     next
   }
@@ -655,12 +602,13 @@ for (i in seq_len(nrow(selection_dates))) {
   merged <- net |>
     select(
       tournament_year, snapshot_date, Team, team_key, NET,
+      KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg,
+      Q1A_wins, Q1A_losses, Q1A_pct,
       Q1_wins, Q1_losses, Q2_wins, Q2_losses,
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
     ) |>
     inner_join(
-      hoop_metrics |> select(team_key, net_efficiency, sos_proxy, WAB,
-                              Q1A_wins, Q1A_losses, Q1A_pct,
+      hoop_metrics |> select(team_key, net_efficiency, sos_proxy,
                               last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
       by = "team_key"
     ) |>
@@ -761,7 +709,8 @@ write_csv(bind_rows(crosswalk_rows),
 # ---------------------------------------------------------------------------
 
 feature_columns <- c(
-  "NET", "net_efficiency", "sos_proxy", "WAB",
+  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
+  "net_efficiency", "sos_proxy", "WAB",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -773,7 +722,7 @@ seed_feature_columns <- feature_columns
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "sos_proxy", "margin_sd",
+  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "sos_proxy", "margin_sd",
                        "Q1A_losses", "Q1_losses", "Q2_losses",
                        "Q3_losses", "Q4_losses")
   out <- data
