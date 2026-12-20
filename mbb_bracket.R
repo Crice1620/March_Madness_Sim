@@ -672,7 +672,7 @@ if (nrow(aq_overrides)) {
     select(conf, team_key) |>
     left_join(
       standings |>
-        left_join(sheets |> select(team_key, Team, NET, net_efficiency, WAB),
+        left_join(sheets |> select(team_key, Team, NET, WAB),
                   by = "team_key"),
       by = c("conf", "team_key")
     )
