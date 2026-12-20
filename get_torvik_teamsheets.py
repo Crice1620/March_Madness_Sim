@@ -136,14 +136,15 @@ def parse_and_validate(csv_text: str, json_text: str) -> pd.DataFrame:
         quad_json = json.loads(json_text)
     except json.JSONDecodeError as exc:
         raise RuntimeError(f"Could not parse Torvik quad JSON: {exc}") from exc
-    if not isinstance(quad_json, list) or len(quad_json) < 8:
+    if not isinstance(quad_json, list) or len(quad_json) < 14:
         raise RuntimeError(
-            "Torvik quad JSON did not contain the eight expected win/loss dictionaries."
+            "Torvik quad JSON did not contain the expected 14 data objects."
         )
 
     team_names = set(source["Team"])
     quad_maps = []
-    for index, item in enumerate(quad_json[:8]):
+    for index in list(range(8)) + [12, 13]:
+        item = quad_json[index]
         if not isinstance(item, dict):
             raise RuntimeError(f"Torvik quad JSON object {index + 1} is not a team dictionary.")
         parsed = {}
@@ -169,9 +170,9 @@ def parse_and_validate(csv_text: str, json_text: str) -> pd.DataFrame:
             )
         quad_maps.append(parsed)
 
-    # Build the same 17-column structure consumed by read_torvik_teamsheets()
-    # in mbb_model_lib.R. Q1A is not supplied by this JSON endpoint, so it is
-    # left as 0-0; Q1&2 is calculated by adding the Q1 and Q2 records.
+    # The eight leading dictionaries are Q1-Q4 win/loss pairs. The final two
+    # dictionaries (after four schedule lists) are the Q1A win/loss pair.
+    # Build the same 17-column structure consumed by read_torvik_teamsheets().
     output = pd.DataFrame({
         "Rk": source["NET"].rank(method="first").astype(int),
         "Team": source["Team"],
@@ -198,7 +199,9 @@ def parse_and_validate(csv_text: str, json_text: str) -> pd.DataFrame:
         quad_records[f"Q{quad}_wins"] = wins
         quad_records[f"Q{quad}_losses"] = losses
 
-    output["Q1A"] = "0-0"
+    q1a_wins = source["Team"].map(quad_maps[8]).fillna(0).astype(int)
+    q1a_losses = source["Team"].map(quad_maps[9]).fillna(0).astype(int)
+    output["Q1A"] = q1a_wins.astype(str) + "-" + q1a_losses.astype(str)
     output["Q1"] = quad_records["Q1_Record"]
     output["Q2"] = quad_records["Q2_Record"]
     output["Q1&2"] = (
