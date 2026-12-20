@@ -67,6 +67,28 @@ feature_columns <- c(
   "Q4_wins", "Q4_losses", "Q4_pct"
 )
 seed_feature_columns <- feature_columns
+
+# Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
+# Ties receive their average rank; missing values remain missing.
+rank_model_features <- function(data, features) {
+  lower_is_better <- c("NET", "margin_sd",
+                       "Q1A_losses", "Q1_losses", "Q2_losses",
+                       "Q3_losses", "Q4_losses")
+  out <- data
+  grouping <- split(seq_len(nrow(out)), out$tournament_year)
+  for (idx in grouping) {
+    for (feature in features) {
+      x <- suppressWarnings(as.numeric(out[[feature]][idx]))
+      out[[feature]][idx] <- if (feature %in% lower_is_better) {
+        rank(x, ties.method = "average", na.last = "keep")
+      } else {
+        rank(-x, ties.method = "average", na.last = "keep")
+      }
+    }
+  }
+  out
+}
+
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
   stop("Historical model feature schema does not match the 23-feature daily schema. Rerun historical_bracketology.R.")
@@ -801,6 +823,7 @@ apply_scaler <- function(data, scaler) {
   for (v in scaler$features) out[[v]] <- (out[[v]] - scaler$centers[[v]]) / scaler$scales[[v]]
   out
 }
+ratings <- rank_model_features(ratings, feature_columns)
 ratings_scaled <- apply_scaler(ratings, models$scaler)
 
 ratings$selection_probability <- pmin(
