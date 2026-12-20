@@ -208,6 +208,44 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     c(display_name = "san jose", mascot = "spartan")
   )
 
+  # Current NCAA NET labels for four schools are not represented by the
+  # ESPN directory's canonical display_name spelling. Resolve them using
+  # multiple identifying fields from the same directory row (school text
+  # plus mascot), then store the exact NCAA source spelling as an alias.
+  force_alias_by_row_text <- function(source_names, required_terms) {
+    searchable_fields <- intersect(
+      c("display_name", "team", "short_name", "location", "name", "mascot"),
+      names(d)
+    )
+    searchable <- tolower(do.call(paste, c(
+      lapply(d[searchable_fields], function(x) {
+        ifelse(is.na(x), "", as.character(x))
+      }),
+      sep = " "
+    )))
+    hit <- rep(TRUE, nrow(d))
+    for (term in required_terms) {
+      hit <- hit & grepl(term, searchable, fixed = TRUE)
+    }
+    targets <- unique(canonical[hit & !is.na(canonical) & nzchar(canonical)])
+    if (length(targets) == 1L) {
+      alias_map[team_key(source_names)] <<- rep(targets, length(source_names))
+    } else {
+      warning(
+        "Could not uniquely resolve ESPN directory alias for ",
+        paste(source_names, collapse = ", "),
+        "; matching canonical targets: ",
+        paste(targets, collapse = " | ")
+      )
+    }
+    invisible(NULL)
+  }
+
+  force_alias_by_row_text("Col. of Charleston", c("charleston", "cougar"))
+  force_alias_by_row_text("N.C. A&T", c("aggie", "north carolina"))
+  force_alias_by_row_text("Southeastern La.", c("louisiana", "lion"))
+  force_alias_by_row_text("Ark.-Pine Bluff", c("pine bluff", "lion"))
+
   # NCAA NET uses compact school abbreviations that differ from ESPN's
   # directory labels. Resolve these against the full directory text, requiring
   # exactly one matching ESPN school. Also explicitly disambiguate schools
