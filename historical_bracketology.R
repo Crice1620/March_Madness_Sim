@@ -262,6 +262,7 @@ team_key <- function(x) {
     "ucsd" = "ucsd",
     "queens" = "queens university of charlotte",
     "queens nc" = "queens university of charlotte",
+    "queens n c" = "queens university of charlotte",
     "queens north carolina" = "queens university of charlotte",
     "saint francis u" = "saint francis university",
     "pennsylvania" = "penn",
