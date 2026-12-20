@@ -334,9 +334,11 @@ if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
   message("Running the Playwright Torvik scraper",
           if (force_torvik_refresh) " (forced refresh)..." else "...")
+  scraper_args <- c(shQuote(torvik_fetch_script), "--output", shQuote(torvik_raw_file))
+  use_xvfb <- tolower(Sys.getenv("TORVIK_XVFB", unset = "0")) %in% c("1", "true", "yes")
   fetch_output <- suppressWarnings(system2(
-    python_cmd,
-    args = c(shQuote(torvik_fetch_script), "--output", shQuote(torvik_raw_file)),
+    if (use_xvfb) "xvfb-run" else python_cmd,
+    args = if (use_xvfb) c("-a", shQuote(python_cmd), scraper_args) else scraper_args,
     stdout = TRUE,
     stderr = TRUE
   ))
