@@ -301,6 +301,126 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   }, character(1))
 }
 
+
+# Read and standardize a full Bart Torvik Team Sheets CSV. Historical exports
+# have a grouped first header row and repeated table headers; the live export
+# has a single header row. Both are normalized to the same 17-column schema.
+read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
+  if (!file.exists(path)) {
+    stop("Torvik Team Sheets file not found: ", path, call. = FALSE)
+  }
+
+  read_source <- function(skip_rows) {
+    tryCatch(
+      readr::read_csv(
+        path,
+        skip = skip_rows,
+        show_col_types = FALSE,
+        progress = FALSE,
+        name_repair = "minimal",
+        locale = readr::locale(encoding = "Latin1")
+      ),
+      error = function(e) NULL
+    )
+  }
+
+  raw <- read_source(0L)
+  if (is.null(raw) || ncol(raw) < 17L ||
+      tolower(trimws(names(raw)[[1]])) != "rk") {
+    raw <- read_source(1L)
+  }
+  if (is.null(raw) || ncol(raw) < 17L) {
+    stop("Torvik Team Sheets must contain the expected 17 columns: ", path)
+  }
+
+  raw <- as.data.frame(raw[, seq_len(17L), drop = FALSE],
+                       stringsAsFactors = FALSE)
+  names(raw) <- c(
+    "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg",
+    "Q1A_Record", "Q1_Record", "Q2_Record", "Q1Q2_Record",
+    "Q3_Record", "Q4_Record"
+  )
+
+  # Old exports repeat the header row between sections. Keep only ranked teams.
+  raw$Rk <- suppressWarnings(as.numeric(raw$Rk))
+  raw <- raw[is.finite(raw$Rk), , drop = FALSE]
+  raw$Team_raw <- trimws(as.character(raw$Team_raw))
+  # Torvik appends a projected seed / First Four marker to some team labels.
+  raw$Team <- sub("\\\\s+(?:[0-9]{1,2}|F4[OI])$", "", raw$Team_raw,
+                  ignore.case = TRUE, perl = TRUE)
+
+  numeric_columns <- c(
+    "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg"
+  )
+  for (nm in numeric_columns) {
+    raw[[nm]] <- suppressWarnings(as.numeric(raw[[nm]]))
+  }
+
+  parse_record <- function(x) {
+    m <- stringr::str_match(
+      as.character(x),
+      "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$"
+    )
+    tibble::tibble(
+      wins = suppressWarnings(as.numeric(m[, 2])),
+      losses = suppressWarnings(as.numeric(m[, 3]))
+    )
+  }
+
+  out <- tibble::tibble(
+    tournament_year = as.integer(tournament_year),
+    snapshot_date = as.Date(snapshot_date),
+    Rk = raw$Rk,
+    Team = raw$Team,
+    NET = raw$NET,
+    KPI = raw$KPI,
+    SOR = raw$SOR,
+    WAB = raw$WAB,
+    Resume_Avg = raw$Resume_Avg,
+    BPI = raw$BPI,
+    KP = raw$KP,
+    TRK = raw$TRK,
+    Quality_Avg = raw$Quality_Avg
+  )
+
+  for (q in c("Q1A", "Q1", "Q2", "Q3", "Q4")) {
+    record_col <- paste0(q, "_Record")
+    rec <- parse_record(raw[[record_col]])
+    out[[paste0(q, "_wins")]] <- rec$wins
+    out[[paste0(q, "_losses")]] <- rec$losses
+    total <- rec$wins + rec$losses
+    out[[paste0(q, "_pct")]] <- ifelse(
+      total > 0, rec$wins / total, 0
+    )
+  }
+  rec_q12 <- parse_record(raw$Q1Q2_Record)
+  out$Q1Q2_wins <- rec_q12$wins
+  out$Q1Q2_losses <- rec_q12$losses
+
+  required_numeric <- c(
+    "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg",
+    unlist(lapply(c("Q1A", "Q1", "Q2", "Q3", "Q4"),
+                  function(q) c(paste0(q, "_wins"), paste0(q, "_losses"))))
+  )
+  if (nrow(out) < 300L || nrow(out) > 400L ||
+      anyNA(out$Team) || any(!nzchar(out$Team)) ||
+      anyNA(out[, required_numeric, drop = FALSE]) ||
+      anyDuplicated(out$Team) || anyDuplicated(out$NET)) {
+    stop(
+      "Torvik Team Sheets validation failed for ", tournament_year,
+      ": rows=", nrow(out),
+      ", duplicate teams=", anyDuplicated(out$Team),
+      ", duplicate NET ranks=", anyDuplicated(out$NET),
+      ". Check the raw file: ", path
+    )
+  }
+
+  out
+}
+
 # ---------------------------------------------------------------------------
 # Bracketology metrics from hoopR game-level team box scores
 # ---------------------------------------------------------------------------
