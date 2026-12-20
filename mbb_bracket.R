@@ -891,12 +891,31 @@ direct <- field |>
 
 field <- field |>
   left_join(bind_rows(direct, play_in), by = "team_key") |>
-  arrange(match(region, regions), regional_seed, opening_round_game, team) |>
+  arrange(match(region, regions), regional_seed, opening_round_game, team)
+
+# Preserve the actual selected team keys before the display-only transmute below.
+# The previous code dropped team_key and then used field$team_key for the bubble
+# exclusion, which silently left every selected team in First Four Out / Next Four Out.
+selected_field_keys <- unique(field$team_key)
+
+# ESPN's team directory includes official logo URLs. Match those URLs through
+# the same canonical display-name keys used by the NET/ESPN crosswalk.
+logo_lookup <- team_directory |>
+  transmute(
+    team_key = team_key(as.character(display_name)),
+    logo = as.character(logo)
+  ) |>
+  filter(!is.na(team_key), nzchar(team_key),
+         !is.na(logo), nzchar(logo)) |>
+  distinct(team_key, .keep_all = TRUE)
+
+field <- field |>
+  left_join(logo_lookup, by = "team_key") |>
   mutate(
     overall_seed = row_number(),
     season_year = season_year,
     season = season_label,
-    logo = NA_character_
+    team_logo = logo
   ) |>
   transmute(
     team, overall_seed, regional_seed, region, bid_type, opening_round,
@@ -909,7 +928,7 @@ field <- field |>
     last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
-    logo, season_year, season
+    logo, team_logo, season_year, season
   ) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
 
@@ -927,13 +946,15 @@ if (nrow(slot_audit) != 4L || any(slot_audit$slots != 16L)) {
 }
 
 bubble <- ratings |>
-  filter(!team_key %in% field$team_key) |>
+  filter(!team_key %in% selected_field_keys) |>
+  left_join(logo_lookup, by = "team_key") |>
+  mutate(team_logo = logo) |>
   arrange(desc(selection_probability)) |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, net_efficiency, sos_proxy, WAB,
+    NET, net_efficiency, sos_proxy, WAB, logo, team_logo,
     last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
