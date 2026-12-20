@@ -2,14 +2,14 @@ source("mbb_model_lib.R")
 # Historical NCAA bracketology: Selection Sunday source rebuild + model training.
 #
 # Predictors are sourced independently from the previous Team Sheets model:
-#   - NET + Q1/Q2/Q3/Q4 records: Bracketologists Selection Sunday pages
+#   - NET, KPI, SOR, WAB, BPI, KenPom, Torvik, and quadrant records: cached Torvik Team Sheets
 #   - Opponent-adjusted efficiency and game-derived résumé metrics: hoopR team box scores
 # Labels:
 #   - Actual selected teams and seeds: NCAA bracket API
 #
 # Historical seasons are selected automatically from the Selection Sunday
 # calendar below. 2020 is excluded because no tournament was played.
-# Q1A is reconstructed from the Selection Sunday NET ranks and each team's schedule.
+# Q1A and the other quadrant records are read directly from the Selection Sunday Torvik Team Sheets.
 #
 # Raw downloads are cached before parsing. Reruns reuse existing raw files.
 
@@ -415,7 +415,7 @@ get_ncaa_labels <- function(year) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Bracketologists NET + quadrant records
+# 4. Historical Torvik Team Sheets
 # ---------------------------------------------------------------------------
 
 get_torvik_snapshot <- function(year, selection_date) {
@@ -902,7 +902,7 @@ models <- list(
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = TRUE,
-  source_version = "NET+quadrants from Bracketologists; game-derived metrics from hoopR team box scores"
+  source_version = "Historical Torvik Team Sheets (KPI, SOR, WAB, BPI, KP, TRK, averages, and quadrant records) + game-derived efficiency diagnostics from hoopR"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -915,7 +915,7 @@ meta <- list(
   q1a_included = TRUE,
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
-  selection_source = "Bracketologists Selection Sunday NET and quadrant records",
+  selection_source = "Bart Torvik Selection Sunday Team Sheets",
   game_data_source = "hoopR ESPN mens college basketball team box scores",
   label_source = "NCAA historical bracket API",
   selection_metrics = selection_metrics_df,
@@ -935,5 +935,5 @@ print(selection_metrics_df)
 message("Seeding LOSO metrics:")
 print(seed_metrics_df)
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
-message("Q1A and NET-45 WAB included in both models.")
+message("Torvik Team Sheet résumé, quality, and quadrant metrics included in both models.")
 message("============================================================")
