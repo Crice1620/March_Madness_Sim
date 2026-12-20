@@ -507,7 +507,9 @@ current_game_metrics <- bracketology_team_metrics(
 )
 q1a_metrics <- current_game_metrics |>
   dplyr::select(team_key, Q1A_wins, Q1A_losses, Q1A_pct)
-net$hoopr_key <- resolve_team_keys(net$Team, q1a_metrics$team_key)
+# The PEARatings-to-ESPN crosswalk was already validated above. Reuse
+# those canonical team keys directly rather than trying to rematch short names.
+net$hoopr_key <- net$team_key
 if (anyNA(net$hoopr_key) || anyDuplicated(net$hoopr_key)) {
   stop("Could not uniquely map PEARRatings teams to hoopR Q1A metrics.")
 }
