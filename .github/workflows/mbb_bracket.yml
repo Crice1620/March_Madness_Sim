@@ -4,65 +4,63 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: bracketology-current
   cancel-in-progress: false
 
 jobs:
-  build-current-bracket:
+  test-torvik-playwright:
+    name: Test Torvik Team Sheets scraper
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up R
-        uses: r-lib/actions/setup-r@v2
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          use-public-rspm: true
+          python-version: "3.11"
+          cache: pip
 
-      - name: Install system dependencies
+      - name: Install scraper dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libcurl4-openssl-dev libssl-dev libxml2-dev
+          python -m pip install --upgrade pip
+          python -m pip install pandas lxml playwright
 
-      - name: Install R dependencies
-        uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          packages: any::dplyr, any::readr, any::stringr, any::tibble, any::jsonlite, any::httr2, any::rvest, any::hoopR
-          cache-version: 2
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
 
-      - name: Check daily script syntax
-        run: Rscript -e 'invisible(parse(file = "mbb_bracket.R")); cat("Daily script syntax is valid.\\n")'
-
-      - name: Run daily bracketology
-        run: Rscript mbb_bracket.R
-
-      - name: Publish current bracket outputs
-        if: success()
+      - name: Run Playwright Torvik scraper
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/bracketology/output/bracketology_teams.csv \
-                  data/bracketology/output/bracketology_bubble.csv \
-                  data/bracketology/output/bracketology_meta.json
-          if git diff --cached --quiet; then
-            echo "No bracket output changes to publish."
-          else
-            git commit -m "Update daily bracketology outputs"
-            git push
-          fi
+          python get_torvik_teamsheets.py \
+            --headless \
+            --output data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv
 
-      - name: Upload bracketology outputs and cached sources
+      - name: Verify scraped Team Sheets
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          path = "data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv"
+          df = pd.read_csv(path, encoding="latin-1")
+          required = {"Team", "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK", "Q1A", "Q1", "Q2", "Q3", "Q4"}
+          missing = sorted(required - set(df.columns))
+          if missing:
+              raise SystemExit(f"Missing expected columns: {missing}")
+          if not 300 <= len(df) <= 400:
+              raise SystemExit(f"Unexpected team count: {len(df)}")
+          print(f"SUCCESS: retrieved {len(df)} teams and all required Torvik columns.")
+          print(df.head(5).to_string(index=False))
+          PY
+
+      - name: Upload scraped Team Sheets
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bracketology-daily-output
-          path: |
-            data/bracketology/daily/**
-            data/bracketology/output/**
-          if-no-files-found: ignore
+          name: torvik-playwright-test
+          path: data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv
+          if-no-files-found: warn
           retention-days: 14
