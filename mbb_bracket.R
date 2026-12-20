@@ -652,11 +652,48 @@ extract_standing_groups <- function(payload) {
     filter(!is.na(team), nzchar(team), !is.na(conf), nzchar(conf)) |>
     distinct(conf, team, .keep_all = TRUE)
 
-  # ESPN standings use school-only labels (for example, "Central Michigan"),
-  # while hoopR's canonical keys are based on ESPN display_name and include
-  # mascots (for example, "Central Michigan Chippewas"). Resolve standings
-  # through the same directory crosswalk used for the NET snapshot.
+  # ESPN's Division I endpoint returns one league-wide table (group 50),
+  # not one nested table per conference. The hoopR ESPN directory supplies
+  # each team's current conference_name, so use it to assign membership.
+  # Resolve school-only standings labels through the same ESPN crosswalk used
+  # for the NET snapshot before attaching conference membership.
   out$team_key <- resolve_espn_team_keys(out$team, team_directory)
+
+  required_directory_columns <- c("display_name", "conference_name")
+  missing_directory_columns <- setdiff(required_directory_columns, names(team_directory))
+  if (length(missing_directory_columns)) {
+    stop("hoopR ESPN team directory is missing conference fields: ",
+         paste(missing_directory_columns, collapse = ", "))
+  }
+
+  directory_conferences <- team_directory |>
+    transmute(
+      team_key = team_key(as.character(display_name)),
+      conference_name = str_squish(as.character(conference_name))
+    ) |>
+    filter(!is.na(team_key), nzchar(team_key),
+           !is.na(conference_name), nzchar(conference_name)) |>
+    distinct(team_key, .keep_all = TRUE)
+
+  out$conf <- directory_conferences$conference_name[
+    match(out$team_key, directory_conferences$team_key)
+  ]
+
+  missing_conferences <- out |>
+    filter(is.na(conf) | !nzchar(conf)) |>
+    pull(team)
+  if (length(missing_conferences)) {
+    stop("Could not assign ESPN conference membership to ",
+         length(missing_conferences), " standings teams: ",
+         paste(head(missing_conferences, 25), collapse = "; "))
+  }
+
+  conference_count <- dplyr::n_distinct(out$conf)
+  if (conference_count != 32L) {
+    stop("Expected 32 ESPN conferences in the team directory but found ",
+         conference_count, ". Directory conference values: ",
+         paste(sort(unique(out$conf)), collapse = "; "))
+  }
   out
 }
 
