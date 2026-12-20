@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   build-bracket:
-    name: Fetch daily Torvik data and build bracket
+    name: Fetch PEARatings Team Sheets and build bracket
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -36,6 +36,67 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb
 
+      - name: Fetch PEARatings Team Sheets in headed Chromium
+        run: |
+          xvfb-run -a python - <<'PY'
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          from playwright.sync_api import sync_playwright
+
+          today = datetime.now(ZoneInfo("America/New_York")).date()
+          season_year = today.year + 1 if today.month >= 11 else today.year
+          date_tag = today.isoformat()
+          output_dir = Path("data/bracketology") / "daily" / str(season_year) / "raw"
+          output_dir.mkdir(parents=True, exist_ok=True)
+          output_file = output_dir / f"pearatings_team_sheets_source_{date_tag}.html"
+
+          url = "https://pearatings.com/mbb/d1/team-sheets"
+          print(f"Opening {url} in headed Chromium")
+          print(f"Expected output: {output_file}")
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(
+                  headless=False,
+                  args=["--no-sandbox", "--disable-dev-shm-usage"]
+              )
+              context = browser.new_context(
+                  viewport={"width": 1440, "height": 1100},
+                  locale="en-US",
+                  timezone_id="America/New_York",
+                  user_agent=(
+                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                  )
+              )
+              page = context.new_page()
+              response = page.goto(url, wait_until="domcontentloaded", timeout=90000)
+              print("HTTP status:", response.status if response else "no response")
+              page.locator("table").first.wait_for(state="visible", timeout=60000)
+              page.wait_for_timeout(3000)
+
+              table_count = page.locator("table").count()
+              row_count = page.locator("table tr").count()
+              print(f"Tables found: {table_count}; table rows found: {row_count}")
+
+              if response and response.status >= 400:
+                  raise RuntimeError(f"PEARatings returned HTTP {response.status}")
+              if table_count < 1 or row_count < 300:
+                  body_preview = page.locator("body").inner_text()[:1000]
+                  raise RuntimeError(
+                      "PEARatings page did not contain the expected team table. "
+                      f"Body preview: {body_preview}"
+                  )
+
+              html = page.content()
+              if len(html) < 10000:
+                  raise RuntimeError(f"Rendered HTML is unexpectedly small: {len(html)} characters")
+
+              output_file.write_text(html, encoding="utf-8")
+              print(f"Saved {len(html)} HTML characters to {output_file}")
+              browser.close()
+          PY
+
       - name: Install system libraries for R packages
         run: |
           sudo apt-get update
@@ -46,14 +107,11 @@ jobs:
         with:
           r-version: "4.4.2"
 
-      # The historical workflow owns model training. This workflow only
-      # loads the previously saved model and refreshes the current bracket.
+      # The browser step saves the dated HTML where mbb_bracket.R expects it.
+      # The R script therefore parses the browser-captured page instead of
+      # making the blocked direct HTTP request from the GitHub runner.
       - name: Build current daily bracket
-        env:
-          TORVIK_FORCE_REFRESH: "1"
-          TORVIK_PYTHON: "python"
-          TORVIK_HEADLESS: "0"
-        run: xvfb-run -a Rscript mbb_bracket.R
+        run: Rscript mbb_bracket.R
 
       - name: Commit updated daily bracket data for Shiny
         run: |
