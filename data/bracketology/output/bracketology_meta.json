@@ -1,0 +1,21 @@
+{
+  "season": "2026-27",
+  "season_year": 2027,
+  "updated_at": "2026-12-19 20:16:39 EST",
+  "snapshot_date": "2026-12-19",
+  "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-19.csv",
+  "raw_net_file": "data/bracketology/daily/2027/ncaa_official_net_2026-12-18.html",
+  "raw_hoopr_file": "data/bracketology/daily/2027/hoopr_team_box_2027_2026-12-19.rds",
+  "raw_espn_standings_file": "data/bracketology/daily/2027/espn_standings_2026-12-19.json",
+  "source": "Official NCAA NET rankings and Q1-Q4 records (publication date verified) + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+  "automatic_qualifier_status": "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
+  "automatic_qualifier_method": "Best available conference record, with game-derived efficiency and résumé tie-breakers; this is a projection, not a confirmed AQ.",
+  "model_trained_at": "2026-12-19 22:07:48 UTC",
+  "feature_columns": ["NET", "net_efficiency", "sos_proxy", "WAB", "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
+  "seed_feature_columns": ["NET", "net_efficiency", "sos_proxy", "WAB", "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
+  "field_size": 76,
+  "automatic_qualifiers": 32,
+  "at_large": 44,
+  "opening_round_teams": 24,
+  "conference_groups": 32
+}
