@@ -70,22 +70,35 @@ jobs:
                   )
               )
               page = context.new_page()
+              page.on("console", lambda msg: print(f"BROWSER CONSOLE [{msg.type}]: {msg.text[:500]}"))
+              page.on("pageerror", lambda err: print(f"BROWSER PAGE ERROR: {err}"))
               response = page.goto(url, wait_until="domcontentloaded", timeout=90000)
               print("HTTP status:", response.status if response else "no response")
-              page.locator("table").first.wait_for(state="visible", timeout=60000)
-              page.wait_for_timeout(3000)
+              print("Final URL:", page.url)
+              print("Page title:", page.title())
 
+              # Give client-side scripts and any browser checks time to finish,
+              # but do not hide the actual response behind a 60-second locator wait.
+              page.wait_for_timeout(12000)
               table_count = page.locator("table").count()
               row_count = page.locator("table tr").count()
+              body_text = page.locator("body").inner_text()[:12000]
               print(f"Tables found: {table_count}; table rows found: {row_count}")
+              print("PAGE BODY TEXT (first 12000 chars):")
+              print(body_text)
 
               if response and response.status >= 400:
                   raise RuntimeError(f"PEARatings returned HTTP {response.status}")
               if table_count < 1 or row_count < 300:
-                  body_preview = page.locator("body").inner_text()[:1000]
+                  diagnostic_html = output_dir / f"pearatings_browser_diagnostic_{date_tag}.html"
+                  diagnostic_png = output_dir / f"pearatings_browser_diagnostic_{date_tag}.png"
+                  diagnostic_html.write_text(page.content(), encoding="utf-8")
+                  page.screenshot(path=str(diagnostic_png), full_page=True)
                   raise RuntimeError(
-                      "PEARatings page did not contain the expected team table. "
-                      f"Body preview: {body_preview}"
+                      "PEARatings page did not contain the expected 300+ row team table. "
+                      f"Saved diagnostic HTML to {diagnostic_html} and screenshot to {diagnostic_png}. "
+                      f"Final URL: {page.url}; title: {page.title()!r}; "
+                      f"HTTP status: {response.status if response else 'unknown'}"
                   )
 
               html = page.content()
