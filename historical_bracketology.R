@@ -771,6 +771,29 @@ feature_columns <- c(
 )
 seed_feature_columns <- feature_columns
 
+# Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
+# Ties receive their average rank; missing values remain missing.
+rank_model_features <- function(data, features) {
+  lower_is_better <- c("NET", "margin_sd",
+                       "Q1A_losses", "Q1_losses", "Q2_losses",
+                       "Q3_losses", "Q4_losses")
+  out <- data
+  grouping <- split(seq_len(nrow(out)), out$tournament_year)
+  for (idx in grouping) {
+    for (feature in features) {
+      x <- suppressWarnings(as.numeric(out[[feature]][idx]))
+      out[[feature]][idx] <- if (feature %in% lower_is_better) {
+        rank(x, ties.method = "average", na.last = "keep")
+      } else {
+        rank(-x, ties.method = "average", na.last = "keep")
+      }
+    }
+  }
+  out
+}
+
+historical <- rank_model_features(historical, feature_columns)
+
 for (feature in feature_columns) {
   historical[[feature]] <- suppressWarnings(as.numeric(historical[[feature]]))
 }
