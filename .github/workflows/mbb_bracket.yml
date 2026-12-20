@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test-torvik-playwright:
-    name: Test Torvik Team Sheets scraper
+  build-bracket:
+    name: Train historical model and build daily bracket
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     steps:
       - name: Check out repository
@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install scraper dependencies
+      - name: Install Playwright scraper dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install pandas lxml playwright
@@ -33,33 +33,28 @@ jobs:
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
 
-      - name: Run Playwright Torvik scraper
-        run: |
-          python get_torvik_teamsheets.py \
-            --headless \
-            --output data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "4.4.2"
 
-      - name: Verify scraped Team Sheets
-        run: |
-          python - <<'PY'
-          import pandas as pd
-          path = "data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv"
-          df = pd.read_csv(path, encoding="latin-1")
-          required = {"Team", "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK", "Q1A", "Q1", "Q2", "Q3", "Q4"}
-          missing = sorted(required - set(df.columns))
-          if missing:
-              raise SystemExit(f"Missing expected columns: {missing}")
-          if not 300 <= len(df) <= 400:
-              raise SystemExit(f"Unexpected team count: {len(df)}")
-          print(f"SUCCESS: retrieved {len(df)} teams and all required Torvik columns.")
-          print(df.head(5).to_string(index=False))
-          PY
+      - name: Train historical bracketology model
+        run: Rscript historical_bracketology.R
 
-      - name: Upload scraped Team Sheets
+      - name: Build current daily bracket
+        env:
+          TORVIK_FORCE_REFRESH: "1"
+          TORVIK_PYTHON: "python"
+        run: Rscript mbb_bracket.R
+
+      - name: Upload bracket outputs and daily data
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: torvik-playwright-test
-          path: data/bracketology/daily/2027/torvik_teamsheets_playwright_test.csv
+          name: bracketology-output
+          path: |
+            data/bracketology/output/
+            data/bracketology/model/
+            data/bracketology/daily/
           if-no-files-found: warn
           retention-days: 14
