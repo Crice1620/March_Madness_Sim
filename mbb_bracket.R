@@ -347,7 +347,7 @@ if (force_pear_refresh || !file.exists(pear_source_file)) {
     httr2::resp_check_status(response)
     bytes <- httr2::resp_body_raw(response)
     if (length(bytes) < 10000L) {
-      stop("PEARRatings HTML response was unexpectedly small (", length(bytes), " bytes).")
+      stop("PEARatings HTML response was unexpectedly small (", length(bytes), " bytes).")
     }
     temp_file <- paste0(pear_source_file, ".tmp")
     con <- file(temp_file, open = "wb")
@@ -356,16 +356,16 @@ if (force_pear_refresh || !file.exists(pear_source_file)) {
     if (file.exists(pear_source_file)) unlink(pear_source_file)
     if (!file.rename(temp_file, pear_source_file)) {
       if (file.exists(temp_file)) unlink(temp_file)
-      stop("Could not save PEARRatings source HTML.")
+      stop("Could not save PEARatings source HTML.")
     }
     TRUE
   }, error = function(e) {
-    message("PEARRatings retrieval failed: ", conditionMessage(e))
+    message("PEARatings retrieval failed: ", conditionMessage(e))
     FALSE
   })
   pear_fetch_failed <- !isTRUE(pear_fetch)
 } else {
-  message("Using today's cached PEARRatings source HTML: ", pear_source_file)
+  message("Using today's cached PEARatings source HTML: ", pear_source_file)
 }
 
 # If the live site is temporarily unavailable, use the newest prior raw page
@@ -396,11 +396,11 @@ if (pear_fetch_failed || !file.exists(pear_source_file)) {
     }
   }
   if (is.null(selected_source)) {
-    stop("PEARRatings retrieval failed and no prior validated PEARRatings snapshot exists.")
+    stop("PEARatings retrieval failed and no prior validated PEARatings snapshot exists.")
   }
   pear_source_file <- selected_source
   pearatings_snapshot_date <- selected_date
-  message("Using last validated PEARRatings snapshot from ",
+  message("Using last validated PEARatings snapshot from ",
           format(pearatings_snapshot_date, "%Y-%m-%d"))
 }
 
@@ -408,7 +408,7 @@ net <- read_pearatings_teamsheets(
   pear_source_file, season_year, pearatings_snapshot_date
 )
 message("Parsed and validated ", nrow(net),
-        " PEARRatings teams from ",
+        " PEARatings teams from ",
         format(pearatings_snapshot_date, "%Y-%m-%d"), ".")
 
 team_directory_file <- file.path(
@@ -485,7 +485,7 @@ if (length(unmatched_net) || length(duplicate_net)) {
     ". The raw NCAA and ESPN directory snapshots are cached."
   )
 }
-# PEARRatings provides Q1-Q4 but not the model's Q1A feature.
+# PEARatings provides Q1-Q4 but not the model's Q1A feature.
 # Derive Q1A from the current season's game results using the same NET/location
 # cutoffs used by the historical model. Cache raw team-box data for reruns.
 team_box_file <- file.path(
@@ -511,7 +511,7 @@ q1a_metrics <- current_game_metrics |>
 # those canonical team keys directly rather than trying to rematch short names.
 net$hoopr_key <- net$team_key
 if (anyNA(net$hoopr_key) || anyDuplicated(net$hoopr_key)) {
-  stop("Could not uniquely map PEARRatings teams to hoopR Q1A metrics.")
+  stop("Could not uniquely map PEARatings teams to hoopR Q1A metrics.")
 }
 net <- net |>
   dplyr::select(-Q1A_wins, -Q1A_losses, -Q1A_pct) |>
@@ -542,7 +542,7 @@ pearatings_snapshot_file <- file.path(
 )
 readr::write_csv(resume, pearatings_snapshot_file, na = "")
 message("Saved standardized daily resume: ", snapshot_file)
-message("Saved PEARRatings historical-ready snapshot: ", pearatings_snapshot_file)
+message("Saved PEARatings historical-ready snapshot: ", pearatings_snapshot_file)
 
 # ---------------------------------------------------------------------------
 # 5. Get conference membership / standings for provisional automatic bids
@@ -1040,7 +1040,7 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Season: ", season_label, " | PEARRatings snapshot: ", pearatings_date_tag,
+message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
 message("Raw PEARatings Team Sheets: ", pear_source_file)
 message("Standardized resume: ", snapshot_file)
