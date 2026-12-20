@@ -28,6 +28,7 @@ def fetch_page(headless: bool, output_path: Path) -> str:
             headless=headless,
             args=["--disable-blink-features=AutomationControlled"],
         )
+        page = None
         try:
             context = browser.new_context(
                 user_agent=(
@@ -47,20 +48,27 @@ def fetch_page(headless: bool, output_path: Path) -> str:
         except Exception as exc:
             diagnostic_html = output_path.with_suffix(".page.html")
             diagnostic_png = output_path.with_suffix(".page.png")
-            try:
-                diagnostic_html.write_text(page.content(), encoding="utf-8")
-            except Exception:
+            if page is not None:
+                try:
+                    diagnostic_html.write_text(page.content(), encoding="utf-8")
+                except Exception:
+                    diagnostic_html = None
+                try:
+                    page.screenshot(path=str(diagnostic_png), full_page=True)
+                except Exception:
+                    diagnostic_png = None
+                try:
+                    body_text = page.locator("body").inner_text(timeout=5000)[:4000]
+                except Exception:
+                    body_text = "<page body unavailable>"
+                page_url, page_title = page.url, page.title()
+            else:
                 diagnostic_html = None
-            try:
-                page.screenshot(path=str(diagnostic_png), full_page=True)
-            except Exception:
                 diagnostic_png = None
-            try:
-                body_text = page.locator("body").inner_text(timeout=5000)[:4000]
-            except Exception:
-                body_text = "<page body unavailable>"
+                body_text = "<browser page could not be created>"
+                page_url, page_title = URL, "<unavailable>"
             diagnostic = (
-                f"URL={page.url!r} TITLE={page.title()!r} BODY={body_text!r} "
+                f"URL={page_url!r} TITLE={page_title!r} BODY={body_text!r} "
                 f"HTML={diagnostic_html} SCREENSHOT={diagnostic_png}"
             )
             raise RuntimeError(f"{exc}; TORVIK_PAGE_DIAGNOSTIC {diagnostic}") from exc
