@@ -346,6 +346,17 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
     match(as.character(g$opponent_team_id), directory$team_id)
   ]
   net_snapshot$team_key <- resolve_espn_team_keys(net_snapshot$Team, team_directory)
+
+  # Preserve source-level diagnostics before dropping game rows that cannot
+  # be crosswalked through the ESPN directory.
+  raw_team_box <- as.data.frame(team_box)
+  raw_team_box$team_id <- as.character(raw_team_box$team_id)
+  raw_team_box$opponent_team_id <- as.character(raw_team_box$opponent_team_id)
+  directory_ids <- as.character(directory$team_id)
+  unmatched_game_team_ids <- setdiff(
+    unique(c(raw_team_box$team_id, raw_team_box$opponent_team_id)),
+    directory_ids
+  )
   g <- g[!is.na(g$team_key) & !is.na(g$opponent_key), , drop = FALSE]
   if (!nrow(g)) {
     stop("No hoopR games matched the NET team list on or before ",
@@ -469,6 +480,38 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
     # in the efficiency calculations above, but only emit teams present in
     # this season's D-I NET snapshot for the historical predictor join.
     dplyr::filter(team_key %in% net_snapshot$team_key)
+
+  missing_metric_keys <- setdiff(net_snapshot$team_key, result$team_key)
+  if (length(missing_metric_keys)) {
+    missing_schools <- net_snapshot |>
+      dplyr::filter(team_key %in% missing_metric_keys) |>
+      dplyr::transmute(
+        school = Team,
+        team_key,
+        directory_display_name = team_directory$display_name[
+          match(team_key, team_key_fn <- team_key(team_directory$display_name))
+        ]
+      )
+    missing_ids <- directory |>
+      dplyr::filter(team_key %in% missing_metric_keys)
+    raw_counts <- raw_team_box |>
+      dplyr::count(team_id, name = "team_box_rows")
+    missing_ids <- missing_ids |>
+      dplyr::left_join(raw_counts, by = c("team_id" = "team_id"))
+    stop(
+      "hoopR game data did not produce metrics for ", length(missing_metric_keys),
+      " NET teams. Missing schools: ",
+      paste(paste0(missing_schools$school, " [", missing_schools$team_key, "]"),
+            collapse = "; "),
+      ". Matching ESPN directory IDs: ",
+      paste(paste0(missing_ids$display_name, " (ID ", missing_ids$team_id,
+                   ", team-box rows ", dplyr::coalesce(missing_ids$team_box_rows, 0L), ")"),
+            collapse = "; "),
+      ". Game IDs absent from ESPN directory (sample): ",
+      paste(head(unmatched_game_team_ids, 20), collapse = ", "),
+      ". This is a source coverage/ID issue, not a NET-name alias issue."
+    )
+  }
   attr(result, "espn_team_directory") <- team_directory
   result
 }
