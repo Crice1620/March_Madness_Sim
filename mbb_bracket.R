@@ -1,5 +1,5 @@
 source("mbb_model_lib.R")
-# Daily NCAA bracketology using the same Torvik Team Sheets features as historical training.
+# Daily NCAA bracketology using the same PEARatings Team Sheets features as historical training.
 # ESPN is used only for conference membership, standings, and team-logo lookup.
 
 options(stringsAsFactors = FALSE)
@@ -314,116 +314,102 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   invisible(path)
 }
 
-# Use the NCAA's own NET rankings page. This replaces the fragile
-# Bracketologists-specific HTML parser and includes NET rank plus Q1-Q4 records.
-torvik_raw_file <- file.path(
-  daily_year_dir, paste0("torvik_teamsheets_", date_tag, ".csv")
+# PEARatings is the daily committee-facing Team Sheets source.
+# Save the untouched HTML and a standardized CSV for every date so the exact
+# Selection Sunday snapshot can be reused by historical_bracketology.R in June.
+pear_url <- "https://pearatings.com/mbb/d1/team-sheets"
+pear_raw_dir <- file.path(daily_year_dir, "raw")
+dir.create(pear_raw_dir, recursive = TRUE, showWarnings = FALSE)
+pear_source_file <- file.path(
+  pear_raw_dir, paste0("pearatings_team_sheets_source_", date_tag, ".html")
 )
-standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
-
-# Fetch today's Torvik Team Sheets once per ET calendar day. If the site
-# temporarily blocks the runner, use the newest prior validated daily CSV.
-torvik_fetch_script <- "get_torvik_teamsheets.py"
-force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0")) %in%
+pearatings_snapshot_date <- today_et
+force_pear_refresh <- tolower(Sys.getenv("PEARATINGS_FORCE_REFRESH", unset = "0")) %in%
   c("1", "true", "yes")
-torvik_snapshot_date <- today_et
-torvik_fetch_failed <- FALSE
+pear_fetch_failed <- FALSE
 
-if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
-  if (!file.exists(torvik_fetch_script)) {
-    stop("Missing ", torvik_fetch_script,
-         ". Keep it in the project root beside mbb_bracket.R.")
-  }
-  python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
-  message("Running the Playwright Torvik scraper",
-          if (force_torvik_refresh) " (forced refresh)..." else "...",
-          " Retries are enabled.")
-  headless_torvik <- tolower(Sys.getenv("TORVIK_HEADLESS", unset = "0")) %in%
-    c("1", "true", "yes")
-  scraper_args <- c(
-    shQuote(torvik_fetch_script),
-    if (headless_torvik) "--headless",
-    "--output", shQuote(torvik_raw_file)
-  )
-  fetch_output <- suppressWarnings(system2(
-    python_cmd,
-    args = scraper_args,
-    stdout = TRUE,
-    stderr = TRUE
-  ))
-  fetch_status <- attr(fetch_output, "status")
-  if (is.null(fetch_status)) fetch_status <- 0L
-  if (fetch_status != 0L || !file.exists(torvik_raw_file)) {
-    torvik_fetch_failed <- TRUE
-    message(
-      "Today's Torvik refresh failed after the Python retry attempts. ",
-      "Checking saved daily snapshots. Python output: ",
-      paste(fetch_output, collapse = "\n")
-    )
-  } else {
-    message(paste(fetch_output, collapse = "\n"))
-  }
+if (force_pear_refresh || !file.exists(pear_source_file)) {
+  message("Downloading PEARatings Team Sheets",
+          if (force_pear_refresh) " (forced refresh)..." else "...")
+  pear_fetch <- tryCatch({
+    response <- httr2::request(pear_url) |>
+      httr2::req_user_agent(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+      ) |>
+      httr2::req_headers(
+        Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language" = "en-US,en;q=0.9",
+        "Cache-Control" = "no-cache"
+      ) |>
+      httr2::req_timeout(120) |>
+      httr2::req_retry(max_tries = 3) |>
+      httr2::req_perform()
+    httr2::resp_check_status(response)
+    bytes <- httr2::resp_body_raw(response)
+    if (length(bytes) < 10000L) {
+      stop("PEARRatings HTML response was unexpectedly small (", length(bytes), " bytes).")
+    }
+    temp_file <- paste0(pear_source_file, ".tmp")
+    con <- file(temp_file, open = "wb")
+    writeBin(bytes, con)
+    close(con)
+    if (file.exists(pear_source_file)) unlink(pear_source_file)
+    if (!file.rename(temp_file, pear_source_file)) {
+      if (file.exists(temp_file)) unlink(temp_file)
+      stop("Could not save PEARRatings source HTML.")
+    }
+    TRUE
+  }, error = function(e) {
+    message("PEARRatings retrieval failed: ", conditionMessage(e))
+    FALSE
+  })
+  pear_fetch_failed <- !isTRUE(pear_fetch)
 } else {
-  message("Using today's cached Torvik Team Sheets: ", torvik_raw_file,
-          ". Set TORVIK_FORCE_REFRESH=1 to test Playwright again.")
+  message("Using today's cached PEARRatings source HTML: ", pear_source_file)
 }
 
-# Never trust an older file merely because it exists: parse and validate each
-# fallback candidate before selecting it. Exclude today's path after a failed
-# forced refresh so an older file cannot masquerade as a fresh retrieval.
-if (torvik_fetch_failed) {
-  prior_files <- list.files(
-    daily_year_dir,
-    pattern = "^torvik_teamsheets_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$",
+# If the live site is temporarily unavailable, use the newest prior raw page
+# that still parses and validates. The actual snapshot date follows that file.
+if (pear_fetch_failed || !file.exists(pear_source_file)) {
+  prior_sources <- list.files(
+    pear_raw_dir,
+    pattern = "^pearatings_team_sheets_source_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.html$",
     full.names = TRUE
   )
-  prior_files <- prior_files[prior_files != torvik_raw_file]
-  prior_files <- prior_files[order(basename(prior_files), decreasing = TRUE)]
-  selected_file <- NULL
+  prior_sources <- prior_sources[prior_sources != pear_source_file]
+  prior_sources <- prior_sources[order(basename(prior_sources), decreasing = TRUE)]
+  selected_source <- NULL
   selected_date <- NULL
-  for (candidate in prior_files) {
+  for (candidate in prior_sources) {
     candidate_date <- as.Date(sub(
-      "^torvik_teamsheets_([0-9]{4}-[0-9]{2}-[0-9]{2})\\.csv$", "\\1",
-      basename(candidate)
+      "^pearatings_team_sheets_source_([0-9]{4}-[0-9]{2}-[0-9]{2})\\.html$",
+      "\\1", basename(candidate)
     ))
     candidate_data <- tryCatch(
-      read_torvik_teamsheets(candidate, season_year, candidate_date),
+      read_pearatings_teamsheets(candidate, season_year, candidate_date),
       error = function(e) NULL
     )
     if (!is.null(candidate_data)) {
-      selected_file <- candidate
+      selected_source <- candidate
       selected_date <- candidate_date
       break
     }
   }
-  if (is.null(selected_file)) {
-    stop(
-      "Today's Torvik retrieval failed and no prior validated daily Team Sheets ",
-      "CSV was available. Python output: ", paste(fetch_output, collapse = "\n")
-    )
+  if (is.null(selected_source)) {
+    stop("PEARRatings retrieval failed and no prior validated PEARRatings snapshot exists.")
   }
-  torvik_raw_file <- selected_file
-  torvik_snapshot_date <- selected_date
-  message(
-    "Using last successfully validated Torvik snapshot from ",
-    format(torvik_snapshot_date, "%Y-%m-%d"), ": ", torvik_raw_file
-  )
-} else if (!file.exists(torvik_raw_file)) {
-  stop("Torvik Team Sheets file is missing after retrieval: ", torvik_raw_file)
+  pear_source_file <- selected_source
+  pearatings_snapshot_date <- selected_date
+  message("Using last validated PEARRatings snapshot from ",
+          format(pearatings_snapshot_date, "%Y-%m-%d"))
 }
 
-torvik_sheets <- read_torvik_teamsheets(
-  torvik_raw_file, season_year, torvik_snapshot_date
+net <- read_pearatings_teamsheets(
+  pear_source_file, season_year, pearatings_snapshot_date
 )
-message("Parsed and validated ", nrow(torvik_sheets),
-        " teams from Torvik snapshot dated ",
-        format(torvik_snapshot_date, "%Y-%m-%d"), ".")
-
-# The same Team Sheet supplies NET and all quadrant records. Keep these
-# committee-facing values together rather than mixing sources.
-net <- torvik_sheets
-
-
+message("Parsed and validated ", nrow(net),
+        " PEARRatings teams from ",
+        format(pearatings_snapshot_date, "%Y-%m-%d"), ".")
 
 team_directory_file <- file.path(
   daily_year_dir, paste0("hoopr_team_directory_", season_year, ".rds")
@@ -499,21 +485,62 @@ if (length(unmatched_net) || length(duplicate_net)) {
     ". The raw NCAA and ESPN directory snapshots are cached."
   )
 }
+# PEARRatings provides Q1-Q4 but not the model's Q1A feature.
+# Derive Q1A from the current season's game results using the same NET/location
+# cutoffs used by the historical model. Cache raw team-box data for reruns.
+team_box_file <- file.path(
+  daily_year_dir, paste0("hoopr_team_box_", season_year, ".rds")
+)
+if (file.exists(team_box_file)) {
+  message("Using cached hoopR team-box data: ", team_box_file)
+  current_team_box <- readRDS(team_box_file)
+} else {
+  message("Downloading hoopR team-box data for Q1A calculation...")
+  current_team_box <- hoopR::load_mbb_team_box(seasons = as.integer(season_year))
+  if (is.null(current_team_box) || !nrow(current_team_box)) {
+    stop("hoopR returned no team-box rows for Q1A calculation.")
+  }
+  saveRDS(current_team_box, team_box_file)
+}
+current_game_metrics <- bracketology_team_metrics(
+  current_team_box, team_directory, net, pearatings_snapshot_date
+)
+q1a_metrics <- current_game_metrics |>
+  dplyr::select(team_key, Q1A_wins, Q1A_losses, Q1A_pct)
+net$hoopr_key <- resolve_team_keys(net$Team, q1a_metrics$team_key)
+if (anyNA(net$hoopr_key) || anyDuplicated(net$hoopr_key)) {
+  stop("Could not uniquely map PEARRatings teams to hoopR Q1A metrics.")
+}
+net <- net |>
+  dplyr::select(-Q1A_wins, -Q1A_losses, -Q1A_pct) |>
+  dplyr::left_join(q1a_metrics, by = c("hoopr_key" = "team_key")) |>
+  dplyr::select(-hoopr_key)
+if (nrow(net) < 300L || anyNA(net$Q1A_wins) ||
+    anyNA(net$Q1A_losses) || anyNA(net$Q1A_pct)) {
+  stop("Q1A metrics are incomplete after joining hoopR game data.")
+}
+
 sheets <- net |>
   mutate(
     team_key = net$team_key,
     tournament_year = season_year,
-    snapshot_date = as.character(torvik_snapshot_date),
+    snapshot_date = as.character(pearatings_snapshot_date),
     Team = as.character(Team)
   )
 resume <- sheets
 missing_features <- setdiff(feature_columns, names(resume))
 if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
 if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
-torvik_date_tag <- format(torvik_snapshot_date, "%Y-%m-%d")
-snapshot_file <- file.path(daily_year_dir, paste0("resume_", torvik_date_tag, ".csv"))
+pearatings_date_tag <- format(pearatings_snapshot_date, "%Y-%m-%d")
+snapshot_file <- file.path(daily_year_dir, paste0("resume_", pearatings_date_tag, ".csv"))
 readr::write_csv(resume, snapshot_file, na = "")
+pearatings_snapshot_file <- file.path(
+  daily_year_dir,
+  paste0("pearatings_team_sheets_", format(pearatings_snapshot_date, "%Y-%m-%d"), ".csv")
+)
+readr::write_csv(resume, pearatings_snapshot_file, na = "")
 message("Saved standardized daily resume: ", snapshot_file)
+message("Saved PEARRatings historical-ready snapshot: ", pearatings_snapshot_file)
 
 # ---------------------------------------------------------------------------
 # 5. Get conference membership / standings for provisional automatic bids
@@ -988,11 +1015,11 @@ jsonlite::write_json(
     season = season_label,
     season_year = season_year,
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
-    snapshot_date = as.character(torvik_snapshot_date),
+    snapshot_date = as.character(pearatings_snapshot_date),
     snapshot_file = snapshot_file,
     raw_torvik_file = torvik_raw_file,
         raw_espn_standings_file = standings_raw_file,
-    source = "Daily Bart Torvik Team Sheets retrieved with Playwright; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
+    source = "Daily Bart PEARatings Team Sheets retrieved with Playwright; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
     automatic_qualifier_method = "Best available conference record, then Torvik NET/WAB; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
@@ -1011,9 +1038,9 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Season: ", season_label, " | Torvik snapshot: ", torvik_date_tag,
-        if (torvik_snapshot_date < today_et) " (previous saved snapshot)" else "")
-message("Raw Torvik Team Sheets: ", torvik_raw_file)
+message("Season: ", season_label, " | PEARRatings snapshot: ", pearatings_date_tag,
+        if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
+message("Raw PEARatings Team Sheets: ", torvik_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
