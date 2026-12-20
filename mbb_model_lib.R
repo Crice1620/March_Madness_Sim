@@ -248,6 +248,11 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   force_alias_by_row_text("Middle Tenn.", c("middle tennessee", "blue raider"))
   force_alias_by_row_text("Southeast Mo. St.", c("southeast missouri", "redhawk"))
   force_alias_by_row_text("Alcorn", c("alcorn", "brave"))
+  # NCAA NET lists Louisiana and Louisiana-Monroe as separate schools. Resolve
+  # these exact source labels using each school's identifying mascot so the
+  # shared "Louisiana" prefix cannot map both programs to the same ESPN key.
+  force_alias_by_row_text("Louisiana", c("louisiana", "ragin cajun"))
+  force_alias_by_row_text("Louisiana Monroe", c("louisiana", "warhawk"))
 
   # NCAA NET uses compact school abbreviations that differ from ESPN's
   # directory labels. Resolve these against the full directory text, requiring
