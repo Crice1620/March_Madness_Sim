@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: bracketology-current
@@ -40,6 +40,21 @@ jobs:
 
       - name: Run daily bracketology
         run: Rscript mbb_bracket.R
+
+      - name: Publish current bracket outputs
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/bracketology/output/bracketology_teams.csv \
+                  data/bracketology/output/bracketology_bubble.csv \
+                  data/bracketology/output/bracketology_meta.json
+          if git diff --cached --quiet; then
+            echo "No bracket output changes to publish."
+          else
+            git commit -m "Update daily bracketology outputs"
+            git push
+          fi
 
       - name: Upload bracketology outputs and cached sources
         if: always()
