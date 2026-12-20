@@ -325,22 +325,55 @@ read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   }
 
   raw <- read_source(0L)
-  if (is.null(raw) || ncol(raw) < 17L ||
-      tolower(trimws(names(raw)[[1]])) != "rk") {
+  if (is.null(raw) || !tolower(trimws(names(raw)[[1]])) %in% c("rk", "")) {
     raw <- read_source(1L)
   }
-  if (is.null(raw) || ncol(raw) < 17L) {
-    stop("Torvik Team Sheets must contain the expected 17 columns: ", path)
+  if (is.null(raw)) {
+    stop("Could not read Torvik Team Sheets CSV: ", path)
   }
 
-  raw <- as.data.frame(raw[, seq_len(17L), drop = FALSE],
-                       stringsAsFactors = FALSE)
-  names(raw) <- c(
+  # Historical exports changed schema over time:
+  # 2019-2023: 16 columns (no WAB; legacy Sag column)
+  # 2024:      15 columns (no WAB or legacy Sag)
+  # 2025+:     17 columns (WAB and TRK)
+  source_n <- ncol(raw)
+  if (!source_n %in% c(15L, 16L, 17L)) {
+    stop("Unsupported Torvik Team Sheets column count (", source_n, "): ", path)
+  }
+
+  source <- as.data.frame(raw, stringsAsFactors = FALSE)
+  if (source_n == 17L) {
+    names(source) <- c(
+      "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+      "BPI", "KP", "TRK", "Quality_Avg",
+      "Q1A_Record", "Q1_Record", "Q2_Record", "Q1Q2_Record",
+      "Q3_Record", "Q4_Record"
+    )
+  } else if (source_n == 16L) {
+    names(source) <- c(
+      "Rk", "Team_raw", "NET", "KPI", "SOR", "Resume_Avg",
+      "BPI", "KP", "Legacy_Sag", "Quality_Avg",
+      "Q1A_Record", "Q1_Record", "Q2_Record", "Q1Q2_Record",
+      "Q3_Record", "Q4_Record"
+    )
+    source$WAB <- NA_real_
+    source$TRK <- NA_real_
+  } else {
+    names(source) <- c(
+      "Rk", "Team_raw", "NET", "KPI", "SOR", "Resume_Avg",
+      "BPI", "KP", "Quality_Avg",
+      "Q1A_Record", "Q1_Record", "Q2_Record", "Q1Q2_Record",
+      "Q3_Record", "Q4_Record"
+    )
+    source$WAB <- NA_real_
+    source$TRK <- NA_real_
+  }
+  raw <- source[, c(
     "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
     "BPI", "KP", "TRK", "Quality_Avg",
     "Q1A_Record", "Q1_Record", "Q2_Record", "Q1Q2_Record",
     "Q3_Record", "Q4_Record"
-  )
+  ), drop = FALSE]
 
   # Old exports repeat the header row between sections. Keep only ranked teams.
   raw$Rk <- suppressWarnings(as.numeric(raw$Rk))
@@ -400,8 +433,8 @@ read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   out$Q1Q2_losses <- rec_q12$losses
 
   required_numeric <- c(
-    "NET", "KPI", "SOR", "WAB", "Resume_Avg",
-    "BPI", "KP", "TRK", "Quality_Avg",
+    "NET", "KPI", "SOR", "Resume_Avg",
+    "BPI", "KP", "Quality_Avg",
     unlist(lapply(c("Q1A", "Q1", "Q2", "Q3", "Q4"),
                   function(q) c(paste0(q, "_wins"), paste0(q, "_losses"))))
   )
