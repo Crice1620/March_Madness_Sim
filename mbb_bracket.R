@@ -320,12 +320,16 @@ standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_t
 # Fetch the live Torvik Team Sheets once per ET calendar day. The Python
 # Playwright script uses the same browser-based flow that was verified manually.
 torvik_fetch_script <- "get_torvik_teamsheets.py"
-if (!file.exists(torvik_raw_file)) {
+force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0")) %in%
+  c("1", "true", "yes")
+if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   if (!file.exists(torvik_fetch_script)) {
     stop("Missing ", torvik_fetch_script,
          ". Keep it in the project root beside mbb_bracket.R.")
   }
   python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
+  message("Running the Playwright Torvik scraper",
+          if (force_torvik_refresh) " (forced refresh)..." else "...")
   fetch_output <- suppressWarnings(system2(
     python_cmd,
     args = c(shQuote(torvik_fetch_script), "--output", shQuote(torvik_raw_file)),
@@ -341,8 +345,10 @@ if (!file.exists(torvik_raw_file)) {
       ". Set TORVIK_PYTHON if the Python executable is not on PATH."
     )
   }
+  message(paste(fetch_output, collapse = "\n"))
 } else {
-  message("Using today's cached Torvik Team Sheets: ", torvik_raw_file)
+  message("Using today's cached Torvik Team Sheets: ", torvik_raw_file,
+          ". Set TORVIK_FORCE_REFRESH=1 to test Playwright again.")
 }
 
 torvik_sheets <- read_torvik_teamsheets(
