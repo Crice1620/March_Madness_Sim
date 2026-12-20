@@ -901,6 +901,10 @@ direct <- field |>
 
 field <- field |>
   left_join(bind_rows(direct, play_in), by = "team_key") |>
+  # Overall rank is the seed model's ordering across the selected 76-team
+  # field. Do not derive it from the later region/seed display order.
+  arrange(predicted_seed, desc(selection_probability), team) |>
+  mutate(overall_seed = row_number()) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
 
 # Preserve the actual selected team keys before the display-only transmute below.
@@ -928,7 +932,6 @@ logo_lookup <- team_directory |>
 field <- field |>
   left_join(logo_lookup, by = "team_key") |>
   mutate(
-    overall_seed = row_number(),
     season_year = season_year,
     season = season_label,
     team_logo = logo
