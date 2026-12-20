@@ -58,7 +58,8 @@ if (!file.exists(model_file)) {
 }
 models <- readRDS(model_file)
 feature_columns <- c(
-  "NET", "net_efficiency", "sos_proxy", "WAB",
+  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
+  "net_efficiency", "sos_proxy", "WAB",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -70,7 +71,7 @@ seed_feature_columns <- feature_columns
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "sos_proxy", "margin_sd",
+  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg", "sos_proxy", "margin_sd",
                        "Q1A_losses", "Q1_losses", "Q2_losses",
                        "Q3_losses", "Q4_losses")
   out <- data
@@ -311,144 +312,51 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
 
 # Use the NCAA's own NET rankings page. This replaces the fragile
 # Bracketologists-specific HTML parser and includes NET rank plus Q1-Q4 records.
-net_raw_file <- file.path(daily_year_dir, paste0("ncaa_official_net_", net_date_tag, ".html"))
+torvik_raw_file <- file.path(
+  daily_year_dir, paste0("torvik_teamsheets_", date_tag, ".csv")
+)
 hoopr_raw_file <- file.path(daily_year_dir, paste0("hoopr_team_box_", season_year, "_", date_tag, ".rds"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-net_url <- "https://www.ncaa.com/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings"
-download_cached(net_url, net_raw_file, "official NCAA NET/quadrant snapshot", 1000L)
-
-parse_record <- function(x) {
-  m <- stringr::str_match(as.character(x), "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$")
-  tibble(wins = suppressWarnings(as.numeric(m[, 2])),
-         losses = suppressWarnings(as.numeric(m[, 3])))
+# Fetch the live Torvik Team Sheets once per ET calendar day. The Python
+# Playwright script uses the same browser-based flow that was verified manually.
+torvik_fetch_script <- "get_torvik_teamsheets.py"
+if (!file.exists(torvik_raw_file)) {
+  if (!file.exists(torvik_fetch_script)) {
+    stop("Missing ", torvik_fetch_script,
+         ". Keep it in the project root beside mbb_bracket.R.")
+  }
+  python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
+  fetch_output <- suppressWarnings(system2(
+    python_cmd,
+    args = c(shQuote(torvik_fetch_script), "--output", shQuote(torvik_raw_file)),
+    stdout = TRUE,
+    stderr = TRUE
+  ))
+  fetch_status <- attr(fetch_output, "status")
+  if (is.null(fetch_status)) fetch_status <- 0L
+  if (fetch_status != 0L || !file.exists(torvik_raw_file)) {
+    stop(
+      "Playwright could not retrieve today's Torvik Team Sheets. ",
+      "Python output: ", paste(fetch_output, collapse = "\n"),
+      ". Set TORVIK_PYTHON if the Python executable is not on PATH."
+    )
+  }
+} else {
+  message("Using today's cached Torvik Team Sheets: ", torvik_raw_file)
 }
 
-net_page <- rvest::read_html(net_raw_file)
-net_raw_text <- readr::read_file(net_raw_file)
-
-# The NCAA labels the snapshot "Through Games Dec. 18 2026". Accept the
-# optional period after the abbreviated month and optional comma.
-month_full <- format(net_snapshot_date, "%B")
-month_short <- format(net_snapshot_date, "%b")
-day_number <- as.integer(format(net_snapshot_date, "%d"))
-year_number <- format(net_snapshot_date, "%Y")
-date_patterns <- c(
-  paste0(month_full, "[[:space:]]+", day_number, ",?[[:space:]]+", year_number),
-  paste0(month_short, "\\.?[[:space:]]+", day_number, ",?[[:space:]]+", year_number),
-  format(net_snapshot_date, "%Y-%m-%d")
+torvik_sheets <- read_torvik_teamsheets(
+  torvik_raw_file, season_year, today_et
 )
-date_present <- any(vapply(
-  date_patterns,
-  function(pattern) grepl(pattern, net_raw_text, ignore.case = TRUE, perl = TRUE),
-  logical(1)
-))
-if (!date_present) {
-  stop(
-    "Official NCAA NET page does not show the required snapshot date ",
-    format(net_snapshot_date, "%b %d, %Y"),
-    ". Refusing to use a stale or mismatched page."
-  )
-}
-message("Verified official NCAA NET snapshot through ",
-        format(net_snapshot_date, "%b %d, %Y"), ".")
+message("Parsed and validated ", nrow(torvik_sheets),
+        " teams from today's Torvik Team Sheets.")
 
-# The NCAA table includes Rank, School, Record, Conference, location splits,
-# Previous, and Quad 1-4. Select the complete 365-team table by its headers.
-net_tables <- rvest::html_elements(net_page, "table")
-table_candidates <- lapply(net_tables, function(tbl) {
-  tryCatch(rvest::html_table(tbl, convert = FALSE),
-           error = function(e) NULL)
-})
-table_candidates <- Filter(function(x) {
-  !is.null(x) && nrow(x) >= 300L && ncol(x) >= 12L
-}, table_candidates)
-if (!length(table_candidates)) {
-  stop("Official NCAA NET page did not contain a complete rankings table. Raw HTML cached at ",
-       net_raw_file, ".")
-}
-net_table <- table_candidates[[which.max(vapply(table_candidates, nrow, integer(1)))]]
-clean_header <- function(x) {
-  x <- tolower(trimws(as.character(x)))
-  x <- gsub("[^a-z0-9]+", "", x)
-  x
-}
-headers <- clean_header(names(net_table))
+# The same Team Sheet supplies NET and all quadrant records. Keep these
+# committee-facing values together rather than mixing sources.
+net <- torvik_sheets
 
-# Use exact normalized header matching. The NCAA currently labels these
-# columns "Rank", "School", and "Quad 1" through "Quad 4".
-rank_col <- match("rank", headers)
-team_col <- match("school", headers)
-if (is.na(team_col)) team_col <- match("team", headers)
-q_cols <- match(paste0("quad", 1:4), headers)
 
-# Accommodate a source version that abbreviates "Quad" to "Q".
-if (anyNA(q_cols)) {
-  q_fallback <- match(paste0("q", 1:4), headers)
-  q_cols[is.na(q_cols)] <- q_fallback[is.na(q_cols)]
-}
-
-if (is.na(rank_col) || is.na(team_col) || anyNA(q_cols)) {
-  stop(
-    "Official NCAA NET table is missing required columns. ",
-    "Original headers: ", paste(names(net_table), collapse = " | "),
-    ". Normalized headers: ", paste(headers, collapse = " | "),
-    ". Required: Rank, School, Quad 1, Quad 2, Quad 3, Quad 4. ",
-    "Raw HTML cached at ", net_raw_file, "."
-  )
-}
-
-net <- tibble(
-  Team = as.character(net_table[[team_col]]),
-  NET = suppressWarnings(as.numeric(gsub("[^0-9]", "", net_table[[rank_col]]))),
-  Q1_Record = as.character(net_table[[q_cols[[1]]]]),
-  Q2_Record = as.character(net_table[[q_cols[[2]]]]),
-  Q3_Record = as.character(net_table[[q_cols[[3]]]]),
-  Q4_Record = as.character(net_table[[q_cols[[4]]]])
-)
-
-# Require a complete, unique Division I snapshot before any model features
-# are calculated. Fail with source diagnostics rather than using partial data.
-if (nrow(net) != 365L ||
-    anyNA(net$NET) || anyNA(net$Team) ||
-    anyNA(net$Q1_Record) || anyNA(net$Q2_Record) ||
-    anyNA(net$Q3_Record) || anyNA(net$Q4_Record) ||
-    anyDuplicated(net$NET) || anyDuplicated(net$Team)) {
-  stop(
-    "Official NCAA NET table validation failed: found ", nrow(net),
-    " rows; expected 365 unique teams with complete NET and Q1-Q4 data. ",
-    "Raw HTML cached at ", net_raw_file, "."
-  )
-}
-message("Parsed and validated all ", nrow(net), " official NCAA NET teams.")
-
-net <- net |>
-  mutate(
-    Team = stringr::str_squish(as.character(Team)),
-    team_key = team_key(Team)
-  ) |>
-  filter(!is.na(Team), nzchar(Team), !is.na(NET))
-
-if (nrow(net) < 300L || nrow(net) > 400L) {
-  stop(
-    "Parsed ", nrow(net), " teams from the official NCAA NET table; expected approximately 365. ",
-    "The raw HTML is cached at ", net_raw_file,
-    ". The parser now reports the page structure instead of silently proceeding."
-  )
-}
-for (q in c("Q1", "Q2", "Q3", "Q4")) {
-  rec <- parse_record(net[[paste0(q, "_Record")]])
-  net[[paste0(q, "_wins")]] <- rec$wins
-  net[[paste0(q, "_losses")]] <- rec$losses
-  total <- rec$wins + rec$losses
-  net[[paste0(q, "_pct")]] <- ifelse(total > 0, rec$wins / total, 0)
-}
-if (anyNA(net$team_key) || anyDuplicated(net$team_key) ||
-    anyNA(net$Q1_wins) || anyNA(net$Q2_wins) ||
-    anyNA(net$Q3_wins) || anyNA(net$Q4_wins)) {
-  stop("Official NCAA NET snapshot has missing/duplicate teams or quadrant records.")
-}
-message("Parsed ", nrow(net), " Bracketologists NET teams and Q1-Q4 records.")
 
 if (file.exists(hoopr_raw_file)) {
   message("Using cached daily hoopR team-box data: ", hoopr_raw_file)
@@ -548,7 +456,12 @@ if (nrow(net_only) || nrow(hoopr_only)) {
        " | hoopR-only keys: ", paste(head(hoopr_only$team_key, 15), collapse = "; "))
 }
 sheets <- net |>
-  inner_join(hoop_metrics, by = "team_key") |>
+  inner_join(
+    hoop_metrics |>
+      select(team_key, net_efficiency, sos_proxy,
+             last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
+    by = "team_key"
+  ) |>
   mutate(tournament_year = season_year,
          snapshot_date = as.character(today_et),
          Team = as.character(Team))
@@ -1015,7 +928,7 @@ bubble <- ratings |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, net_efficiency, sos_proxy, WAB, logo, team_logo,
+    NET, KPI, SOR, Resume_Avg, BPI, KP, TRK, Quality_Avg, net_efficiency, sos_proxy, WAB, logo, team_logo,
     last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
@@ -1038,10 +951,10 @@ jsonlite::write_json(
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(today_et),
     snapshot_file = snapshot_file,
-    raw_net_file = net_raw_file,
+    raw_torvik_file = torvik_raw_file,
     raw_hoopr_file = hoopr_raw_file,
     raw_espn_standings_file = standings_raw_file,
-    source = "Official NCAA NET rankings and Q1-Q4 records (publication date verified) + hoopR ESPN team box scores; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+    source = "Daily Bart Torvik Team Sheets retrieved with Playwright + hoopR ESPN team box scores for adjusted efficiency/SOS diagnostics; ESPN Division I conference standings for conference membership and provisional AQ leaders",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
     automatic_qualifier_method = "Best available conference record, with game-derived efficiency and résumé tie-breakers; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
@@ -1061,7 +974,7 @@ jsonlite::write_json(
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | snapshot: ", date_tag)
-message("Official NCAA NET snapshot through ", net_date_tag, ": ", net_raw_file)
+message("Raw Torvik Team Sheets: ", torvik_raw_file)
 message("Raw hoopR team-box data: ", hoopr_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
