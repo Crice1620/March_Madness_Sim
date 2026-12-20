@@ -960,6 +960,10 @@ bubble <- ratings |>
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
   )
 
+if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
+  stop("Bubble validation failed: expected eight teams with no overlap with the projected field.")
+}
+
 # ---------------------------------------------------------------------------
 # 7. Outputs and metadata
 # ---------------------------------------------------------------------------
