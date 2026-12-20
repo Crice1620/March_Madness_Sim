@@ -91,11 +91,11 @@ rank_model_features <- function(data, features) {
 
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 19-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match the 27-feature daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
-  stop("Historical model is missing the matching 19-feature scaler. Rerun historical_bracketology.R.")
+  stop("Historical model is missing the matching 27-feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
