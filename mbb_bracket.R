@@ -831,21 +831,31 @@ if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 
-# Lowest 12 AQs and lowest 12 at-large teams play in the First Four.
+# The First Four field is selected separately within each bid type:
+# the 12 weakest automatic qualifiers AND the 12 weakest at-large selections.
+# "Weakest" is determined by the selection model probability, not by predicted
+# seed (the seed model is used later to order/place the selected teams).
 automatic <- automatic |>
+  mutate(selection_rank = rank(selection_probability, ties.method = "first")) |>
+  mutate(opening_round = selection_rank <= 12L) |>
   arrange(predicted_seed, desc(selection_probability), team) |>
   mutate(
     bid_type = "Automatic",
-    bid_type_rank = row_number(),
-    opening_round = bid_type_rank > 20L
+    bid_type_rank = row_number()
   )
 at_large <- at_large |>
+  mutate(selection_rank = rank(selection_probability, ties.method = "first")) |>
+  mutate(opening_round = selection_rank <= 12L) |>
   arrange(predicted_seed, desc(selection_probability), team) |>
   mutate(
     bid_type = "At-Large",
-    bid_type_rank = row_number(),
-    opening_round = bid_type_rank > 32L
+    bid_type_rank = row_number()
   )
+
+if (sum(automatic$opening_round) != 12L ||
+    sum(at_large$opening_round) != 12L) {
+  stop("First Four selection failed: expected the 12 weakest AQs and 12 weakest at-large teams.")
+}
 
 field <- bind_rows(automatic, at_large) |>
   distinct(team_key, .keep_all = TRUE)
@@ -903,10 +913,16 @@ selected_field_keys <- unique(field$team_key)
 logo_lookup <- team_directory |>
   transmute(
     team_key = team_key(as.character(display_name)),
-    logo = as.character(logo)
+    team_id = as.character(team_id),
+    # hoopR's ESPN directory does not consistently expose a usable logo
+    # column. ESPN's stable team-logo endpoint uses the directory team ID.
+    logo = paste0(
+      "https://a.espncdn.com/i/teamlogos/ncaa/500/",
+      as.character(team_id), ".png"
+    )
   ) |>
   filter(!is.na(team_key), nzchar(team_key),
-         !is.na(logo), nzchar(logo)) |>
+         !is.na(team_id), nzchar(team_id)) |>
   distinct(team_key, .keep_all = TRUE)
 
 field <- field |>
