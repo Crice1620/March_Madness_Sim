@@ -483,17 +483,27 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
 
   missing_metric_keys <- setdiff(net_snapshot$team_key, result$team_key)
   if (length(missing_metric_keys)) {
+    directory_names <- directory |>
+      dplyr::left_join(
+        as.data.frame(team_directory) |>
+          dplyr::transmute(
+            team_id = as.character(team_id),
+            display_name = as.character(display_name)
+          ),
+        by = "team_id"
+      )
     missing_schools <- net_snapshot |>
       dplyr::filter(team_key %in% missing_metric_keys) |>
-      dplyr::transmute(
-        school = Team,
-        team_key,
-        directory_display_name = team_directory$display_name[
-          match(team_key, team_key_fn <- team_key(team_directory$display_name))
-        ]
+      dplyr::transmute(school = Team, team_key) |>
+      dplyr::left_join(
+        directory_names |>
+          dplyr::select(team_key, directory_display_name = display_name),
+        by = "team_key"
       )
     missing_ids <- directory |>
-      dplyr::filter(team_key %in% missing_metric_keys)
+      dplyr::filter(team_key %in% missing_metric_keys) |>
+      dplyr::left_join(directory_names |>
+        dplyr::select(team_id, display_name), by = "team_id")
     raw_counts <- raw_team_box |>
       dplyr::count(team_id, name = "team_box_rows")
     missing_ids <- missing_ids |>
