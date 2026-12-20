@@ -30,8 +30,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pandas lxml playwright
 
-      - name: Install Chromium
-        run: python -m playwright install --with-deps chromium
+      - name: Install Chromium and virtual display
+        run: |
+          python -m playwright install --with-deps chromium
+          sudo apt-get update
+          sudo apt-get install -y xvfb
 
       - name: Install system libraries for R packages
         run: |
@@ -49,8 +52,8 @@ jobs:
         env:
           TORVIK_FORCE_REFRESH: "1"
           TORVIK_PYTHON: "python"
-          TORVIK_HEADLESS: "1"
-        run: Rscript mbb_bracket.R
+          TORVIK_HEADLESS: "0"
+        run: xvfb-run -a Rscript mbb_bracket.R
 
       - name: Commit updated daily bracket data for Shiny
         run: |
