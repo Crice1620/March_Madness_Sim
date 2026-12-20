@@ -774,7 +774,7 @@ seed_feature_columns <- feature_columns
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "margin_sd",
+  lower_is_better <- c("NET", "sos_proxy", "margin_sd",
                        "Q1A_losses", "Q1_losses", "Q2_losses",
                        "Q3_losses", "Q4_losses")
   out <- data
