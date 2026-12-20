@@ -762,7 +762,6 @@ write_csv(bind_rows(crosswalk_rows),
 
 feature_columns <- c(
   "NET", "net_efficiency", "sos_proxy", "WAB",
-  "last10_net_eff", "last10_win_pct", "close_win_pct", "margin_sd",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
