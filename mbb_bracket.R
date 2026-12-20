@@ -347,21 +347,34 @@ if (!length(table_candidates)) {
        net_raw_file, ".")
 }
 net_table <- table_candidates[[which.max(vapply(table_candidates, nrow, integer(1)))]]
-clean_header <- function(x) tolower(gsub("[^a-z0-9]+", "", trimws(x)))
-headers <- clean_header(names(net_table))
-find_col <- function(patterns) {
-  hit <- which(vapply(headers, function(h) any(grepl(paste(patterns, collapse = "|"), h)),
-                      logical(1)))
-  if (length(hit)) hit[[1]] else NA_integer_
+clean_header <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- gsub("[^a-z0-9]+", "", x)
+  x
 }
-rank_col <- find_col(c("^rank$"))
-team_col <- find_col(c("^school$", "^team$"))
-q_cols <- vapply(1:4, function(q) {
-  find_col(c(paste0("^q", q, "$"), paste0("^quad", q, "$")))
-}, integer(1))
+headers <- clean_header(names(net_table))
+
+# Use exact normalized header matching. The NCAA currently labels these
+# columns "Rank", "School", and "Quad 1" through "Quad 4".
+rank_col <- match("rank", headers)
+team_col <- match("school", headers)
+if (is.na(team_col)) team_col <- match("team", headers)
+q_cols <- match(paste0("quad", 1:4), headers)
+
+# Accommodate a source version that abbreviates "Quad" to "Q".
+if (anyNA(q_cols)) {
+  q_fallback <- match(paste0("q", 1:4), headers)
+  q_cols[is.na(q_cols)] <- q_fallback[is.na(q_cols)]
+}
+
 if (is.na(rank_col) || is.na(team_col) || anyNA(q_cols)) {
-  stop("Official NCAA NET table is missing Rank, School, or one or more Quad 1-4 columns. Headers found: ",
-       paste(names(net_table), collapse = ", "), ". Raw HTML cached at ", net_raw_file, ".")
+  stop(
+    "Official NCAA NET table is missing required columns. ",
+    "Original headers: ", paste(names(net_table), collapse = " | "),
+    ". Normalized headers: ", paste(headers, collapse = " | "),
+    ". Required: Rank, School, Quad 1, Quad 2, Quad 3, Quad 4. ",
+    "Raw HTML cached at ", net_raw_file, "."
+  )
 }
 
 net <- tibble(
