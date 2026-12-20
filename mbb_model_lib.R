@@ -347,7 +347,7 @@ read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   raw <- raw[is.finite(raw$Rk), , drop = FALSE]
   raw$Team_raw <- trimws(as.character(raw$Team_raw))
   # Torvik appends a projected seed / First Four marker to some team labels.
-  raw$Team <- sub("\\\\s+(?:[0-9]{1,2}|F4[OI])$", "", raw$Team_raw,
+  raw$Team <- sub("\\s+(?:[0-9]{1,2}|F4[OI])$", "", raw$Team_raw,
                   ignore.case = TRUE, perl = TRUE)
 
   numeric_columns <- c(
@@ -361,7 +361,7 @@ read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   parse_record <- function(x) {
     m <- stringr::str_match(
       as.character(x),
-      "^\\\\s*(\\\\d+)\\\\s*[-–]\\\\s*(\\\\d+)\\\\s*$"
+      "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
     )
     tibble::tibble(
       wins = suppressWarnings(as.numeric(m[, 2])),
