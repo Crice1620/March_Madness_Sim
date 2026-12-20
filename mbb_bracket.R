@@ -71,13 +71,6 @@ if (!all(feature_columns %in% c(
   "Q3_wins", "Q3_losses", "Q3_pct",
   "Q4_wins", "Q4_losses", "Q4_pct"
 ))) stop("Historical model contains an unsupported daily feature."); 
-#
-  "Q1A_wins", "Q1A_losses", "Q1A_pct",
-  "Q1_wins", "Q1_losses", "Q1_pct",
-  "Q2_wins", "Q2_losses", "Q2_pct",
-  "Q3_wins", "Q3_losses", "Q3_pct",
-  "Q4_wins", "Q4_losses", "Q4_pct"
-)
 
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
@@ -629,7 +622,7 @@ if (nrow(standings) < 300L) {
 # use the best NET ranking within that conference as the provisional leader.
 # This is an estimate of AQs until conference tournaments are completed.
 conference_leaders <- standings |>
-  left_join(sheets |> select(team_key, Team, NET, net_efficiency, WAB), by = "team_key") |>
+  left_join(sheets |> select(team_key, Team, NET, WAB), by = "team_key") |>
   group_by(conf) |>
   arrange(
     desc(coalesce(league_win_pct,
@@ -639,7 +632,6 @@ conference_leaders <- standings |>
     desc(conf_wins),
     conf_losses,
     NET,
-    desc(net_efficiency),
     desc(WAB),
     Team,
     .by_group = TRUE
