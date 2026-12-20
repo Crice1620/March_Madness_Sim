@@ -321,11 +321,14 @@ torvik_raw_file <- file.path(
 )
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
-# Fetch the live Torvik Team Sheets once per ET calendar day. The Python
-# Playwright script uses the same browser-based flow that was verified manually.
+# Fetch today's Torvik Team Sheets once per ET calendar day. If the site
+# temporarily blocks the runner, use the newest prior validated daily CSV.
 torvik_fetch_script <- "get_torvik_teamsheets.py"
 force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0")) %in%
   c("1", "true", "yes")
+torvik_snapshot_date <- today_et
+torvik_fetch_failed <- FALSE
+
 if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   if (!file.exists(torvik_fetch_script)) {
     stop("Missing ", torvik_fetch_script,
@@ -333,9 +336,8 @@ if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   }
   python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
   message("Running the Playwright Torvik scraper",
-          if (force_torvik_refresh) " (forced refresh)..." else "...")
-  # GitHub Actions previously verified this exact scraper successfully with
-  # Chromium headless. Keep the daily run on that same working configuration.
+          if (force_torvik_refresh) " (forced refresh)..." else "...",
+          " Retries are enabled.")
   headless_torvik <- tolower(Sys.getenv("TORVIK_HEADLESS", unset = "0")) %in%
     c("1", "true", "yes")
   scraper_args <- c(
@@ -352,23 +354,70 @@ if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   fetch_status <- attr(fetch_output, "status")
   if (is.null(fetch_status)) fetch_status <- 0L
   if (fetch_status != 0L || !file.exists(torvik_raw_file)) {
-    stop(
-      "Playwright could not retrieve today's Torvik Team Sheets. ",
-      "Python output: ", paste(fetch_output, collapse = "\n"),
-      ". Set TORVIK_PYTHON if the Python executable is not on PATH."
+    torvik_fetch_failed <- TRUE
+    message(
+      "Today's Torvik refresh failed after the Python retry attempts. ",
+      "Checking saved daily snapshots. Python output: ",
+      paste(fetch_output, collapse = "\n")
     )
+  } else {
+    message(paste(fetch_output, collapse = "\n"))
   }
-  message(paste(fetch_output, collapse = "\n"))
 } else {
   message("Using today's cached Torvik Team Sheets: ", torvik_raw_file,
           ". Set TORVIK_FORCE_REFRESH=1 to test Playwright again.")
 }
 
+# Never trust an older file merely because it exists: parse and validate each
+# fallback candidate before selecting it. Exclude today's path after a failed
+# forced refresh so an older file cannot masquerade as a fresh retrieval.
+if (torvik_fetch_failed) {
+  prior_files <- list.files(
+    daily_year_dir,
+    pattern = "^torvik_teamsheets_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$",
+    full.names = TRUE
+  )
+  prior_files <- prior_files[prior_files != torvik_raw_file]
+  prior_files <- prior_files[order(basename(prior_files), decreasing = TRUE)]
+  selected_file <- NULL
+  selected_date <- NULL
+  for (candidate in prior_files) {
+    candidate_date <- as.Date(sub(
+      "^torvik_teamsheets_([0-9]{4}-[0-9]{2}-[0-9]{2})\\.csv$", "\\1",
+      basename(candidate)
+    ))
+    candidate_data <- tryCatch(
+      read_torvik_teamsheets(candidate, season_year, candidate_date),
+      error = function(e) NULL
+    )
+    if (!is.null(candidate_data)) {
+      selected_file <- candidate
+      selected_date <- candidate_date
+      break
+    }
+  }
+  if (is.null(selected_file)) {
+    stop(
+      "Today's Torvik retrieval failed and no prior validated daily Team Sheets ",
+      "CSV was available. Python output: ", paste(fetch_output, collapse = "\\n")
+    )
+  }
+  torvik_raw_file <- selected_file
+  torvik_snapshot_date <- selected_date
+  message(
+    "Using last successfully validated Torvik snapshot from ",
+    format(torvik_snapshot_date, "%Y-%m-%d"), ": ", torvik_raw_file
+  )
+} else if (!file.exists(torvik_raw_file)) {
+  stop("Torvik Team Sheets file is missing after retrieval: ", torvik_raw_file)
+}
+
 torvik_sheets <- read_torvik_teamsheets(
-  torvik_raw_file, season_year, today_et
+  torvik_raw_file, season_year, torvik_snapshot_date
 )
 message("Parsed and validated ", nrow(torvik_sheets),
-        " teams from today's Torvik Team Sheets.")
+        " teams from Torvik snapshot dated ",
+        format(torvik_snapshot_date, "%Y-%m-%d"), ".")
 
 # The same Team Sheet supplies NET and all quadrant records. Keep these
 # committee-facing values together rather than mixing sources.
@@ -454,14 +503,15 @@ sheets <- net |>
   mutate(
     team_key = net$team_key,
     tournament_year = season_year,
-    snapshot_date = as.character(today_et),
+    snapshot_date = as.character(torvik_snapshot_date),
     Team = as.character(Team)
   )
 resume <- sheets
 missing_features <- setdiff(feature_columns, names(resume))
 if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
 if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
-snapshot_file <- file.path(daily_year_dir, paste0("resume_", date_tag, ".csv"))
+torvik_date_tag <- format(torvik_snapshot_date, "%Y-%m-%d")
+snapshot_file <- file.path(daily_year_dir, paste0("resume_", torvik_date_tag, ".csv"))
 readr::write_csv(resume, snapshot_file, na = "")
 message("Saved standardized daily resume: ", snapshot_file)
 
@@ -938,7 +988,7 @@ jsonlite::write_json(
     season = season_label,
     season_year = season_year,
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
-    snapshot_date = as.character(today_et),
+    snapshot_date = as.character(torvik_snapshot_date),
     snapshot_file = snapshot_file,
     raw_torvik_file = torvik_raw_file,
         raw_espn_standings_file = standings_raw_file,
@@ -961,7 +1011,8 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Season: ", season_label, " | snapshot: ", date_tag)
+message("Season: ", season_label, " | Torvik snapshot: ", torvik_date_tag,
+        if (torvik_snapshot_date < today_et) " (previous saved snapshot)" else "")
 message("Raw Torvik Team Sheets: ", torvik_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
