@@ -517,18 +517,10 @@ for (i in seq_len(nrow(selection_dates))) {
 
   net <- get_torvik_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
-  hoop_metrics <- get_hoopr_snapshot(yr, sel_date, net)
-
-  # Torvik Team Sheets and NCAA labels include mascots in some years, while
-  # hoopR generally uses school names only. Resolve both against Torvik's
-  # actual team list before attempting joins.
-  # hoopR school names are the canonical join keys. NET/Bracket
-  # sources may include mascots, so resolve both external sources against
-  # the same hoopR-derived key set used by the game metrics.
-  team_directory <- attr(hoop_metrics, "espn_team_directory")
-  if (is.null(team_directory)) stop("ESPN team directory was not retained for ", yr, ".")
-  net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
-  labels$team_key <- resolve_espn_team_keys(labels$label_team, team_directory)
+  # Historical training uses Torvik Team Sheets as the sole predictor source.
+  # NCAA tournament labels are joined using normalized school names only.
+  net$team_key <- team_key(net$Team)
+  labels$team_key <- team_key(labels$label_team)
 
   if (anyNA(net$team_key) || anyNA(labels$team_key) ||
       anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
@@ -539,64 +531,21 @@ for (i in seq_len(nrow(selection_dates))) {
              team_key = labels$team_key) |> filter(is.na(team_key)),
       net |> count(team_key, name = "n") |> filter(!is.na(team_key), n > 1) |>
         left_join(net |> select(Team, team_key), by = "team_key") |>
-        transmute(source = "Bracketologists_DUPLICATE", source_team = Team, team_key),
+        transmute(source = "Torvik_DUPLICATE", source_team = Team, team_key),
       labels |> count(team_key, name = "n") |> filter(!is.na(team_key), n > 1) |>
         left_join(labels |> select(label_team, team_key), by = "team_key") |>
         transmute(source = "NCAA_DUPLICATE", source_team = label_team, team_key)
     ) |>
       mutate(tournament_year = yr, .before = 1)
     resolution_failures[[as.character(yr)]] <- unresolved
-
-    # Accumulate diagnostics and continue so every historical season is checked.
-    problem_names <- unresolved |>
-      filter(source %in% c("Bracketologists", "NCAA",
-                           "Bracketologists_DUPLICATE", "NCAA_DUPLICATE")) |>
-      distinct(source, source_team, team_key)
-
-    debug_rows <- lapply(seq_len(nrow(problem_names)), function(j) {
-      nm <- problem_names$source_team[[j]]
-      cleaned <- tolower(as.character(nm))
-      cleaned <- gsub("&", " and ", cleaned, fixed = TRUE)
-      cleaned <- gsub("[’']", "", cleaned)
-      cleaned <- gsub("[^a-z0-9]+", " ", cleaned)
-      tokens <- strsplit(trimws(gsub("\\s+", " ", cleaned)), " ", fixed = TRUE)[[1]]
-      candidates <- vapply(seq_along(tokens), function(n) {
-        team_key(paste(tokens[seq_len(n)], collapse = " "))
-      }, character(1))
-      tibble(
-        tournament_year = yr,
-        source = problem_names$source[[j]],
-        source_team = nm,
-        candidate_prefix_keys = paste(unique(candidates), collapse = " | ")
-      )
-    }) |>
-      bind_rows()
-
-    resolution_debug_all[[as.character(yr)]] <- debug_rows
-    message("Team-name resolution issues found for ", yr, ":")
-    print(debug_rows)
+    message("Torvik/NCAA team-name resolution issues found for ", yr, ":")
+    print(unresolved, n = Inf)
     next
   }
 
-  # Require exact agreement between the two D-I predictor sources.
-  net_only <- anti_join(net, hoop_metrics, by = "team_key") |>
-    transmute(tournament_year = yr, source = "Torvik Team Sheets", source_team = Team, team_key)
-  hoopr_only <- anti_join(hoop_metrics, net, by = "team_key") |>
-    transmute(tournament_year = yr, source = "hoopR", source_team = team_key, team_key)
-  unmatched <- bind_rows(net_only, hoopr_only)
-
-  if (nrow(unmatched)) {
-    unmatched_rows[[as.character(yr)]] <- unmatched
-    join_failures[[as.character(yr)]] <- unmatched
-    message("Torvik/hoopR join issues found for ", yr, ":")
-    print(unmatched, n = Inf)
-    next
-  }
-
-  # Team crosswalk records exact source spellings after normalized matching.
+  # Crosswalk now contains only the Torvik school and NCAA tournament label.
   crosswalk_rows[[as.character(yr)]] <- net |>
     select(tournament_year, net_team = Team, team_key) |>
-    left_join(hoop_metrics |> select(team_key), by = "team_key") |>
     left_join(labels |> select(team_key, label_team, seed), by = "team_key")
 
   merged <- net |>
@@ -606,11 +555,6 @@ for (i in seq_len(nrow(selection_dates))) {
       Q1A_wins, Q1A_losses, Q1A_pct,
       Q1_wins, Q1_losses, Q2_wins, Q2_losses,
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
-    ) |>
-    inner_join(
-      hoop_metrics |> select(team_key, net_efficiency, sos_proxy,
-                              last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
-      by = "team_key"
     ) |>
     left_join(
       labels |> select(tournament_year, team_key, seed, selected),
@@ -630,8 +574,8 @@ for (i in seq_len(nrow(selection_dates))) {
     ) |>
     arrange(NET)
 
-  if (nrow(merged) != nrow(net) || nrow(merged) != nrow(hoop_metrics)) {
-    stop("Merged row count does not match both predictor sources for ", yr, ".")
+  if (nrow(merged) != nrow(net)) {
+    stop("Merged row count does not match Torvik Team Sheets for ", yr, ".")
   }
   expected_tournament_teams <- if (as.integer(yr) >= 2027L) 76L else 68L
   if (sum(merged$selected) != expected_tournament_teams ||
@@ -901,7 +845,7 @@ models <- list(
   selection_training_rows = nrow(historical_scaled),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = TRUE,
-  source_version = "Historical Torvik Team Sheets (KPI, SOR, WAB, BPI, KP, TRK, averages, and quadrant records) + game-derived efficiency diagnostics from hoopR"
+  source_version = "Historical Torvik Team Sheets only (ratings, averages, and quadrant records)"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
