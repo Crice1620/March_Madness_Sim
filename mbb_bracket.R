@@ -334,11 +334,18 @@ if (force_torvik_refresh || !file.exists(torvik_raw_file)) {
   python_cmd <- Sys.getenv("TORVIK_PYTHON", unset = "python")
   message("Running the Playwright Torvik scraper",
           if (force_torvik_refresh) " (forced refresh)..." else "...")
-  scraper_args <- c(shQuote(torvik_fetch_script), "--output", shQuote(torvik_raw_file))
-  use_xvfb <- tolower(Sys.getenv("TORVIK_XVFB", unset = "0")) %in% c("1", "true", "yes")
+  # GitHub Actions previously verified this exact scraper successfully with
+  # Chromium headless. Keep the daily run on that same working configuration.
+  headless_torvik <- tolower(Sys.getenv("TORVIK_HEADLESS", unset = "0")) %in%
+    c("1", "true", "yes")
+  scraper_args <- c(
+    shQuote(torvik_fetch_script),
+    if (headless_torvik) "--headless",
+    "--output", shQuote(torvik_raw_file)
+  )
   fetch_output <- suppressWarnings(system2(
-    if (use_xvfb) "xvfb-run" else python_cmd,
-    args = if (use_xvfb) c("-a", shQuote(python_cmd), scraper_args) else scraper_args,
+    python_cmd,
+    args = scraper_args,
     stdout = TRUE,
     stderr = TRUE
   ))
