@@ -16,7 +16,7 @@ source("mbb_model_lib.R")
 options(stringsAsFactors = FALSE)
 
 packages <- c("dplyr", "readr", "stringr", "tibble", "jsonlite",
-              "httr2", "rvest", "hoopR")
+              "httr2", "rvest")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) {
   options(repos = c(CRAN = "https://cloud.r-project.org"))
