@@ -245,6 +245,9 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   force_alias_by_row_text("N.C. A&T", c("aggie", "north carolina"))
   force_alias_by_row_text("Southeastern La.", c("louisiana", "lion"))
   force_alias_by_row_text("Ark.-Pine Bluff", c("pine bluff", "lion"))
+  force_alias_by_row_text("Middle Tenn.", c("middle tennessee", "blue raider"))
+  force_alias_by_row_text("Southeast Mo. St.", c("southeast missouri", "redhawk"))
+  force_alias_by_row_text("Alcorn", c("alcorn", "brave"))
 
   # NCAA NET uses compact school abbreviations that differ from ESPN's
   # directory labels. Resolve these against the full directory text, requiring
@@ -481,7 +484,20 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
     # this season's D-I NET snapshot for the historical predictor join.
     dplyr::filter(team_key %in% net_snapshot$team_key)
 
-  missing_metric_keys <- setdiff(net_snapshot$team_key, result$team_key)
+  unresolved_net <- net_snapshot[is.na(net_snapshot$team_key) |
+    !nzchar(net_snapshot$team_key), , drop = FALSE]
+  missing_metric_keys <- setdiff(
+    net_snapshot$team_key[!is.na(net_snapshot$team_key) &
+      nzchar(net_snapshot$team_key)],
+    result$team_key
+  )
+  if (nrow(unresolved_net)) {
+    stop(
+      "Could not resolve these NCAA NET schools to the ESPN directory: ",
+      paste(unresolved_net$Team, collapse = "; "),
+      ". Add a verified directory alias before calculating metrics."
+    )
+  }
   if (length(missing_metric_keys)) {
     directory_names <- directory |>
       dplyr::left_join(
