@@ -703,7 +703,7 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
 
 # Read PEARatings' live D-I Team Sheets page and normalize it to the same
 # feature schema used by the historical Torvik snapshots.
-# PEARRatings reports ordinal ranks (1 = best), so WAB is negated here to
+# PEARatings reports ordinal ranks (1 = best), so WAB is negated here to
 # preserve the model's existing convention that larger WAB values are better.
 read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   if (!file.exists(path)) {
@@ -727,7 +727,7 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
     all(needed_headers %in% x)
   }, logical(1)))
   if (!length(header_rows)) {
-    stop("Could not locate the PEARRatings Team Sheets table header in: ", path)
+    stop("Could not locate the PEARatings Team Sheets table header in: ", path)
   }
   header_idx <- header_rows[[1]]
 
@@ -764,22 +764,22 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
 
   source <- dplyr::bind_rows(parsed_rows)
   if (nrow(source) < 300L || nrow(source) > 400L) {
-    stop("PEARRatings Team Sheets returned ", nrow(source),
+    stop("PEARatings Team Sheets returned ", nrow(source),
          " teams; expected 300-400.")
   }
   if (anyNA(source$Team) || any(!nzchar(source$Team)) ||
       anyDuplicated(source$Team)) {
-    stop("PEARRatings Team Sheets contains blank or duplicate team names.")
+    stop("PEARatings Team Sheets contains blank or duplicate team names.")
   }
 
   numeric_cols <- c("NET", "WAB_rank", "SOR", "KPI", "BT", "KP", "BPI", "TSR")
   if (anyNA(source[, numeric_cols, drop = FALSE])) {
     bad <- source$Team[!stats::complete.cases(source[, numeric_cols, drop = FALSE])]
-    stop("PEARRatings metrics contain missing/non-numeric ranks for: ",
+    stop("PEARatings metrics contain missing/non-numeric ranks for: ",
          paste(head(bad, 15), collapse = ", "))
   }
   if (anyDuplicated(source$NET)) {
-    stop("PEARRatings Team Sheets contains duplicate NET ranks.")
+    stop("PEARatings Team Sheets contains duplicate NET ranks.")
   }
 
   parse_record <- function(x) {
@@ -802,7 +802,7 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
     q3$wins, q3$losses, q4$wins, q4$losses
   )
   if (anyNA(quad_values)) {
-    stop("PEARRatings Q1-Q4 records contain invalid values.")
+    stop("PEARatings Q1-Q4 records contain invalid values.")
   }
 
   # Recompute both averages from their component ranks. PCR is intentionally
@@ -855,7 +855,7 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
     "Quality_Avg", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses",
     "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"
   )])) {
-    stop("PEARRatings Team Sheets failed standardized feature validation.")
+    stop("PEARatings Team Sheets failed standardized feature validation.")
   }
   out
 }
