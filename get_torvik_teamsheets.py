@@ -23,13 +23,12 @@ RETRY_DELAYS_SECONDS = (15, 30, 60)
 
 
 def fetch_data(headless: bool, output_path: Path) -> tuple[str, str]:
-    """Fetch both source files in one fresh headed/headless browser context."""
+    """Fetch the CSV and quad JSON directly; do not visit the PHP page."""
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=headless,
             args=["--disable-blink-features=AutomationControlled"],
         )
-        page = None
         try:
             context = browser.new_context(
                 user_agent=(
@@ -38,62 +37,26 @@ def fetch_data(headless: bool, output_path: Path) -> tuple[str, str]:
                     "Chrome/131.0.0.0 Safari/537.36"
                 )
             )
-            page = context.new_page()
-            page.goto("https://barttorvik.com/teamsheets.php",
-                      wait_until="domcontentloaded", timeout=60000)
 
+            # Request both downloadable resources directly. No navigation to
+            # teamsheets.php and no dependency on its HTML page.
             csv_response = context.request.get(CSV_URL, timeout=60000)
             if not csv_response.ok:
                 raise RuntimeError(
                     f"Team Sheets CSV request returned HTTP {csv_response.status}"
                 )
+
             json_response = context.request.get(QUAD_URL, timeout=60000)
             if not json_response.ok:
                 raise RuntimeError(
                     f"Quad JSON request returned HTTP {json_response.status}"
                 )
 
-            csv_text = (awaitable_bytes(csv_response.body())).decode(
-                "latin-1", errors="replace"
-            )
-            json_text = (awaitable_bytes(json_response.body())).decode(
-                "utf-8-sig", errors="replace"
-            )
+            csv_text = csv_response.body().decode("latin-1", errors="replace")
+            json_text = json_response.body().decode("utf-8-sig", errors="replace")
             return csv_text, json_text
-        except Exception as exc:
-            diagnostic_html = output_path.with_suffix(".page.html")
-            diagnostic_png = output_path.with_suffix(".page.png")
-            if page is not None:
-                try:
-                    diagnostic_html.write_text(page.content(), encoding="utf-8")
-                except Exception:
-                    diagnostic_html = None
-                try:
-                    page.screenshot(path=str(diagnostic_png), full_page=True)
-                except Exception:
-                    diagnostic_png = None
-                try:
-                    body_text = page.locator("body").inner_text(timeout=5000)[:4000]
-                except Exception:
-                    body_text = "<page body unavailable>"
-                page_url, page_title = page.url, page.title()
-            else:
-                diagnostic_html = None
-                diagnostic_png = None
-                body_text = "<browser page could not be created>"
-                page_url, page_title = "https://barttorvik.com/teamsheets.php", "<unavailable>"
-            diagnostic = (
-                f"URL={page_url!r} TITLE={page_title!r} BODY={body_text!r} "
-                f"HTML={diagnostic_html} SCREENSHOT={diagnostic_png}"
-            )
-            raise RuntimeError(f"{exc}; TORVIK_PAGE_DIAGNOSTIC {diagnostic}") from exc
         finally:
             browser.close()
-
-
-def awaitable_bytes(value: bytes) -> bytes:
-    """Keep response-body conversion explicit and easy to diagnose."""
-    return value
 
 
 def parse_and_validate(csv_text: str, json_text: str) -> pd.DataFrame:
