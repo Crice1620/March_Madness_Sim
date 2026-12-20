@@ -1017,11 +1017,11 @@ jsonlite::write_json(
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(pearatings_snapshot_date),
     snapshot_file = snapshot_file,
-    raw_torvik_file = torvik_raw_file,
+    raw_pearatings_file = pear_source_file,
         raw_espn_standings_file = standings_raw_file,
-    source = "Daily Bart PEARatings Team Sheets retrieved with Playwright; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
+    source = "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
-    automatic_qualifier_method = "Best available conference record, then Torvik NET/WAB; this is a projection, not a confirmed AQ.",
+    automatic_qualifier_method = "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
@@ -1040,7 +1040,7 @@ message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | PEARRatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
-message("Raw PEARatings Team Sheets: ", torvik_raw_file)
+message("Raw PEARatings Team Sheets: ", pear_source_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
