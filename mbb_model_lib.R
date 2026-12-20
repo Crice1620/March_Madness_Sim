@@ -325,7 +325,7 @@ read_torvik_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
   }
 
   raw <- read_source(0L)
-  if (is.null(raw) || !tolower(trimws(names(raw)[[1]])) %in% c("rk", "")) {
+  if (is.null(raw) || tolower(trimws(names(raw)[[1]])) != "rk") {
     raw <- read_source(1L)
   }
   if (is.null(raw)) {
