@@ -399,7 +399,7 @@ if (torvik_fetch_failed) {
   if (is.null(selected_file)) {
     stop(
       "Today's Torvik retrieval failed and no prior validated daily Team Sheets ",
-      "CSV was available. Python output: ", paste(fetch_output, collapse = "\\n")
+      "CSV was available. Python output: ", paste(fetch_output, collapse = "\n")
     )
   }
   torvik_raw_file <- selected_file
