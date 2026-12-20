@@ -1,8 +1,6 @@
 source("mbb_model_lib.R")
-# Daily NCAA bracketology using the same sources as historical training.
-# The official NCAA NET page supplies NET rankings and Q1-Q4 records; hoopR
-# game-level box scores supply opponent-adjusted efficiency and game-derived
-# résumé metrics. Both quadrant counts AND win percentages are included.
+# Daily NCAA bracketology using the same Torvik Team Sheets features as historical training.
+# ESPN is used only for conference membership, standings, and team-logo lookup.
 
 options(stringsAsFactors = FALSE)
 
@@ -57,20 +55,34 @@ if (!file.exists(model_file)) {
   stop("New-source model file not found. Run historical_bracketology.R first: ", model_file)
 }
 models <- readRDS(model_file)
-feature_columns <- c(
-  "NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg",
+feature_columns <- models$feature_columns
+seed_feature_columns <- models$seed_feature_columns
+if (is.null(feature_columns) || is.null(seed_feature_columns) ||
+    !"WAB" %in% feature_columns) {
+  stop("Historical model is missing the expected Torvik feature schema including WAB. Rerun historical_bracketology.R.")
+}
+# Model feature definitions are loaded from the trained artifact so training
+# and daily prediction cannot silently drift apart.
+if (!all(feature_columns %in% c(
+  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
+  "Q1A_wins", "Q1A_losses", "Q1A_pct",
+  "Q1_wins", "Q1_losses", "Q1_pct",
+  "Q2_wins", "Q2_losses", "Q2_pct",
+  "Q3_wins", "Q3_losses", "Q3_pct",
+  "Q4_wins", "Q4_losses", "Q4_pct"
+))) stop("Historical model contains an unsupported daily feature."); 
+#
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
   "Q3_wins", "Q3_losses", "Q3_pct",
   "Q4_wins", "Q4_losses", "Q4_pct"
 )
-seed_feature_columns <- feature_columns
 
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg", "sos_proxy", "margin_sd",
+  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
                        "Q1A_losses", "Q1_losses", "Q2_losses",
                        "Q3_losses", "Q4_losses")
   out <- data
@@ -90,11 +102,11 @@ rank_model_features <- function(data, features) {
 
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
-  stop("Historical model feature schema does not match the 24-feature daily schema. Rerun historical_bracketology.R.")
+  stop("Historical model feature schema does not match its embedded daily schema. Rerun historical_bracketology.R.")
 }
 if (is.null(models$scaler) ||
     !identical(models$scaler$features, feature_columns)) {
-  stop("Historical model is missing the matching 26-feature scaler. Rerun historical_bracketology.R.")
+  stop("Historical model is missing the matching feature scaler. Rerun historical_bracketology.R.")
 }
 model_meta <- if (file.exists(meta_file)) {
   jsonlite::read_json(meta_file, simplifyVector = TRUE)
@@ -314,7 +326,6 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
 torvik_raw_file <- file.path(
   daily_year_dir, paste0("torvik_teamsheets_", date_tag, ".csv")
 )
-hoopr_raw_file <- file.path(daily_year_dir, paste0("hoopr_team_box_", season_year, "_", date_tag, ".rds"))
 standings_raw_file <- file.path(daily_year_dir, paste0("espn_standings_", date_tag, ".json"))
 
 # Fetch the live Torvik Team Sheets once per ET calendar day. The Python
@@ -363,26 +374,17 @@ net <- torvik_sheets
 
 
 
-if (file.exists(hoopr_raw_file)) {
-  message("Using cached daily hoopR team-box data: ", hoopr_raw_file)
-  team_box <- readRDS(hoopr_raw_file)
-} else {
-  message("Downloading hoopR team-box data for ", season_year, "...")
-  team_box <- hoopR::load_mbb_team_box(seasons = as.integer(season_year))
-  if (is.null(team_box) || !nrow(team_box)) stop("hoopR returned no team-box rows.")
-  saveRDS(team_box, hoopr_raw_file)
-}
 team_directory_file <- file.path(
   daily_year_dir, paste0("hoopr_team_directory_", season_year, ".rds")
 )
 if (file.exists(team_directory_file)) {
-  message("Using cached hoopR ESPN team directory: ", team_directory_file)
+  message("Using cached ESPN team directory: ", team_directory_file)
   team_directory <- readRDS(team_directory_file)
 } else {
-  message("Downloading hoopR ESPN team directory for ", season_year, "...")
+  message("Downloading ESPN team directory for conference/logo crosswalk...")
   team_directory <- hoopR::espn_mbb_teams(year = as.integer(season_year))
   if (is.null(team_directory) || !nrow(team_directory)) {
-    stop("hoopR returned no ESPN team directory.")
+    stop("Could not retrieve the ESPN team directory.")
   }
   saveRDS(team_directory, team_directory_file)
 }
@@ -394,13 +396,6 @@ resolve_team_keys <- function(team_names, canonical_keys) {
     hits <- which(candidates %in% canonical_keys)
     if (!length(hits)) NA_character_ else candidates[[max(hits)]]
   }, character(1))
-}
-hoop_metrics <- bracketology_team_metrics(
-  team_box, team_directory, net, net_snapshot_date
-)
-if (nrow(hoop_metrics) < 300L || anyNA(hoop_metrics$team_key) ||
-    anyDuplicated(hoop_metrics$team_key)) {
-  stop("hoopR-derived metrics failed current team matching.")
 }
 net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
 
@@ -453,23 +448,13 @@ if (length(unmatched_net) || length(duplicate_net)) {
     ". The raw NCAA and ESPN directory snapshots are cached."
   )
 }
-net_only <- anti_join(net, hoop_metrics, by = "team_key")
-hoopr_only <- anti_join(hoop_metrics, net, by = "team_key")
-if (nrow(net_only) || nrow(hoopr_only)) {
-  stop("Current NET/hoopR team lists do not match. NET-only: ",
-       paste(head(net_only$Team, 15), collapse = "; "),
-       " | hoopR-only keys: ", paste(head(hoopr_only$team_key, 15), collapse = "; "))
-}
 sheets <- net |>
-  inner_join(
-    hoop_metrics |>
-      select(team_key, net_efficiency, sos_proxy,
-             last10_net_eff, last10_win_pct, close_win_pct, margin_sd),
-    by = "team_key"
-  ) |>
-  mutate(tournament_year = season_year,
-         snapshot_date = as.character(today_et),
-         Team = as.character(Team))
+  mutate(
+    team_key = net$team_key,
+    tournament_year = season_year,
+    snapshot_date = as.character(today_et),
+    Team = as.character(Team)
+  )
 resume <- sheets
 missing_features <- setdiff(feature_columns, names(resume))
 if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
@@ -903,8 +888,7 @@ field <- field |>
     aq_status = ifelse(bid_type == "Automatic",
       "Projected conference leader (not yet confirmed)",
       "At-large projection"),
-    conf, conf_wins, conf_losses, NET, net_efficiency, sos_proxy, WAB,
-    last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
+    conf, conf_wins, conf_losses, NET, KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
     logo, team_logo, season_year, season
@@ -933,8 +917,7 @@ bubble <- ratings |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
     team, status, selection_probability, predicted_seed, conf,
-    NET, KPI, SOR, Resume_Avg, BPI, KP, TRK, Quality_Avg, net_efficiency, sos_proxy, WAB, logo, team_logo,
-    last10_net_eff, last10_win_pct, close_win_pct, margin_sd,
+    NET, KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg, logo, team_logo,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
   )
@@ -957,11 +940,10 @@ jsonlite::write_json(
     snapshot_date = as.character(today_et),
     snapshot_file = snapshot_file,
     raw_torvik_file = torvik_raw_file,
-    raw_hoopr_file = hoopr_raw_file,
-    raw_espn_standings_file = standings_raw_file,
-    source = "Daily Bart Torvik Team Sheets retrieved with Playwright + hoopR ESPN team box scores for adjusted efficiency/SOS diagnostics; ESPN Division I conference standings for conference membership and provisional AQ leaders",
+        raw_espn_standings_file = standings_raw_file,
+    source = "Daily Bart Torvik Team Sheets retrieved with Playwright; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
-    automatic_qualifier_method = "Best available conference record, with game-derived efficiency and résumé tie-breakers; this is a projection, not a confirmed AQ.",
+    automatic_qualifier_method = "Best available conference record, then Torvik NET/WAB; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
@@ -980,7 +962,6 @@ message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | snapshot: ", date_tag)
 message("Raw Torvik Team Sheets: ", torvik_raw_file)
-message("Raw hoopR team-box data: ", hoopr_raw_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
