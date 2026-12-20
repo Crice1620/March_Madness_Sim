@@ -716,7 +716,8 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
     rvest::html_elements(row, "th, td")
   })
   row_text <- lapply(row_cells, function(cells) {
-    vapply(cells, rvest::html_text2, character(1), trim = TRUE)
+    vapply(cells, function(cell) trimws(rvest::html_text2(cell)),
+           character(1))
   })
 
   needed_headers <- c(
