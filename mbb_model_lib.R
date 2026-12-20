@@ -699,3 +699,163 @@ bracketology_team_metrics <- function(team_box, team_directory, net_snapshot, as
   attr(result, "espn_team_directory") <- team_directory
   result
 }
+
+
+# Read PEARatings' live D-I Team Sheets page and normalize it to the same
+# feature schema used by the historical Torvik snapshots.
+# PEARRatings reports ordinal ranks (1 = best), so WAB is negated here to
+# preserve the model's existing convention that larger WAB values are better.
+read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA) {
+  if (!file.exists(path)) {
+    stop("PEARatings Team Sheets HTML not found: ", path, call. = FALSE)
+  }
+
+  doc <- rvest::read_html(path)
+  rows <- rvest::html_elements(doc, "tr")
+  row_cells <- lapply(rows, function(row) {
+    rvest::html_elements(row, "th, td")
+  })
+  row_text <- lapply(row_cells, function(cells) {
+    vapply(cells, rvest::html_text2, character(1), trim = TRUE)
+  })
+
+  needed_headers <- c(
+    "Team", "Record", "NET", "WAB", "SOR", "KPI", "PCR",
+    "BT", "KP", "BPI", "TSR", "Q1", "Q2", "Q3", "Q4"
+  )
+  header_rows <- which(vapply(row_text, function(x) {
+    all(needed_headers %in% x)
+  }, logical(1)))
+  if (!length(header_rows)) {
+    stop("Could not locate the PEARRatings Team Sheets table header in: ", path)
+  }
+  header_idx <- header_rows[[1]]
+
+  parsed_rows <- list()
+  for (i in seq.int(header_idx + 1L, length(rows))) {
+    cells <- row_cells[[i]]
+    if (length(cells) != 18L) next
+    values <- row_text[[i]]
+
+    team_link <- rvest::html_element(cells[[2]], "a")
+    team_name <- if (inherits(team_link, "xml_missing")) {
+      trimws(values[[2]])
+    } else {
+      trimws(rvest::html_text2(team_link))
+    }
+    if (is.na(team_name) || !nzchar(team_name)) next
+
+    parsed_rows[[length(parsed_rows) + 1L]] <- tibble::tibble(
+      Team = team_name,
+      NET = suppressWarnings(as.numeric(values[[4]])),
+      WAB_rank = suppressWarnings(as.numeric(values[[5]])),
+      SOR = suppressWarnings(as.numeric(values[[6]])),
+      KPI = suppressWarnings(as.numeric(values[[7]])),
+      BT = suppressWarnings(as.numeric(values[[10]])),
+      KP = suppressWarnings(as.numeric(values[[11]])),
+      BPI = suppressWarnings(as.numeric(values[[12]])),
+      TSR = suppressWarnings(as.numeric(values[[13]])),
+      Q1_record = values[[15]],
+      Q2_record = values[[16]],
+      Q3_record = values[[17]],
+      Q4_record = values[[18]]
+    )
+  }
+
+  source <- dplyr::bind_rows(parsed_rows)
+  if (nrow(source) < 300L || nrow(source) > 400L) {
+    stop("PEARRatings Team Sheets returned ", nrow(source),
+         " teams; expected 300-400.")
+  }
+  if (anyNA(source$Team) || any(!nzchar(source$Team)) ||
+      anyDuplicated(source$Team)) {
+    stop("PEARRatings Team Sheets contains blank or duplicate team names.")
+  }
+
+  numeric_cols <- c("NET", "WAB_rank", "SOR", "KPI", "BT", "KP", "BPI", "TSR")
+  if (anyNA(source[, numeric_cols, drop = FALSE])) {
+    bad <- source$Team[!stats::complete.cases(source[, numeric_cols, drop = FALSE])]
+    stop("PEARRatings metrics contain missing/non-numeric ranks for: ",
+         paste(head(bad, 15), collapse = ", "))
+  }
+  if (anyDuplicated(source$NET)) {
+    stop("PEARRatings Team Sheets contains duplicate NET ranks.")
+  }
+
+  parse_record <- function(x) {
+    m <- stringr::str_match(
+      as.character(x),
+      "^\\s*(\\d+)\\s*[-–]\\s*(\\d+)\\s*$"
+    )
+    tibble::tibble(
+      wins = suppressWarnings(as.numeric(m[, 2])),
+      losses = suppressWarnings(as.numeric(m[, 3]))
+    )
+  }
+
+  q1 <- parse_record(source$Q1_record)
+  q2 <- parse_record(source$Q2_record)
+  q3 <- parse_record(source$Q3_record)
+  q4 <- parse_record(source$Q4_record)
+  quad_values <- cbind(
+    q1$wins, q1$losses, q2$wins, q2$losses,
+    q3$wins, q3$losses, q4$wins, q4$losses
+  )
+  if (anyNA(quad_values)) {
+    stop("PEARRatings Q1-Q4 records contain invalid values.")
+  }
+
+  # Recompute both averages from their component ranks. PCR is intentionally
+  # excluded from the résumé average.
+  out <- tibble::tibble(
+    tournament_year = as.integer(tournament_year),
+    snapshot_date = as.Date(snapshot_date),
+    Rk = source$NET,
+    Team = source$Team,
+    NET = source$NET,
+    KPI = source$KPI,
+    SOR = source$SOR,
+    WAB = -source$WAB_rank,
+    WAB_source_rank = source$WAB_rank,
+    Resume_Avg = rowMeans(cbind(
+      source$NET, source$WAB_rank, source$SOR, source$KPI
+    )),
+    BPI = source$BPI,
+    KP = source$KP,
+    TRK = source$BT,
+    Quality_Avg = rowMeans(cbind(
+      source$BT, source$KP, source$BPI, source$TSR
+    )),
+    Q1A_wins = NA_real_,
+    Q1A_losses = NA_real_,
+    Q1A_pct = NA_real_,
+    Q1_wins = q1$wins,
+    Q1_losses = q1$losses,
+    Q1_pct = ifelse(q1$wins + q1$losses > 0,
+                    q1$wins / (q1$wins + q1$losses), 0),
+    Q2_wins = q2$wins,
+    Q2_losses = q2$losses,
+    Q2_pct = ifelse(q2$wins + q2$losses > 0,
+                    q2$wins / (q2$wins + q2$losses), 0),
+    Q3_wins = q3$wins,
+    Q3_losses = q3$losses,
+    Q3_pct = ifelse(q3$wins + q3$losses > 0,
+                    q3$wins / (q3$wins + q3$losses), 0),
+    Q4_wins = q4$wins,
+    Q4_losses = q4$losses,
+    Q4_pct = ifelse(q4$wins + q4$losses > 0,
+                    q4$wins / (q4$wins + q4$losses), 0),
+    Q1Q2_wins = q1$wins + q2$wins,
+    Q1Q2_losses = q1$losses + q2$losses,
+    source = "PEARatings"
+  )
+
+  if (anyNA(out[, c(
+    "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK",
+    "Quality_Avg", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses",
+    "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"
+  )])) {
+    stop("PEARRatings Team Sheets failed standardized feature validation.")
+  }
+  out
+}
