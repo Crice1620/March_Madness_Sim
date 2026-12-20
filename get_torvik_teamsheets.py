@@ -65,12 +65,14 @@ def main() -> None:
                     page.screenshot(path=str(diagnostic_png), full_page=True)
                 except Exception:
                     diagnostic_png = None
-                body_text = page.locator("body").inner_text(timeout=5000)[:2000]
-                raise RuntimeError(
-                    f"Torvik table did not load. URL={page.url!r}; "
-                    f"title={page.title()!r}; body={body_text!r}; "
-                    f"HTML diagnostic={diagnostic_html}; screenshot={diagnostic_png}"
-                ) from exc
+                body_text = page.locator("body").inner_text(timeout=5000)[:4000]
+                diagnostic = (
+                    f"TORVIK_PAGE_DIAGNOSTIC URL={page.url!r} "
+                    f"TITLE={page.title()!r} BODY={body_text!r} "
+                    f"HTML={diagnostic_html} SCREENSHOT={diagnostic_png}"
+                )
+                print(diagnostic, flush=True)
+                raise RuntimeError(diagnostic) from exc
             html = page.content()
         finally:
             browser.close()
