@@ -25,7 +25,7 @@ def main() -> None:
         "--headless",
         action="store_true",
         default=os.getenv("TORVIK_HEADLESS", "0").lower() in {"1", "true", "yes"},
-        help="Run Chromium headless (default: headed, matching the verified manual flow)",
+        help="Run Chromium headless (enabled in GitHub Actions for a controlled runner test)",
     )
     args = parser.parse_args()
 
