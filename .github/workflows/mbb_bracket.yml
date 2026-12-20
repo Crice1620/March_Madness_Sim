@@ -1,8 +1,6 @@
 name: Bracketology - Daily Update
 
-on:
-  schedule:
-    - cron: "0 8 * * *" # 3:00 AM Eastern during standard time
+on: # 3:00 AM Eastern during standard time
   workflow_dispatch:
 
 permissions:
