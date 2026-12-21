@@ -722,12 +722,11 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
   }
   header_idx <- which(vapply(row_text, function(x) {
     h <- normalize_header(x)
+    # PEARatings currently labels both averages simply "AVG"; identify the
+    # actual header by its stable metric names and Q1-Q4 labels.
     required <- c("team", "record", "net", "wab", "sor", "kpi", "pcr",
-                  "bt", "kp", "bpi", "tsr")
-    all(required %in% h) &&
-      (all(c("q1", "q2", "q3", "q4") %in% h) ||
-         sum(h == "avg") >= 2L ||
-         all(normalize_header(c("Resume_AVG", "Quality_Avg", "Quads")) %in% h))
+                  "bt", "kp", "bpi", "tsr", "q1", "q2", "q3", "q4")
+    all(required %in% h)
   }, logical(1)))
   if (!length(header_idx)) {
     stop("Could not locate the PEARatings Team Sheets table header in: ", path)
