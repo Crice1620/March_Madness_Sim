@@ -1095,167 +1095,292 @@ if (nrow(regional_hosts) != 4L ||
   )
 }
 
-# Build a permanent Division I campus-coordinate lookup from NCES EDGE.
-# The source is downloaded once; the matched team_locations.csv is then read
-# locally on every daily run. No CBBD key or geocoding service is required.
-team_locations_file <- file.path(base_dir, "team_locations.csv")
-nces_raw_dir <- file.path(base_dir, "raw")
-dir.create(nces_raw_dir, recursive = TRUE, showWarnings = FALSE)
-nces_source_file <- file.path(nces_raw_dir, "nces_postsecondary_locations_2024_25.csv")
-nces_source_url <- paste0(
-  "https://data-nces.opendata.arcgis.com/api/download/v1/items/",
-  "c09067e617894cbca0798c53967c795b/csv?layers=0"
+# Build a team-to-home-venue lookup from hoopR's ESPN data.
+# ESPN's venue endpoint supplies venue IDs, names, cities, and states. The
+# season schedule connects each ESPN team ID to its home venue ID.
+team_venue_schedule_file <- file.path(
+  daily_year_dir, paste0("hoopr_mbb_schedule_", season_year, ".rds")
 )
-
-if (!file.exists(team_locations_file)) {
-  download_cached(
-    nces_source_url, nces_source_file,
-    "NCES EDGE postsecondary campus locations", 100000L
-  )
-  nces_raw <- readr::read_csv(
-    nces_source_file, show_col_types = FALSE, name_repair = "unique"
-  )
-  nces_names <- names(nces_raw)
-  name_col <- nces_names[match(TRUE, tolower(nces_names) %in%
-    c("name", "instnm", "institution_name", "institution name"))]
-  lat_col <- nces_names[match(TRUE, tolower(nces_names) %in%
-    c("lat", "latitude"))]
-  lon_col <- nces_names[match(TRUE, tolower(nces_names) %in%
-    c("lon", "long", "longitude"))]
-  if (anyNA(c(name_col, lat_col, lon_col))) {
-    stop(
-      "Could not identify institution-name/latitude/longitude columns in the NCES file. ",
-      "Columns found: ", paste(nces_names, collapse = ", ")
-    )
-  }
-
-  nces_locations <- nces_raw |>
-    transmute(
-      nces_name = as.character(.data[[name_col]]),
-      latitude = suppressWarnings(as.numeric(.data[[lat_col]])),
-      longitude = suppressWarnings(as.numeric(.data[[lon_col]]))
-    ) |>
-    filter(
-      !is.na(nces_name), nzchar(nces_name),
-      is.finite(latitude), is.finite(longitude)
-    ) |>
-    mutate(
-      nces_full_key = tolower(nces_name),
-      nces_full_key = gsub("&", " and ", nces_full_key, fixed = TRUE),
-      nces_full_key = gsub("[^a-z0-9]+", " ", nces_full_key),
-      nces_full_key = trimws(gsub("\\s+", " ", nces_full_key)),
-      nces_acronym = vapply(strsplit(nces_full_key, " ", fixed = TRUE), function(z) {
-        z <- z[nzchar(z) & !z %in% c("of", "the", "at", "and")]
-        if (!length(z)) "" else paste0(substr(z, 1L, 1L), collapse = "")
-      }, character(1)),
-      nces_key = sub("^the ", "", nces_full_key),
-      nces_key = sub("^(university|college) of ", "", nces_key),
-      nces_key = gsub("\\b(university|college|the|of)\\b", " ", nces_key),
-      nces_key = trimws(gsub("\\s+", " ", nces_key))
-    ) |>
-    distinct(nces_name, .keep_all = TRUE)
-
-  # ESPN's short_display_name is preferred because display_name often appends
-  # a mascot. Abbreviations provide an additional candidate for acronym-based
-  # institution names (e.g. UCLA).
-  directory_candidates <- lapply(seq_len(nrow(team_directory)), function(i) {
-    row <- team_directory[i, , drop = FALSE]
-    candidate_columns <- intersect(
-      c("short_display_name", "location", "display_name", "abbreviation"),
-      names(row)
-    )
-    candidates <- unique(na.omit(as.character(unlist(row[1, candidate_columns, drop = FALSE]))))
-    candidates <- candidates[nzchar(candidates)]
-    tibble(
-      team_id = as.character(row$team_id[[1]]),
-      display_name = as.character(row$display_name[[1]]),
-      candidate = candidates
-    )
-  }) |>
-    bind_rows() |>
-    mutate(
-      candidate_key = tolower(candidate),
-      candidate_key = gsub("&", " and ", candidate_key, fixed = TRUE),
-      candidate_key = gsub("[^a-z0-9]+", " ", candidate_key),
-      candidate_key = trimws(gsub("\\s+", " ", candidate_key)),
-      candidate_key = sub("^the ", "", candidate_key),
-      candidate_key = sub("^(university|college) of ", "", candidate_key),
-      candidate_key = gsub("\\b(university|college|the|of)\\b", " ", candidate_key),
-      candidate_key = trimws(gsub("\\s+", " ", candidate_key))
-    ) |>
-    filter(nzchar(candidate_key)) |>
-    distinct(team_id, candidate_key, .keep_all = TRUE)
-
-  # Match on an exact normalized institution name or acronym only. If NCES
-  # has multiple campuses with the same normalized name, or ESPN has no unique
-  # match, stop and report it rather than assigning an unsafe location.
-  matches <- lapply(unique(directory_candidates$team_id), function(id) {
-    candidates <- directory_candidates |>
-      filter(team_id == .env$id)
-    hit <- which(
-      nces_locations$nces_key %in% candidates$candidate_key |
-        nces_locations$nces_acronym %in% candidates$candidate_key
-    )
-    hit <- unique(hit)
-    if (length(hit) != 1L) {
-      tibble(
-        team_id = id,
-        display_name = first(candidates$display_name),
-        match_count = length(hit),
-        nces_name = NA_character_,
-        latitude = NA_real_,
-        longitude = NA_real_
-      )
-    } else {
-      tibble(
-        team_id = id,
-        display_name = first(candidates$display_name),
-        match_count = 1L,
-        nces_name = nces_locations$nces_name[[hit]],
-        latitude = nces_locations$latitude[[hit]],
-        longitude = nces_locations$longitude[[hit]]
-      )
-    }
-  }) |>
-    bind_rows()
-
-  unresolved_locations <- matches |>
-    filter(match_count != 1L | !is.finite(latitude) | !is.finite(longitude))
-  if (nrow(unresolved_locations)) {
-    diagnostic_file <- file.path(base_dir, "nces_unmatched_teams.csv")
-    readr::write_csv(unresolved_locations, diagnostic_file, na = "")
-    stop(
-      "NCES campus matching needs review for ", nrow(unresolved_locations),
-      " ESPN teams. No guessed coordinates were saved. Review ",
-      diagnostic_file, " and add the confirmed matches before rerunning."
-    )
-  }
-
-  team_locations <- matches |>
-    transmute(
-      team_key = team_key(display_name),
-      team = display_name,
-      nces_name,
-      latitude,
-      longitude
-    ) |>
-    distinct(team_key, .keep_all = TRUE)
-  if (anyDuplicated(team_locations$team_key) ||
-      nrow(team_locations) < 350L) {
-    stop(
-      "NCES team-location lookup failed validation: ",
-      nrow(team_locations), " unique Division I team keys were matched."
-    )
-  }
-  readr::write_csv(team_locations, team_locations_file, na = "")
-  message("Created NCES-based campus lookup: ", team_locations_file,
-          " (", nrow(team_locations), " teams)")
+if (file.exists(team_venue_schedule_file)) {
+  message("Using cached ESPN MBB schedule for venue crosswalk: ",
+          team_venue_schedule_file)
+  venue_schedule <- readRDS(team_venue_schedule_file)
 } else {
-  message("Using local NCES campus lookup: ", team_locations_file)
+  message("Downloading ESPN MBB schedule through hoopR for home-venue crosswalk...")
+  venue_schedule <- hoopR::load_mbb_schedule(seasons = as.integer(season_year))
+  if (is.null(venue_schedule) || !nrow(venue_schedule)) {
+    stop("hoopR::load_mbb_schedule() returned no games for ", season_year,
+         "; cannot identify team home venues.")
+  }
+  required_schedule_columns <- c(
+    "home_id", "home_venue_id", "away_id", "away_venue_id"
+  )
+  missing_schedule_columns <- setdiff(required_schedule_columns, names(venue_schedule))
+  if (length(missing_schedule_columns)) {
+    stop("hoopR schedule is missing required venue fields: ",
+         paste(missing_schedule_columns, collapse = ", "))
+  }
+  saveRDS(venue_schedule, team_venue_schedule_file)
 }
 
-team_locations <- readr::read_csv(team_locations_file, show_col_types = FALSE) |>
-  mutate(team_key = as.character(team_key))
+# Cache ESPN's venue directory separately because it changes infrequently.
+venues_file <- file.path(nces_raw_dir <- file.path(base_dir, "raw"),
+                         "hoopr_espn_mbb_venues.rds")
+dir.create(dirname(venues_file), recursive = TRUE, showWarnings = FALSE)
+if (file.exists(venues_file)) {
+  message("Using cached ESPN MBB venue directory: ", venues_file)
+  espn_venues <- readRDS(venues_file)
+} else {
+  message("Downloading ESPN MBB venue directory through hoopR...")
+  espn_venues <- hoopR::espn_mbb_venues()
+  if (is.null(espn_venues) || !nrow(espn_venues)) {
+    stop("hoopR::espn_mbb_venues() returned no venues.")
+  }
+  saveRDS(espn_venues, venues_file)
+}
+
+required_venue_columns <- c(
+  "venue_id", "name", "address_city", "address_state"
+)
+missing_venue_columns <- setdiff(required_venue_columns, names(espn_venues))
+if (length(missing_venue_columns)) {
+  stop("hoopR::espn_mbb_venues() is missing required fields: ",
+       paste(missing_venue_columns, collapse = ", "))
+}
+
+# Each schedule row includes the home venue IDs for both participating teams.
+# Count the observed home-venue IDs and select each team's most common venue.
+team_venue_ids <- bind_rows(
+  venue_schedule |>
+    transmute(
+      team_id = as.character(.data$home_id),
+      venue_id = as.character(.data$home_venue_id)
+    ),
+  venue_schedule |>
+    transmute(
+      team_id = as.character(.data$away_id),
+      venue_id = as.character(.data$away_venue_id)
+    )
+) |>
+  filter(
+    !is.na(team_id), nzchar(team_id),
+    !is.na(venue_id), nzchar(venue_id)
+  ) |>
+  count(team_id, venue_id, name = "games_at_home_venue") |>
+  arrange(team_id, desc(games_at_home_venue), venue_id) |>
+  group_by(team_id) |>
+  slice_head(n = 1L) |>
+  ungroup()
+
+venue_lookup <- espn_venues |>
+  transmute(
+    venue_id = as.character(.data$venue_id),
+    venue_name = dplyr::coalesce(
+      na_if(as.character(.data$full_name), ""),
+      as.character(.data$name)
+    ),
+    venue_city = as.character(.data$address_city),
+    venue_state = as.character(.data$address_state)
+  ) |>
+  filter(!is.na(venue_id), nzchar(venue_id)) |>
+  distinct(venue_id, .keep_all = TRUE)
+
+# Only the 76 projected-field teams need coordinates. This avoids requiring
+# a campus/venue match for every school in ESPN's full Division I directory.
+selected_directory <- team_directory |>
+  transmute(
+    team_id = as.character(.data$team_id),
+    team_key = team_key(as.character(.data$display_name)),
+    team = as.character(.data$display_name)
+  ) |>
+  filter(!is.na(team_key), team_key %in% field$team_key) |>
+  distinct(team_key, .keep_all = TRUE)
+
+selected_teams <- field |>
+  distinct(team_key, team) |>
+  left_join(selected_directory, by = "team_key", suffix = c("", "_espn"))
+
+if (nrow(selected_teams) != dplyr::n_distinct(field$team_key) ||
+    anyNA(selected_teams$team_id)) {
+  missing_teams <- selected_teams |>
+    filter(is.na(team_id)) |>
+    pull(team)
+  stop(
+    "Could not map every projected team to an ESPN team ID: ",
+    paste(missing_teams, collapse = " | ")
+  )
+}
+
+selected_team_venues <- selected_teams |>
+  select(team_key, team, team_id) |>
+  left_join(team_venue_ids, by = "team_id") |>
+  left_join(venue_lookup, by = "venue_id")
+
+missing_venues <- selected_team_venues |>
+  filter(is.na(venue_id) | is.na(venue_city) | is.na(venue_state))
+if (nrow(missing_venues)) {
+  diagnostic_file <- file.path(base_dir, "venue_unmatched_teams.csv")
+  readr::write_csv(missing_venues, diagnostic_file, na = "")
+  stop(
+    "ESPN home-venue lookup is missing ", nrow(missing_venues),
+    " projected teams. Review ", diagnostic_file, "."
+  )
+}
+
+# ESPN venue records provide city/state rather than coordinates. Use the
+# Census Bureau's public 2025 Gazetteer place centroids to geolocate those
+# venue cities. The small reference file is downloaded and cached once.
+gazetteer_file <- file.path(
+  base_dir, "raw", "2025_Gaz_place_national.zip"
+)
+gazetteer_url <- paste0(
+  "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/",
+  "2025_Gazetteer/2025_Gaz_place_national.zip"
+)
+download_cached(
+  gazetteer_url, gazetteer_file,
+  "2025 Census Gazetteer place coordinates", 500000L
+)
+gazetteer_members <- utils::unzip(gazetteer_file, list = TRUE)$Name
+gazetteer_member <- gazetteer_members[
+  grepl("2025_Gaz_place_national\\.txt$", gazetteer_members)
+][1]
+if (is.na(gazetteer_member)) {
+  stop("Could not find the place text file inside the Census Gazetteer ZIP.")
+}
+gazetteer <- readr::read_delim(
+  unz(gazetteer_file, gazetteer_member),
+  delim = "|", show_col_types = FALSE, trim_ws = TRUE
+)
+required_gazetteer_columns <- c(
+  "USPS", "NAME", "ALAND", "INTPTLAT", "INTPTLONG"
+)
+missing_gazetteer_columns <- setdiff(
+  required_gazetteer_columns, names(gazetteer)
+)
+if (length(missing_gazetteer_columns)) {
+  stop("Census Gazetteer is missing required columns: ",
+       paste(missing_gazetteer_columns, collapse = ", "))
+}
+
+normalize_place_name <- function(x) {
+  x <- tolower(trimws(as.character(x)))
+  x <- iconv(x, from = "", to = "ASCII//TRANSLIT", sub = "")
+  x <- gsub("&", " and ", x, fixed = TRUE)
+  x <- gsub("[^a-z0-9]+", " ", x)
+  trimws(gsub("\\s+", " ", x))
+}
+
+gazetteer_places <- gazetteer |>
+  transmute(
+    venue_state = toupper(trimws(as.character(.data$USPS))),
+    gazetteer_name = as.character(.data$NAME),
+    gazetteer_area = suppressWarnings(as.numeric(.data$ALAND)),
+    latitude = suppressWarnings(as.numeric(.data$INTPTLAT)),
+    longitude = suppressWarnings(as.numeric(.data$INTPTLONG))
+  ) |>
+  filter(
+    !is.na(venue_state), nzchar(venue_state),
+    is.finite(latitude), is.finite(longitude)
+  ) |>
+  mutate(
+    city_name = sub(
+      "\\s+(city|town|village|borough|municipality|CDP|plantation|urban county)$",
+      "", gazetteer_name, ignore.case = TRUE
+    ),
+    city_key = normalize_place_name(city_name)
+  )
+
+# Resolve exact city/state matches first. A unique prefix match is allowed
+# only when the Census file has exactly one candidate in that state. If
+# multiple places remain, use the largest land-area place as the city centroid.
+resolve_venue_coordinates <- function(city, state) {
+  city_key <- normalize_place_name(city)
+  state_key <- toupper(trimws(as.character(state)))
+  if (is.na(city_key) || !nzchar(city_key) ||
+      is.na(state_key) || !nzchar(state_key)) {
+    return(tibble(
+      match_count = 0L, gazetteer_name = NA_character_,
+      latitude = NA_real_, longitude = NA_real_
+    ))
+  }
+
+  state_rows <- which(gazetteer_places$venue_state == state_key)
+  exact <- state_rows[gazetteer_places$city_key[state_rows] == city_key]
+  candidates <- exact
+
+  if (!length(candidates)) {
+    candidates <- state_rows[
+      startsWith(gazetteer_places$city_key[state_rows], paste0(city_key, " ")) |
+        startsWith(city_key, paste0(gazetteer_places$city_key[state_rows], " "))
+    ]
+  }
+
+  if (!length(candidates)) {
+    return(tibble(
+      match_count = 0L, gazetteer_name = NA_character_,
+      latitude = NA_real_, longitude = NA_real_
+    ))
+  }
+
+  # If the same normalized place name appears more than once in a state,
+  # prefer the largest mapped place rather than arbitrarily taking the first.
+  chosen <- candidates[which.max(
+    ifelse(
+      is.finite(gazetteer_places$gazetteer_area[candidates]),
+      gazetteer_places$gazetteer_area[candidates], -Inf
+    )
+  )]
+  tibble(
+    match_count = length(candidates),
+    gazetteer_name = gazetteer_places$gazetteer_name[[chosen]],
+    latitude = gazetteer_places$latitude[[chosen]],
+    longitude = gazetteer_places$longitude[[chosen]]
+  )
+}
+
+venue_coordinate_matches <- lapply(seq_len(nrow(selected_team_venues)), function(i) {
+  venue <- selected_team_venues[i, ]
+  coords <- resolve_venue_coordinates(venue$venue_city, venue$venue_state)
+  bind_cols(
+    venue |> select(team_key, team, team_id, venue_id, venue_name,
+                    venue_city, venue_state),
+    coords
+  )
+}) |>
+  bind_rows()
+
+unmatched_venue_coordinates <- venue_coordinate_matches |>
+  filter(match_count == 0L | !is.finite(latitude) | !is.finite(longitude))
+if (nrow(unmatched_venue_coordinates)) {
+  diagnostic_file <- file.path(base_dir, "venue_coordinate_unmatched_teams.csv")
+  readr::write_csv(unmatched_venue_coordinates, diagnostic_file, na = "")
+  stop(
+    "Census Gazetteer could not geolocate ", nrow(unmatched_venue_coordinates),
+    " projected team venues. Review ", diagnostic_file,
+    "; no guessed coordinates were saved."
+  )
+}
+
+team_locations <- venue_coordinate_matches |>
+  transmute(
+    team_key, team, team_id, venue_id, venue_name, venue_city, venue_state,
+    gazetteer_name, latitude, longitude
+  ) |>
+  distinct(team_key, .keep_all = TRUE)
+
+if (nrow(team_locations) != dplyr::n_distinct(field$team_key) ||
+    anyDuplicated(team_locations$team_key) ||
+    any(!is.finite(team_locations$latitude)) ||
+    any(!is.finite(team_locations$longitude))) {
+  stop("ESPN venue-location lookup failed validation for the projected field.")
+}
+
+team_locations_file <- file.path(base_dir, "team_locations.csv")
+readr::write_csv(team_locations, team_locations_file, na = "")
+message("Created ESPN venue-based team-location lookup: ",
+        team_locations_file, " (", nrow(team_locations), " projected teams)")
+
 campus_coordinates <- team_locations |>
   select(team_key, latitude, longitude) |>
   distinct(team_key, .keep_all = TRUE)
@@ -1265,9 +1390,9 @@ missing_campus_locations <- field |>
   anti_join(campus_coordinates, by = "team_key")
 if (nrow(missing_campus_locations)) {
   stop(
-    "NCES campus lookup is missing selected teams: ",
+    "Venue-coordinate lookup is missing selected teams: ",
     paste(missing_campus_locations$team, collapse = " | "),
-    ". Update ", team_locations_file, " with verified NCES coordinates."
+    ". Update ", team_locations_file, " with verified venue coordinates."
   )
 }
 campus_coordinates <- campus_coordinates |>
@@ -1275,7 +1400,7 @@ campus_coordinates <- campus_coordinates |>
 if (nrow(campus_coordinates) != dplyr::n_distinct(field$team_key) ||
     any(!is.finite(campus_coordinates$latitude)) ||
     any(!is.finite(campus_coordinates$longitude))) {
-  stop("Campus coordinates are incomplete; cannot safely assign geographic regions.")
+  stop("Venue coordinates are incomplete; cannot safely assign geographic regions.")
 }
 
 # Haversine distance in kilometers.
