@@ -648,13 +648,25 @@ for (i in seq_len(nrow(selection_dates))) {
   # NCAA seeds, and the tournament's published automatic-qualifier list.
   net$team_key <- team_key(net$Team)
   labels$team_key <- team_key(labels$label_team)
-  aq_labels$team_key <- team_key(aq_labels$automatic_qualifier)
 
-  if (anyNA(aq_labels$team_key) || anyDuplicated(aq_labels$team_key) ||
-      any(!aq_labels$team_key %in% labels$team_key)) {
+  # The NCAA bracket feed sometimes appends a mascot or uses a longer
+  # display name than Wikipedia's AQ table. Resolve each AQ name to the
+  # longest matching prefix in the actual bracket field before validating.
+  aq_labels$team_key <- resolve_team_keys(
+    aq_labels$automatic_qualifier,
+    labels$team_key
+  )
+
+  unmatched_aqs <- aq_labels |>
+    filter(is.na(team_key) | !team_key %in% labels$team_key)
+  if (nrow(unmatched_aqs) || anyDuplicated(aq_labels$team_key)) {
     stop(
       "Historical AQ labels do not cleanly match the NCAA bracket field for ",
-      yr, ". Check the cached automatic-qualifier source."
+      yr, ". Unmatched AQ names: ",
+      paste(unmatched_aqs$automatic_qualifier, collapse = " | "),
+      ". NCAA bracket names: ",
+      paste(labels$label_team, collapse = " | "),
+      ". Check the cached automatic-qualifier source and team-name crosswalk."
     )
   }
 
