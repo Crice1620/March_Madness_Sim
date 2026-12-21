@@ -1471,12 +1471,19 @@ logo_lookup <- team_directory |>
          !is.na(team_id), nzchar(team_id)) |>
   distinct(team_key, .keep_all = TRUE)
 
+# Remove any source-provided logo columns before joining so PEARatings
+# fields cannot create logo.x/logo.y collisions with the ESPN logo lookup.
 field <- field |>
-  left_join(logo_lookup, by = "team_key") |>
+  select(-any_of(c("logo", "team_logo", "espn_logo"))) |>
+  left_join(
+    logo_lookup |> rename(espn_logo = logo),
+    by = "team_key"
+  ) |>
   mutate(
+    logo = espn_logo,
+    team_logo = espn_logo,
     season_year = season_year,
-    season = season_label,
-    team_logo = logo
+    season = season_label
   ) |>
   transmute(
     team, overall_seed, regional_seed, region, bid_type, opening_round,
@@ -1507,8 +1514,12 @@ if (nrow(slot_audit) != 4L || any(slot_audit$slots != 16L)) {
 
 bubble <- ratings |>
   filter(!team_key %in% selected_field_keys) |>
-  left_join(logo_lookup, by = "team_key") |>
-  mutate(team_logo = logo) |>
+  select(-any_of(c("logo", "team_logo", "espn_logo"))) |>
+  left_join(
+    logo_lookup |> rename(espn_logo = logo),
+    by = "team_key"
+  ) |>
+  mutate(logo = espn_logo, team_logo = espn_logo) |>
   arrange(desc(selection_probability)) |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
