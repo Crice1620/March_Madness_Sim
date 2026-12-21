@@ -967,22 +967,57 @@ if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 
-# The First Four field is selected separately within each bid type:
-# the 12 weakest automatic qualifiers AND the 12 weakest at-large selections.
-# "Weakest" is determined by the selection model probability, not by predicted
-# seed (the seed model is used later to order/place the selected teams).
+# Seeding uses the strongest committee-facing ratings rather than selection
+# probability. The historical seed model remains part of the score, but the
+# current Team Sheet quality metrics carry most of the weight so a team with
+# elite NET/KPI/BPI/KP/TRK/quality ranks is not buried by noisy résumé fields.
+seed_strength_features <- c("NET", "KPI", "BPI", "KP", "TRK", "Quality_Avg")
+ratings$seed_strength_score <- rowMeans(
+  ratings[, seed_strength_features, drop = FALSE]
+)
+ratings$seed_strength_rank <- rank(
+  ratings$seed_strength_score, ties.method = "average"
+)
+ratings$model_seed_rank <- rank(
+  ratings$predicted_seed, ties.method = "average"
+)
+# Lower score means a stronger team. The 90/10 blend prioritizes current
+# Team Sheet quality while retaining a small contribution from historical
+# tournament seed outcomes.
+ratings$seeding_score <- 0.90 * ratings$seed_strength_rank +
+  0.10 * ratings$model_seed_rank
+
+automatic <- ratings |>
+  filter(is_auto) |>
+  arrange(desc(selection_probability), seeding_score, team)
+if (nrow(automatic) != 32L) {
+  stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
+}
+at_large <- ratings |>
+  filter(!is_auto) |>
+  arrange(desc(selection_probability), seeding_score, team) |>
+  slice_head(n = 44)
+if (nrow(at_large) != 44L) {
+  stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
+}
+
+# First Four participants:
+# - 12 lowest-ranked at-large selections by selection-model probability.
+# - 12 weakest automatic qualifiers by the seeding-strength score.
+# The two groups are intentionally selected using different criteria.
 automatic <- automatic |>
-  mutate(selection_rank = rank(selection_probability, ties.method = "first")) |>
-  mutate(opening_round = selection_rank <= 12L) |>
-  arrange(predicted_seed, desc(selection_probability), team) |>
+  arrange(desc(seeding_score), team) |>
   mutate(
+    opening_round = row_number() <= 12L,
     bid_type = "Automatic",
     bid_type_rank = row_number()
   )
 at_large <- at_large |>
-  mutate(selection_rank = rank(selection_probability, ties.method = "first")) |>
-  mutate(opening_round = selection_rank <= 12L) |>
-  arrange(predicted_seed, desc(selection_probability), team) |>
+  mutate(
+    selection_rank = rank(selection_probability, ties.method = "first"),
+    opening_round = selection_rank <= 12L
+  ) |>
+  arrange(desc(seeding_score), team) |>
   mutate(
     bid_type = "At-Large",
     bid_type_rank = row_number()
@@ -990,7 +1025,7 @@ at_large <- at_large |>
 
 if (sum(automatic$opening_round) != 12L ||
     sum(at_large$opening_round) != 12L) {
-  stop("First Four selection failed: expected the 12 weakest AQs and 12 weakest at-large teams.")
+  stop("First Four selection failed: expected the 12 weakest AQs and 12 lowest-probability at-large selections.")
 }
 
 field <- bind_rows(automatic, at_large) |>
@@ -999,69 +1034,134 @@ if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field)
 
 regions <- c("East", "West", "South", "Midwest")
 
-# Establish the model's overall ordering BEFORE assigning bracket locations.
-# The previous implementation assigned regional_seed from a separate rank
-# after filtering out First Four teams, which could leave the displayed seed
-# line disconnected from the overall ordering used by the model.
-field <- field |>
-  arrange(predicted_seed, desc(selection_probability), team) |>
-  mutate(overall_seed = row_number())
+# Pair the 12 participants in each bid group by similar seeding strength.
+# Pairing the weakest adjacent teams avoids games between mismatched seed
+# levels. No fixed number of games is assigned to any seed line.
+make_play_in_pairs <- function(data, prefix) {
+  data |>
+    filter(opening_round) |>
+    arrange(desc(seeding_score), team) |>
+    mutate(
+      pair_number = rep(seq_len(6L), each = 2L),
+      opening_round_game = paste0(prefix, "-", pair_number)
+    ) |>
+    group_by(opening_round_game) |>
+    mutate(game_seeding_score = mean(seeding_score)) |>
+    ungroup()
+}
 
-play_in <- field |>
-  filter(opening_round) |>
-  group_by(bid_type) |>
-  arrange(bid_type_rank, .by_group = TRUE) |>
-  mutate(
-    play_in_order = row_number(),
-    play_in_game_in_type = pmin(play_in_order, 13L - play_in_order)
-  ) |>
-  ungroup() |>
-  mutate(
-    game_offset = if_else(bid_type == "Automatic", 0L, 6L),
-    opening_round_game_number = game_offset + play_in_game_in_type,
-    opening_round_game = paste0(if_else(bid_type == "Automatic", "AQ", "AL"),
-                                "-", play_in_game_in_type),
-    region_index = ((opening_round_game_number - 1L) %% 4L) + 1L,
-    region = regions[region_index],
-    regional_seed = 14L + ((opening_round_game_number - 1L) %/% 4L),
-    opening_round_slot = paste0("Play-In for ", regional_seed, "-seed")
-  ) |>
-  select(team_key, opening_round_game, opening_round_game_number,
-         region, regional_seed, opening_round_slot)
+play_in_teams <- bind_rows(
+  make_play_in_pairs(automatic, "AQ"),
+  make_play_in_pairs(at_large, "AL")
+)
 
-# The 52 teams that advance directly are placed in strict model-rank order:
-# ranks 1-4 become the four 1-seeds, ranks 5-8 the four 2-seeds, etc.
-# This is the actual bracket placement, not just a relabeling of overall_seed.
-direct <- field |>
+if (nrow(play_in_teams) != 24L ||
+    dplyr::n_distinct(play_in_teams$opening_round_game) != 12L ||
+    any(play_in_teams |> count(opening_round_game) |> pull(n) != 2L)) {
+  stop("First Four pairing failed: expected 12 games with exactly two teams each.")
+}
+
+# Create the 64 actual first-round slots: 52 direct entries plus 12 play-in
+# game slots. Rank each game by the average strength of its two participants.
+direct_slots <- field |>
   filter(!opening_round) |>
-  arrange(overall_seed) |>
+  transmute(
+    slot_id = team_key,
+    is_play_in = FALSE,
+    slot_seeding_score = seeding_score,
+    opening_round_game = NA_character_
+  )
+
+play_in_slots <- play_in_teams |>
+  distinct(opening_round_game, game_seeding_score) |>
+  transmute(
+    slot_id = opening_round_game,
+    is_play_in = TRUE,
+    slot_seeding_score = game_seeding_score,
+    opening_round_game
+  )
+
+bracket_slots <- bind_rows(direct_slots, play_in_slots) |>
+  arrange(slot_seeding_score, slot_id) |>
   mutate(
-    direct_rank = row_number(),
-    regional_seed = ((direct_rank - 1L) %/% 4L) + 1L,
-    region_index = ((direct_rank - 1L) %% 4L) + 1L,
+    overall_seed = row_number(),
+    regional_seed = ceiling(overall_seed / 4L),
+    region_index = ((overall_seed - 1L) %% 4L) + 1L,
     region = regions[region_index],
+    opening_round_game_number = if_else(
+      is_play_in,
+      as.integer(sub(".*-", "", opening_round_game)) +
+        if_else(startsWith(opening_round_game, "AL-"), 6L, 0L),
+      NA_integer_
+    ),
+    opening_round_slot = if_else(
+      is_play_in,
+      paste0("Play-In for ", regional_seed, "-seed"),
+      NA_character_
+    )
+  )
+
+if (nrow(bracket_slots) != 64L ||
+    dplyr::n_distinct(bracket_slots$slot_id) != 64L ||
+    sum(!bracket_slots$is_play_in) != 52L ||
+    sum(bracket_slots$is_play_in) != 12L) {
+  stop("Bracket slot construction failed: expected 52 direct entries and 12 play-in slots.")
+}
+
+direct_placement <- bracket_slots |>
+  filter(!is_play_in) |>
+  transmute(
+    team_key = slot_id, overall_seed, regional_seed, region,
     opening_round_game = NA_character_,
     opening_round_game_number = NA_integer_,
     opening_round_slot = NA_character_
-  ) |>
-  select(team_key, opening_round_game, opening_round_game_number,
-         region, regional_seed, opening_round_slot)
+  )
 
-# Verify the top four directly placed teams really occupy the four 1-seed
-# slots, and the next four occupy the four 2-seed slots.
-top_direct <- field |>
-  filter(!opening_round) |>
-  arrange(overall_seed) |>
-  slice_head(n = 8L)
-if (nrow(top_direct) != 8L ||
-    any(top_direct$overall_seed[1:4] != sort(top_direct$overall_seed)[1:4]) ||
-    any(ceiling(seq_len(8L) / 4L) != c(rep(1L, 4L), rep(2L, 4L)))) {
-  stop("Model-ranked direct-entry seed placement validation failed.")
-}
+play_in_placement <- play_in_teams |>
+  left_join(
+    bracket_slots |>
+      filter(is_play_in) |>
+      select(opening_round_game, overall_seed, regional_seed, region,
+             opening_round_game_number, opening_round_slot),
+    by = "opening_round_game"
+  ) |>
+  select(team_key, overall_seed, regional_seed, region,
+         opening_round_game, opening_round_game_number, opening_round_slot)
 
 field <- field |>
-  left_join(bind_rows(direct, play_in), by = "team_key") |>
+  left_join(
+    bind_rows(direct_placement, play_in_placement),
+    by = "team_key"
+  ) |>
   arrange(match(region, regions), regional_seed, opening_round_game, team)
+
+# Every First Four matchup must share one actual first-round slot, region,
+# and seed line. Each region must contain exactly 16 slots, four per line.
+play_in_slot_audit <- field |>
+  filter(opening_round) |>
+  group_by(opening_round_game) |>
+  summarise(
+    teams = n(),
+    seeds = n_distinct(regional_seed),
+    regions = n_distinct(region),
+    .groups = "drop"
+  )
+if (nrow(play_in_slot_audit) != 12L ||
+    any(play_in_slot_audit$teams != 2L) ||
+    any(play_in_slot_audit$seeds != 1L) ||
+    any(play_in_slot_audit$regions != 1L)) {
+  stop("First Four validation failed: each matchup must contain two teams competing for the same seed and region.")
+}
+
+slot_counts <- field |>
+  distinct(region, regional_seed, overall_seed) |>
+  count(region, regional_seed, name = "slots")
+if (nrow(slot_counts) != 64L ||
+    any(slot_counts$slots != 1L) ||
+    any(table(factor(slot_counts$region, levels = regions)) != 16L) ||
+    any(table(factor(slot_counts$regional_seed, levels = 1:16)) != 4L)) {
+  stop("Regional bracket validation failed: expected 16 seed slots per region and four slots per seed line.")
+}
 
 # Preserve the actual selected team keys before the display-only transmute below.
 # The previous code dropped team_key and then used field$team_key for the bubble
