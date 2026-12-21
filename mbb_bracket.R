@@ -946,6 +946,10 @@ ratings$selection_probability <- pmin(
     type = "response"
   )))
 )
+# The selection model now estimates at-large selection among non-AQs only.
+# An AQ's at-large probability is undefined for this purpose, so leave it NA.
+ratings$selection_probability[ratings$is_auto] <- NA_real_
+
 ratings$predicted_seed <- pmin(
   16, pmax(1, as.numeric(stats::predict(
     models$seed_model,
