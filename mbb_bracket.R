@@ -1036,382 +1036,131 @@ field <- bind_rows(automatic, at_large) |>
   distinct(team_key, .keep_all = TRUE)
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
 
-# Regional host locations are maintained separately from bracket logic.
-# Add four rows to data/bracketology/regional_hosts.csv when the NCAA announces
-# a future tournament's regional assignments; no R-code changes are then needed.
+# Regional placement uses team preferences, not geographic calculations.
+# Team-specific choices are maintained in regional_preferences.csv; teams without
+# an entry receive conference-based defaults.
 regions <- c("East", "West", "South", "Midwest")
-regional_host_file <- file.path(base_dir, "regional_hosts.csv")
+regional_preference_file <- file.path(base_dir, "regional_preferences.csv")
 
-# The regional-host CSV is tracked in the GitHub repository. If a local clone
-# is missing it (for example, the script was updated without pulling the new
-# data file), download the committed copy automatically.
-if (!file.exists(regional_host_file)) {
-  dir.create(dirname(regional_host_file), recursive = TRUE, showWarnings = FALSE)
-  regional_host_url <- paste0(
+if (!file.exists(regional_preference_file)) {
+  dir.create(dirname(regional_preference_file), recursive = TRUE, showWarnings = FALSE)
+  preference_url <- paste0(
     "https://raw.githubusercontent.com/Crice1620/March_Madness_Sim/main/",
-    "data/bracketology/regional_hosts.csv"
+    "data/bracketology/regional_preferences.csv"
   )
-  regional_host_temp <- paste0(regional_host_file, ".tmp")
-  message("Regional host CSV is missing locally; downloading the repository copy...")
+  preference_temp <- paste0(regional_preference_file, ".tmp")
+  message("Regional preference CSV is missing locally; downloading the repository copy...")
   download_result <- tryCatch(
-    utils::download.file(
-      regional_host_url, regional_host_temp,
-      mode = "wb", quiet = FALSE
-    ),
+    utils::download.file(preference_url, preference_temp, mode = "wb", quiet = FALSE),
     error = function(e) {
-      message("Regional host download failed: ", conditionMessage(e))
+      message("Regional preference download failed: ", conditionMessage(e))
       1L
     }
   )
   if (!identical(as.integer(download_result), 0L) ||
-      !file.exists(regional_host_temp) ||
-      file.info(regional_host_temp)$size < 50L) {
-    if (file.exists(regional_host_temp)) unlink(regional_host_temp)
-    stop(
-      "Regional host lookup is missing locally and could not be downloaded. ",
-      "Pull data/bracketology/regional_hosts.csv from the repository."
-    )
+      !file.exists(preference_temp) || file.info(preference_temp)$size < 50L) {
+    if (file.exists(preference_temp)) unlink(preference_temp)
+    stop("Regional preference file is missing and could not be downloaded.")
   }
-  if (!file.rename(regional_host_temp, regional_host_file)) {
-    if (file.exists(regional_host_temp)) unlink(regional_host_temp)
-    stop("Downloaded regional host CSV but could not save it to: ", regional_host_file)
+  if (!file.rename(preference_temp, regional_preference_file)) {
+    if (file.exists(preference_temp)) unlink(preference_temp)
+    stop("Downloaded regional preference file but could not save it.")
   }
-  message("Saved regional host CSV: ", regional_host_file)
 }
 
-regional_hosts <- readr::read_csv(regional_host_file, show_col_types = FALSE) |>
-  filter(.data$season_year == .env$season_year, .data$region %in% regions) |>
-  mutate(region = as.character(region)) |>
-  arrange(match(region, regions))
-if (nrow(regional_hosts) != 4L ||
-    anyDuplicated(regional_hosts$region) ||
-    !setequal(regional_hosts$region, regions) ||
-    any(!is.finite(regional_hosts$latitude)) ||
-    any(!is.finite(regional_hosts$longitude))) {
-  stop(
-    "Regional host lookup must contain exactly one valid host city and coordinate ",
-    "for each of East, West, South, and Midwest in ", season_year,
-    ". Update ", regional_host_file, " before running the daily bracket."
-  )
-}
-
-# Build a team-to-home-venue lookup from hoopR's ESPN data.
-# ESPN's venue endpoint supplies venue IDs, names, cities, and states. The
-# season schedule connects each ESPN team ID to its home venue ID.
-team_venue_schedule_file <- file.path(
-  daily_year_dir, paste0("hoopr_mbb_schedule_", season_year, ".rds")
+regional_preferences <- readr::read_csv(
+  regional_preference_file, show_col_types = FALSE
 )
-if (file.exists(team_venue_schedule_file)) {
-  message("Using cached ESPN MBB schedule for venue crosswalk: ",
-          team_venue_schedule_file)
-  venue_schedule <- readRDS(team_venue_schedule_file)
-} else {
-  message("Downloading ESPN MBB schedule through hoopR for home-venue crosswalk...")
-  venue_schedule <- hoopR::load_mbb_schedule(seasons = as.integer(season_year))
-  if (is.null(venue_schedule) || !nrow(venue_schedule)) {
-    stop("hoopR::load_mbb_schedule() returned no games for ", season_year,
-         "; cannot identify team home venues.")
+required_preference_columns <- c(
+  "team_key", "preferred_region", "second_choice", "third_choice", "fourth_choice"
+)
+if (!all(required_preference_columns %in% names(regional_preferences))) {
+  stop("Regional preference CSV must contain: ",
+       paste(required_preference_columns, collapse = ", "))
+}
+regional_preferences <- regional_preferences |>
+  mutate(across(all_of(required_preference_columns), as.character))
+if (anyDuplicated(regional_preferences$team_key) ||
+    any(!regional_preferences$preferred_region %in% regions) ||
+    any(!unlist(regional_preferences[, c(
+      "second_choice", "third_choice", "fourth_choice"
+    )]) %in% c(regions, NA_character_))) {
+  stop("Regional preference CSV contains duplicate teams or invalid region names.")
+}
+
+conference_region_order <- function(conf) {
+  x <- tolower(trimws(as.character(conf)))
+  if (grepl("big ten|big 10|big west|missouri valley|horizon|mac|summit|ohio valley", x)) {
+    return(c("Midwest", "East", "South", "West"))
   }
-  saveRDS(venue_schedule, team_venue_schedule_file)
-}
-required_schedule_columns <- c(
-  "home_id", "home_venue_id", "away_id", "away_venue_id"
-)
-missing_schedule_columns <- setdiff(required_schedule_columns, names(venue_schedule))
-if (length(missing_schedule_columns)) {
-  stop("hoopR schedule is missing required venue fields: ",
-       paste(missing_schedule_columns, collapse = ", "))
-}
-
-# Cache ESPN's venue directory separately because it changes infrequently.
-raw_dir <- file.path(base_dir, "raw")
-venues_file <- file.path(raw_dir, "hoopr_espn_mbb_venues.rds")
-dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
-if (file.exists(venues_file)) {
-  message("Using cached ESPN MBB venue directory: ", venues_file)
-  espn_venues <- readRDS(venues_file)
-} else {
-  message("Downloading ESPN MBB venue directory through hoopR...")
-  espn_venues <- hoopR::espn_mbb_venues()
-  if (is.null(espn_venues) || !nrow(espn_venues)) {
-    stop("hoopR::espn_mbb_venues() returned no venues.")
+  if (grepl("big east|ivy|patriot|colonial|coastal athletic|america east|atlantic 10|\\ba10\\b", x)) {
+    return(c("East", "Midwest", "South", "West"))
   }
-  saveRDS(espn_venues, venues_file)
-}
-
-required_venue_columns <- c(
-  "venue_id", "name", "address_city", "address_state"
-)
-missing_venue_columns <- setdiff(required_venue_columns, names(espn_venues))
-if (length(missing_venue_columns)) {
-  stop("hoopR::espn_mbb_venues() is missing required fields: ",
-       paste(missing_venue_columns, collapse = ", "))
-}
-
-# Each schedule row includes the home venue IDs for both participating teams.
-# Count the observed home-venue IDs and select each team's most common venue.
-team_venue_ids <- bind_rows(
-  venue_schedule |>
-    transmute(
-      team_id = as.character(.data$home_id),
-      venue_id = as.character(.data$home_venue_id)
-    ),
-  venue_schedule |>
-    transmute(
-      team_id = as.character(.data$away_id),
-      venue_id = as.character(.data$away_venue_id)
-    )
-) |>
-  filter(
-    !is.na(team_id), nzchar(team_id),
-    !is.na(venue_id), nzchar(venue_id)
-  ) |>
-  count(team_id, venue_id, name = "games_at_home_venue") |>
-  arrange(team_id, desc(games_at_home_venue), venue_id) |>
-  group_by(team_id) |>
-  slice_head(n = 1L) |>
-  ungroup()
-
-venue_lookup <- espn_venues |>
-  transmute(
-    venue_id = as.character(.data$venue_id),
-    venue_name = dplyr::coalesce(
-      na_if(as.character(.data$full_name), ""),
-      as.character(.data$name)
-    ),
-    venue_city = as.character(.data$address_city),
-    venue_state = as.character(.data$address_state)
-  ) |>
-  filter(!is.na(venue_id), nzchar(venue_id)) |>
-  distinct(venue_id, .keep_all = TRUE)
-
-# Only the 76 projected-field teams need coordinates. This avoids requiring
-# a campus/venue match for every school in ESPN's full Division I directory.
-selected_directory <- team_directory |>
-  transmute(
-    team_id = as.character(.data$team_id),
-    team_key = team_key(as.character(.data$display_name)),
-    team = as.character(.data$display_name)
-  ) |>
-  filter(!is.na(team_key), team_key %in% field$team_key) |>
-  distinct(team_key, .keep_all = TRUE)
-
-selected_teams <- field |>
-  distinct(team_key, team) |>
-  left_join(selected_directory, by = "team_key", suffix = c("", "_espn"))
-
-if (nrow(selected_teams) != dplyr::n_distinct(field$team_key) ||
-    anyNA(selected_teams$team_id)) {
-  missing_teams <- selected_teams |>
-    filter(is.na(team_id)) |>
-    pull(team)
-  stop(
-    "Could not map every projected team to an ESPN team ID: ",
-    paste(missing_teams, collapse = " | ")
-  )
-}
-
-selected_team_venues <- selected_teams |>
-  select(team_key, team, team_id) |>
-  left_join(team_venue_ids, by = "team_id") |>
-  left_join(venue_lookup, by = "venue_id")
-
-missing_venues <- selected_team_venues |>
-  filter(is.na(venue_id) | is.na(venue_city) | is.na(venue_state))
-if (nrow(missing_venues)) {
-  diagnostic_file <- file.path(base_dir, "venue_unmatched_teams.csv")
-  readr::write_csv(missing_venues, diagnostic_file, na = "")
-  stop(
-    "ESPN home-venue lookup is missing ", nrow(missing_venues),
-    " projected teams. Review ", diagnostic_file, "."
-  )
-}
-
-# ESPN venue records provide city/state rather than coordinates. Use the
-# Census Bureau's public 2025 Gazetteer place centroids to geolocate those
-# venue cities. The small reference file is downloaded and cached once.
-gazetteer_file <- file.path(
-  raw_dir, "2025_Gaz_place_national.zip"
-)
-gazetteer_url <- paste0(
-  "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/",
-  "2025_Gazetteer/2025_Gaz_place_national.zip"
-)
-download_cached(
-  gazetteer_url, gazetteer_file,
-  "2025 Census Gazetteer place coordinates", 500000L
-)
-gazetteer_members <- utils::unzip(gazetteer_file, list = TRUE)$Name
-gazetteer_member <- gazetteer_members[
-  grepl("2025_Gaz_place_national\\.txt$", gazetteer_members)
-][1]
-if (is.na(gazetteer_member)) {
-  stop("Could not find the place text file inside the Census Gazetteer ZIP.")
-}
-gazetteer <- readr::read_delim(
-  unz(gazetteer_file, gazetteer_member),
-  delim = "|", show_col_types = FALSE, trim_ws = TRUE
-)
-required_gazetteer_columns <- c(
-  "USPS", "NAME", "ALAND", "INTPTLAT", "INTPTLONG"
-)
-missing_gazetteer_columns <- setdiff(
-  required_gazetteer_columns, names(gazetteer)
-)
-if (length(missing_gazetteer_columns)) {
-  stop("Census Gazetteer is missing required columns: ",
-       paste(missing_gazetteer_columns, collapse = ", "))
-}
-
-normalize_place_name <- function(x) {
-  x <- tolower(trimws(as.character(x)))
-  x <- iconv(x, from = "", to = "ASCII//TRANSLIT", sub = "")
-  x <- gsub("&", " and ", x, fixed = TRUE)
-  x <- gsub("[^a-z0-9]+", " ", x)
-  trimws(gsub("\\s+", " ", x))
-}
-
-gazetteer_places <- gazetteer |>
-  transmute(
-    venue_state = toupper(trimws(as.character(.data$USPS))),
-    gazetteer_name = as.character(.data$NAME),
-    gazetteer_area = suppressWarnings(as.numeric(.data$ALAND)),
-    latitude = suppressWarnings(as.numeric(.data$INTPTLAT)),
-    longitude = suppressWarnings(as.numeric(.data$INTPTLONG))
-  ) |>
-  filter(
-    !is.na(venue_state), nzchar(venue_state),
-    is.finite(latitude), is.finite(longitude)
-  ) |>
-  mutate(
-    city_name = sub(
-      "\\s+(city|town|village|borough|municipality|CDP|plantation|urban county)$",
-      "", gazetteer_name, ignore.case = TRUE
-    ),
-    city_key = normalize_place_name(city_name)
-  )
-
-# Resolve exact city/state matches first. A unique prefix match is allowed
-# only when the Census file has exactly one candidate in that state. If
-# multiple places remain, use the largest land-area place as the city centroid.
-resolve_venue_coordinates <- function(city, state) {
-  city_key <- normalize_place_name(city)
-  state_key <- toupper(trimws(as.character(state)))
-  if (is.na(city_key) || !nzchar(city_key) ||
-      is.na(state_key) || !nzchar(state_key)) {
-    return(tibble(
-      match_count = 0L, gazetteer_name = NA_character_,
-      latitude = NA_real_, longitude = NA_real_
-    ))
+  if (grepl("wcc|west coast|mountain west|big sky|pac-12|pac 12", x)) {
+    return(c("West", "South", "Midwest", "East"))
   }
-
-  state_rows <- which(gazetteer_places$venue_state == state_key)
-  exact <- state_rows[gazetteer_places$city_key[state_rows] == city_key]
-  candidates <- exact
-
-  if (!length(candidates)) {
-    candidates <- state_rows[
-      startsWith(gazetteer_places$city_key[state_rows], paste0(city_key, " ")) |
-        startsWith(city_key, paste0(gazetteer_places$city_key[state_rows], " "))
-    ]
+  if (grepl("sec|southeastern|sun belt|southland|swac|southwestern athletic|conference usa|cusa|american athletic|\\baac\\b", x)) {
+    return(c("South", "Midwest", "East", "West"))
   }
-
-  if (!length(candidates)) {
-    return(tibble(
-      match_count = 0L, gazetteer_name = NA_character_,
-      latitude = NA_real_, longitude = NA_real_
-    ))
+  if (grepl("big 12|big twelve", x)) {
+    return(c("Midwest", "South", "West", "East"))
   }
+  if (grepl("acc|atlantic coast|southern conference|socon|asun|atlantic sun", x)) {
+    return(c("East", "South", "Midwest", "West"))
+  }
+  c("Midwest", "East", "South", "West")
+}
 
-  # If the same normalized place name appears more than once in a state,
-  # prefer the largest mapped place rather than arbitrarily taking the first.
-  chosen <- candidates[which.max(
-    ifelse(
-      is.finite(gazetteer_places$gazetteer_area[candidates]),
-      gazetteer_places$gazetteer_area[candidates], -Inf
-    )
-  )]
+team_preference_rows <- lapply(seq_len(nrow(field)), function(i) {
+  team <- field[i, ]
+  pref_i <- match(team$team_key, regional_preferences$team_key)
+  if (is.na(pref_i)) {
+    order <- conference_region_order(team$conf)
+  } else {
+    requested <- unlist(regional_preferences[pref_i, c(
+      "preferred_region", "second_choice", "third_choice", "fourth_choice"
+    )], use.names = FALSE)
+    requested <- requested[!is.na(requested) & nzchar(requested)]
+    if (!length(requested) || anyDuplicated(requested)) {
+      stop("Invalid regional preference order for ", team$team, ".")
+    }
+    order <- c(requested, setdiff(regions, requested))
+  }
   tibble(
-    match_count = length(candidates),
-    gazetteer_name = gazetteer_places$gazetteer_name[[chosen]],
-    latitude = gazetteer_places$latitude[[chosen]],
-    longitude = gazetteer_places$longitude[[chosen]]
-  )
-}
-
-venue_coordinate_matches <- lapply(seq_len(nrow(selected_team_venues)), function(i) {
-  venue <- selected_team_venues[i, ]
-  coords <- resolve_venue_coordinates(venue$venue_city, venue$venue_state)
-  bind_cols(
-    venue |> select(team_key, team, team_id, venue_id, venue_name,
-                    venue_city, venue_state),
-    coords
+    team_key = team$team_key,
+    team = team$team,
+    conf = team$conf,
+    preferred_region = order[[1]],
+    second_choice = order[[2]],
+    third_choice = order[[3]],
+    fourth_choice = order[[4]]
   )
 }) |>
   bind_rows()
 
-unmatched_venue_coordinates <- venue_coordinate_matches |>
-  filter(match_count == 0L | !is.finite(latitude) | !is.finite(longitude))
-if (nrow(unmatched_venue_coordinates)) {
-  diagnostic_file <- file.path(base_dir, "venue_coordinate_unmatched_teams.csv")
-  readr::write_csv(unmatched_venue_coordinates, diagnostic_file, na = "")
-  stop(
-    "Census Gazetteer could not geolocate ", nrow(unmatched_venue_coordinates),
-    " projected team venues. Review ", diagnostic_file,
-    "; no guessed coordinates were saved."
+if (nrow(team_preference_rows) != dplyr::n_distinct(field$team_key) ||
+    anyDuplicated(team_preference_rows$team_key)) {
+  stop("Could not create one regional preference order for every projected team.")
+}
+message(
+  "Regional preferences loaded for ",
+  sum(team_preference_rows$team_key %in% regional_preferences$team_key),
+  " explicitly listed teams; conference defaults used for ",
+  sum(!team_preference_rows$team_key %in% regional_preferences$team_key),
+  " teams."
+)
+
+team_preference_ranks <- bind_rows(lapply(seq_len(nrow(team_preference_rows)), function(i) {
+  x <- team_preference_rows[i, ]
+  tibble(
+    team_key = x$team_key,
+    region = regions,
+    preference_rank = match(
+      regions,
+      c(x$preferred_region, x$second_choice, x$third_choice, x$fourth_choice)
+    )
   )
-}
-
-team_locations <- venue_coordinate_matches |>
-  transmute(
-    team_key, team, team_id, venue_id, venue_name, venue_city, venue_state,
-    gazetteer_name, latitude, longitude
-  ) |>
-  distinct(team_key, .keep_all = TRUE)
-
-if (nrow(team_locations) != dplyr::n_distinct(field$team_key) ||
-    anyDuplicated(team_locations$team_key) ||
-    any(!is.finite(team_locations$latitude)) ||
-    any(!is.finite(team_locations$longitude))) {
-  stop("ESPN venue-location lookup failed validation for the projected field.")
-}
-
-team_locations_file <- file.path(base_dir, "team_locations.csv")
-readr::write_csv(team_locations, team_locations_file, na = "")
-message("Created ESPN venue-based team-location lookup: ",
-        team_locations_file, " (", nrow(team_locations), " projected teams)")
-
-campus_coordinates <- team_locations |>
-  select(team_key, latitude, longitude) |>
-  distinct(team_key, .keep_all = TRUE)
-
-missing_campus_locations <- field |>
-  distinct(team_key, team) |>
-  anti_join(campus_coordinates, by = "team_key")
-if (nrow(missing_campus_locations)) {
-  stop(
-    "Venue-coordinate lookup is missing selected teams: ",
-    paste(missing_campus_locations$team, collapse = " | "),
-    ". Update ", team_locations_file, " with verified venue coordinates."
-  )
-}
-campus_coordinates <- campus_coordinates |>
-  filter(team_key %in% field$team_key)
-if (nrow(campus_coordinates) != dplyr::n_distinct(field$team_key) ||
-    any(!is.finite(campus_coordinates$latitude)) ||
-    any(!is.finite(campus_coordinates$longitude))) {
-  stop("Venue coordinates are incomplete; cannot safely assign geographic regions.")
-}
-
-# Haversine distance in kilometers.
-haversine_km <- function(lat1, lon1, lat2, lon2) {
-  radians <- pi / 180
-  d_lat <- (lat2 - lat1) * radians
-  d_lon <- (lon2 - lon1) * radians
-  a <- sin(d_lat / 2)^2 +
-    cos(lat1 * radians) * cos(lat2 * radians) * sin(d_lon / 2)^2
-  6371 * 2 * atan2(sqrt(a), sqrt(pmax(0, 1 - a)))
-}
+}))
 
 # Pair the 12 participants within each bid group. Pair numbers run from
 # weakest (1) to strongest (6) within that group.
@@ -1516,39 +1265,39 @@ bracket_slots <- bind_rows(
     regional_seed = ceiling(overall_seed / 4L)
   )
 
-# Assign the four teams/slots on each seed line to the four regional hosts.
-# Each seed line is optimized independently, with one slot per region. For a
-# First Four slot, use the average distance of its two possible participants.
-distance_rows <- lapply(seq_len(nrow(bracket_slots)), function(slot_i) {
+# Assign each seed line to the four regions using team preference ranks.
+# Each seed line gets one slot per region. First Four slots use the average
+# preference rank of the two possible participants.
+preference_rows <- lapply(seq_len(nrow(bracket_slots)), function(slot_i) {
   slot <- bracket_slots[slot_i, ]
   slot_team_keys <- if (slot$is_play_in) {
-    play_in_teams$team_key[play_in_teams$opening_round_game == slot$opening_round_game]
+    play_in_teams$team_key[
+      play_in_teams$opening_round_game == slot$opening_round_game
+    ]
   } else {
     slot$slot_id
   }
-  slot_coords <- campus_coordinates[match(slot_team_keys, campus_coordinates$team_key), ]
-  if (!nrow(slot_coords) || anyNA(slot_coords$latitude) || anyNA(slot_coords$longitude)) {
-    stop("Missing campus coordinates for bracket slot: ", slot$slot_id)
+  slot_ranks <- team_preference_ranks[
+    team_preference_ranks$team_key %in% slot_team_keys, , drop = FALSE
+  ]
+  if (nrow(slot_ranks) != length(slot_team_keys) * length(regions)) {
+    stop("Missing regional preference ranks for bracket slot: ", slot$slot_id)
   }
-  distances <- vapply(seq_along(regions), function(region_i) {
-    host <- regional_hosts[match(regions[[region_i]], regional_hosts$region), ]
-    mean(haversine_km(
-      slot_coords$latitude, slot_coords$longitude,
-      host$latitude, host$longitude
-    ))
+  costs <- vapply(regions, function(region) {
+    mean(slot_ranks$preference_rank[slot_ranks$region == region])
   }, numeric(1))
   tibble::as_tibble(c(
     list(slot_id = slot$slot_id),
-    as.list(stats::setNames(distances, regions))
+    as.list(stats::setNames(costs, regions))
   ))
 })
-slot_distances <- bind_rows(distance_rows)
-distance_matrix <- as.matrix(slot_distances[, regions])
-storage.mode(distance_matrix) <- "numeric"
-rownames(distance_matrix) <- slot_distances$slot_id
+slot_preferences <- bind_rows(preference_rows)
+preference_matrix <- as.matrix(slot_preferences[, regions])
+storage.mode(preference_matrix) <- "numeric"
+rownames(preference_matrix) <- slot_preferences$slot_id
 
-# Enumerate the 24 possible one-to-one region assignments for each seed line
-# and choose the assignment with the lowest combined campus-to-host distance.
+# Enumerate all 24 one-to-one assignments for each seed line and minimize
+# the combined preference penalty.
 region_permutations <- as.matrix(expand.grid(
   rep(list(seq_along(regions)), length(regions))
 ))
@@ -1561,7 +1310,7 @@ region_assignments <- lapply(split(seq_len(nrow(bracket_slots)), bracket_slots$r
     arrange(overall_seed)
   assignment_costs <- apply(region_permutations, 1, function(permutation) {
     sum(vapply(seq_along(regions), function(team_i) {
-      distance_matrix[seed_line$slot_id[[team_i]], regions[[permutation[[team_i]]]]]
+      preference_matrix[seed_line$slot_id[[team_i]], regions[[permutation[[team_i]]]]]
     }, numeric(1)))
   })
   best_assignment <- region_permutations[which.min(assignment_costs), ]
