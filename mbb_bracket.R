@@ -1041,9 +1041,44 @@ if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field)
 # a future tournament's regional assignments; no R-code changes are then needed.
 regions <- c("East", "West", "South", "Midwest")
 regional_host_file <- file.path(base_dir, "regional_hosts.csv")
+
+# The regional-host CSV is tracked in the GitHub repository. If a local clone
+# is missing it (for example, the script was updated without pulling the new
+# data file), download the committed copy automatically.
 if (!file.exists(regional_host_file)) {
-  stop("Regional host lookup is missing: ", regional_host_file)
+  dir.create(dirname(regional_host_file), recursive = TRUE, showWarnings = FALSE)
+  regional_host_url <- paste0(
+    "https://raw.githubusercontent.com/Crice1620/March_Madness_Sim/main/",
+    "data/bracketology/regional_hosts.csv"
+  )
+  regional_host_temp <- paste0(regional_host_file, ".tmp")
+  message("Regional host CSV is missing locally; downloading the repository copy...")
+  download_result <- tryCatch(
+    utils::download.file(
+      regional_host_url, regional_host_temp,
+      mode = "wb", quiet = FALSE
+    ),
+    error = function(e) {
+      message("Regional host download failed: ", conditionMessage(e))
+      1L
+    }
+  )
+  if (!identical(as.integer(download_result), 0L) ||
+      !file.exists(regional_host_temp) ||
+      file.info(regional_host_temp)$size < 50L) {
+    if (file.exists(regional_host_temp)) unlink(regional_host_temp)
+    stop(
+      "Regional host lookup is missing locally and could not be downloaded. ",
+      "Pull data/bracketology/regional_hosts.csv from the repository."
+    )
+  }
+  if (!file.rename(regional_host_temp, regional_host_file)) {
+    if (file.exists(regional_host_temp)) unlink(regional_host_temp)
+    stop("Downloaded regional host CSV but could not save it to: ", regional_host_file)
+  }
+  message("Saved regional host CSV: ", regional_host_file)
 }
+
 regional_hosts <- readr::read_csv(regional_host_file, show_col_types = FALSE) |>
   filter(.data$season_year == .env$season_year, .data$region %in% regions) |>
   mutate(region = as.character(region)) |>
