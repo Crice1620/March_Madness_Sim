@@ -717,21 +717,24 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
     vapply(cells, function(cell) trimws(rvest::html_text2(cell)), character(1))
   })
 
-  expected_headers <- c(
-    "Team Logo", "Team", "Record", "NET", "WAB", "SOR", "KPI", "PCR",
-    "Resume_AVG", "BT", "KP", "BPI", "TSR", "Quality_Avg", "Quads"
-  )
   normalize_header <- function(x) {
     tolower(gsub("[^a-z0-9]+", "", trimws(x)))
   }
   header_idx <- which(vapply(row_text, function(x) {
     h <- normalize_header(x)
-    all(normalize_header(expected_headers) %in% h)
+    required <- c("team", "record", "net", "wab", "sor", "kpi", "pcr",
+                  "bt", "kp", "bpi", "tsr")
+    all(required %in% h) &&
+      (all(c("q1", "q2", "q3", "q4") %in% h) ||
+         sum(h == "avg") >= 2L ||
+         all(normalize_header(c("Resume_AVG", "Quality_Avg", "Quads")) %in% h))
   }, logical(1)))
   if (!length(header_idx)) {
-    stop("Could not locate the 15-column PEARatings Team Sheets header in: ", path)
+    stop("Could not locate the PEARatings Team Sheets table header in: ", path)
   }
   header_idx <- header_idx[[1]]
+  header_cells <- row_text[[header_idx]]
+  current_layout <- all(c("q1", "q2", "q3", "q4") %in% normalize_header(header_cells))
 
   parse_record <- function(x) {
     m <- stringr::str_match(
@@ -744,8 +747,6 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
   parse_quads <- function(x) {
     x <- gsub("\\u00a0", " ", as.character(x))
     x <- gsub("[[:space:]]+", " ", x)
-    # Quads is one displayed column. Extract each explicitly labelled Q1-Q4
-    # record rather than treating it as four separate HTML table cells.
     matches <- stringr::str_match_all(
       x, "(?i)Q([1-4])\\s*[:：]?\\s*(\\d+)\\s*[-–]\\s*(\\d+)"
     )[[1]]
@@ -757,7 +758,6 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
         if (q %in% 1:4) result[q, ] <- as.numeric(matches[j, 3:4])
       }
     } else {
-      # Fallback for compact Quads text containing four W-L pairs in order.
       pairs <- stringr::str_match_all(
         x, "(?<![A-Za-z0-9])(\\d+)\\s*[-–]\\s*(\\d+)(?![A-Za-z0-9])"
       )[[1]]
@@ -773,33 +773,56 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
   for (i in seq.int(header_idx + 1L, length(rows))) {
     values <- row_text[[i]]
     cells <- row_cells[[i]]
-    if (length(cells) != 15L) next
 
-    team_link <- rvest::html_element(cells[[2]], "a")
+    if (current_layout) {
+      # Current PEARatings table: logo, team, record, 11 rating fields,
+      # then four separate Q1-Q4 W-L cells (18 cells total).
+      if (length(cells) != 18L) next
+      team_col <- 2L
+      quad <- matrix(NA_real_, nrow = 4L, ncol = 2L,
+                     dimnames = list(paste0("Q", 1:4), c("wins", "losses")))
+      for (q in 1:4) {
+        rec <- parse_record(values[[14L + q]])
+        quad[q, ] <- rec
+      }
+      metric_cols <- c(NET=4L, WAB_rank=5L, SOR=6L, KPI=7L, PCR=8L,
+                       Resume_Avg=9L, BT=10L, KP=11L, BPI=12L,
+                       TSR=13L, Quality_Avg=14L)
+      metric_values <- suppressWarnings(as.numeric(values[metric_cols]))
+    } else {
+      # Compatibility with the older compact 15-column export.
+      if (length(cells) != 15L) next
+      team_col <- 2L
+      quad <- parse_quads(values[[15L]])
+      if (is.null(quad)) next
+      metric_cols <- c(NET=4L, WAB_rank=5L, SOR=6L, KPI=7L, PCR=8L,
+                       Resume_Avg=9L, BT=10L, KP=11L, BPI=12L,
+                       TSR=13L, Quality_Avg=14L)
+      metric_values <- suppressWarnings(as.numeric(values[metric_cols]))
+    }
+
+    team_link <- rvest::html_element(cells[[team_col]], "a")
     team_name <- if (inherits(team_link, "xml_missing")) {
-      trimws(values[[2]])
+      trimws(values[[team_col]])
     } else {
       trimws(rvest::html_text2(team_link))
     }
-    if (is.na(team_name) || !nzchar(team_name)) next
-
-    quad <- parse_quads(values[[15]])
-    if (is.null(quad)) next
+    if (is.na(team_name) || !nzchar(team_name) || anyNA(metric_values) || anyNA(quad)) next
 
     parsed_rows[[length(parsed_rows) + 1L]] <- tibble::tibble(
       Team = team_name,
       Record = values[[3]],
-      NET = suppressWarnings(as.numeric(values[[4]])),
-      WAB_rank = suppressWarnings(as.numeric(values[[5]])),
-      SOR = suppressWarnings(as.numeric(values[[6]])),
-      KPI = suppressWarnings(as.numeric(values[[7]])),
-      PCR = suppressWarnings(as.numeric(values[[8]])),
-      Resume_Avg = suppressWarnings(as.numeric(values[[9]])),
-      BT = suppressWarnings(as.numeric(values[[10]])),
-      KP = suppressWarnings(as.numeric(values[[11]])),
-      BPI = suppressWarnings(as.numeric(values[[12]])),
-      TSR = suppressWarnings(as.numeric(values[[13]])),
-      Quality_Avg = suppressWarnings(as.numeric(values[[14]])),
+      NET = metric_values[["NET"]],
+      WAB_rank = metric_values[["WAB_rank"]],
+      SOR = metric_values[["SOR"]],
+      KPI = metric_values[["KPI"]],
+      PCR = metric_values[["PCR"]],
+      Resume_Avg = metric_values[["Resume_Avg"]],
+      BT = metric_values[["BT"]],
+      KP = metric_values[["KP"]],
+      BPI = metric_values[["BPI"]],
+      TSR = metric_values[["TSR"]],
+      Quality_Avg = metric_values[["Quality_Avg"]],
       Q1_wins = quad["Q1", "wins"], Q1_losses = quad["Q1", "losses"],
       Q2_wins = quad["Q2", "wins"], Q2_losses = quad["Q2", "losses"],
       Q3_wins = quad["Q3", "wins"], Q3_losses = quad["Q3", "losses"],
@@ -810,7 +833,7 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
   source <- dplyr::bind_rows(parsed_rows)
   if (nrow(source) < 300L || nrow(source) > 400L) {
     stop("PEARatings Team Sheets returned ", nrow(source),
-         " parsed teams; expected 300-400. Check the 15-column row layout and Quads text.")
+         " parsed teams; expected 300-400. Check the table row layout and quad records.")
   }
   if (anyNA(source$Team) || any(!nzchar(source$Team)) ||
       anyDuplicated(source$Team)) {
