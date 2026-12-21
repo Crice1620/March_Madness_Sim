@@ -1,0 +1,62 @@
+team_key,preferred_region,second_choice,third_choice,fourth_choice
+illinois,Midwest,South,East,West
+kansas,Midwest,West,South,East
+duke,East,South,Midwest,West
+tennessee,South,Midwest,East,West
+ucla,West,Midwest,South,East
+gonzaga,West,Midwest,South,East
+arizona,West,South,Midwest,East
+houston,South,Midwest,West,East
+purdue,Midwest,East,South,West
+michigan,Midwest,East,South,West
+michigan st,Midwest,East,South,West
+ohio st,Midwest,East,South,West
+wisconsin,Midwest,East,South,West
+iowa st,Midwest,South,West,East
+indiana,Midwest,East,South,West
+kentucky,South,Midwest,East,West
+louisville,South,Midwest,East,West
+florida,South,East,Midwest,West
+alabama,South,East,Midwest,West
+auburn,South,East,Midwest,West
+arkansas,South,Midwest,West,East
+texas,South,Midwest,West,East
+texas tech,South,West,Midwest,East
+baylor,South,Midwest,West,East
+oklahoma,South,Midwest,West,East
+oklahoma st,South,Midwest,West,East
+missouri,Midwest,South,East,West
+memphis,South,Midwest,East,West
+ole miss,South,Midwest,East,West
+mississippi st,South,Midwest,East,West
+georgia,South,East,Midwest,West
+georgia st,South,East,Midwest,West
+north carolina,East,South,Midwest,West
+nc state,East,South,Midwest,West
+wake forest,East,South,Midwest,West
+virginia,East,South,Midwest,West
+virginia tech,East,South,Midwest,West
+clemson,East,South,Midwest,West
+florida st,East,South,Midwest,West
+miami fl,East,South,Midwest,West
+maryland,East,Midwest,South,West
+penn st,East,Midwest,South,West
+villanova,East,Midwest,South,West
+connecticut,East,Midwest,South,West
+st johns,East,Midwest,South,West
+marquette,Midwest,East,South,West
+creighton,Midwest,West,South,East
+dayton,Midwest,East,South,West
+xavier,Midwest,East,South,West
+butler,Midwest,East,South,West
+san diego st,West,South,Midwest,East
+boise st,West,Midwest,South,East
+nevada,West,Midwest,South,East
+new mexico,West,South,Midwest,East
+colorado st,West,Midwest,South,East
+utah st,West,Midwest,South,East
+byu,West,Midwest,South,East
+usc,West,Midwest,South,East
+oregon,West,Midwest,South,East
+washington,West,Midwest,South,East
+saint marys,West,Midwest,South,East
