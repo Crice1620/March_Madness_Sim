@@ -415,6 +415,82 @@ get_ncaa_labels <- function(year) {
     )
 }
 
+# Retrieve the actual automatic-qualifier list from each tournament's
+# qualification section. AQs are deliberately excluded from at-large model
+# training rather than incorrectly treated as at-large selections or misses.
+get_ncaa_automatic_qualifiers <- function(year) {
+  raw_file <- file.path(
+    raw_dir, paste0("ncaa_automatic_qualifiers_", year, ".html")
+  )
+  url <- paste0(
+    "https://en.wikipedia.org/wiki/",
+    as.integer(year),
+    "_NCAA_Division_I_men%27s_basketball_tournament"
+  )
+  download_cached(url, raw_file, min_bytes = 10000L)
+
+  doc <- rvest::read_html(raw_file)
+  headings <- rvest::html_elements(doc, "h3")
+  heading_text <- stringr::str_to_lower(
+    stringr::str_squish(rvest::html_text2(headings))
+  )
+  heading_idx <- which(heading_text == "automatic qualifiers")
+
+  if (length(heading_idx) != 1L) {
+    stop(
+      "Could not identify exactly one 'Automatic qualifiers' section for ",
+      year, ". Cached page: ", raw_file
+    )
+  }
+
+  aq_table_node <- xml2::xml_find_first(
+    headings[[heading_idx[[1]]]],
+    "following-sibling::table[1]"
+  )
+  if (inherits(aq_table_node, "xml_missing")) {
+    stop(
+      "The automatic-qualifier table was not found for ", year,
+      ". Cached page: ", raw_file
+    )
+  }
+
+  aq_table <- rvest::html_table(aq_table_node, fill = TRUE)
+  normalized_columns <- gsub(
+    "[^a-z0-9]+", "", tolower(trimws(names(aq_table)))
+  )
+  team_col <- which(normalized_columns == "team")
+
+  if (length(team_col) != 1L) {
+    stop(
+      "Could not identify the Team column in the automatic-qualifier table for ",
+      year, ". Cached page: ", raw_file
+    )
+  }
+
+  aq_teams <- stringr::str_squish(as.character(aq_table[[team_col]]))
+  aq_teams <- aq_teams[!is.na(aq_teams) & nzchar(aq_teams)]
+  aq_keys <- team_key(aq_teams)
+
+  expected_aqs <- if (as.integer(year) %in% c(2021L, 2025L, 2026L)) 31L else 32L
+  result <- tibble(
+    tournament_year = as.integer(year),
+    automatic_qualifier = aq_teams,
+    team_key = aq_keys
+  ) |>
+    filter(!is.na(team_key), nzchar(team_key)) |>
+    distinct(team_key, .keep_all = TRUE)
+
+  if (nrow(result) != expected_aqs) {
+    stop(
+      "Automatic-qualifier table returned ", nrow(result), " unique teams for ",
+      year, "; expected ", expected_aqs, ". Cached page: ", raw_file,
+      ". Fix the source parser; do not train with incomplete bid labels."
+    )
+  }
+
+  result
+}
+
 # ---------------------------------------------------------------------------
 # 4. Historical Torvik Team Sheets
 # ---------------------------------------------------------------------------
@@ -551,10 +627,33 @@ for (i in seq_len(nrow(selection_dates))) {
 
   net <- get_pearatings_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
-  # Historical training uses Torvik Team Sheets as the sole predictor source.
-  # NCAA tournament labels are joined using normalized school names only.
+  aq_labels <- get_ncaa_automatic_qualifiers(yr)
+
+  # Historical training uses Selection Sunday PEARatings predictors, actual
+  # NCAA seeds, and the tournament's published automatic-qualifier list.
   net$team_key <- team_key(net$Team)
   labels$team_key <- team_key(labels$label_team)
+  aq_labels$team_key <- team_key(aq_labels$automatic_qualifier)
+
+  if (anyNA(aq_labels$team_key) || anyDuplicated(aq_labels$team_key) ||
+      any(!aq_labels$team_key %in% labels$team_key)) {
+    stop(
+      "Historical AQ labels do not cleanly match the NCAA bracket field for ",
+      yr, ". Check the cached automatic-qualifier source."
+    )
+  }
+
+  labels <- labels |>
+    mutate(
+      bid_type = if_else(
+        team_key %in% aq_labels$team_key, "Automatic", "At-Large"
+      )
+    )
+  expected_aqs <- if (as.integer(yr) %in% c(2021L, 2025L, 2026L)) 31L else 32L
+  if (sum(labels$bid_type == "Automatic") != expected_aqs ||
+      sum(labels$bid_type == "At-Large") != 68L - expected_aqs) {
+    stop("Historical bid-type labels failed validation for ", yr, ".")
+  }
 
   if (anyNA(net$team_key) || anyNA(labels$team_key) ||
       anyDuplicated(net$team_key) || anyDuplicated(labels$team_key)) {
@@ -580,7 +679,10 @@ for (i in seq_len(nrow(selection_dates))) {
   # Crosswalk now contains only the Torvik school and NCAA tournament label.
   crosswalk_rows[[as.character(yr)]] <- net |>
     select(tournament_year, net_team = Team, team_key) |>
-    left_join(labels |> select(team_key, label_team, seed), by = "team_key")
+    left_join(
+      labels |> select(team_key, label_team, seed, bid_type),
+      by = "team_key"
+    )
 
   merged <- net |>
     select(
@@ -591,11 +693,19 @@ for (i in seq_len(nrow(selection_dates))) {
       Q3_wins, Q3_losses, Q4_wins, Q4_losses
     ) |>
     left_join(
-      labels |> select(tournament_year, team_key, seed, selected),
+      labels |> select(tournament_year, team_key, seed, selected, bid_type),
       by = c("tournament_year", "team_key")
     ) |>
     mutate(
       selected = if_else(is.na(selected), 0L, as.integer(selected)),
+      bid_type = if_else(is.na(bid_type), "Not Selected", as.character(bid_type)),
+      # AQ teams are not negative examples for at-large selection. They are
+      # removed from that model's training and validation population entirely.
+      at_large_selected = case_when(
+        bid_type == "Automatic" ~ NA_integer_,
+        bid_type == "At-Large" ~ 1L,
+        TRUE ~ 0L
+      ),
       seed = as.integer(seed),
       Q1_pct = if_else(Q1_wins + Q1_losses > 0,
                        Q1_wins / (Q1_wins + Q1_losses), 0),
@@ -622,6 +732,11 @@ for (i in seq_len(nrow(selection_dates))) {
   }
   if (any(!is.na(merged$seed[merged$selected == 0L]))) {
     stop("A non-selected team unexpectedly has a seed in ", yr, ".")
+  }
+  if (sum(merged$bid_type == "Automatic") != expected_aqs ||
+      sum(merged$bid_type == "At-Large") != 68L - expected_aqs ||
+      any(!is.na(merged$at_large_selected[merged$bid_type == "Automatic"]))) {
+    stop("Historical at-large/AQ label validation failed for ", yr, ".")
   }
 
   season_file <- file.path(processed_dir, paste0("bracketology_", yr, ".csv"))
@@ -783,32 +898,44 @@ for (held_year in years) {
   train_s <- apply_scaler(train, scaler)
   test_s <- apply_scaler(test, scaler)
 
+  # Fit/evaluate only teams that were eligible for an at-large selection.
+  # Actual AQs are excluded rather than being mislabeled as at-large wins.
+  selection_train <- train_s |> filter(!is.na(at_large_selected))
+  selection_test <- test_s |> filter(!is.na(at_large_selected))
+
   selection_fit <- glm(
-    stats::reformulate(feature_columns, response = "selected"),
-    data = train_s,
+    stats::reformulate(feature_columns, response = "at_large_selected"),
+    data = selection_train,
     family = binomial()
   )
   if (!isTRUE(selection_fit$converged) ||
       any(!is.finite(coef(selection_fit)))) {
-    stop("Selection model failed to converge with ", held_year, " held out.")
+    stop("At-large selection model failed to converge with ", held_year, " held out.")
   }
 
-  p <- as.numeric(predict(selection_fit, newdata = test_s, type = "response"))
+  p <- as.numeric(predict(
+    selection_fit,
+    newdata = selection_test[, feature_columns, drop = FALSE],
+    type = "response"
+  ))
   cls <- as.integer(p >= 0.5)
-  actual <- as.integer(test_s$selected)
+  actual <- as.integer(selection_test$at_large_selected)
   p_safe <- pmin(pmax(p, 1e-15), 1 - 1e-15)
+  historical_al_count <- sum(actual)
+  top_n <- order(p, decreasing = TRUE)[seq_len(historical_al_count)]
+  top_n_recall <- sum(actual[top_n] == 1L) / historical_al_count
 
-  selection_predictions[[as.character(held_year)]] <- test |>
+  selection_predictions[[as.character(held_year)]] <- selection_test |>
     transmute(
-      tournament_year, Team, selected,
+      tournament_year, Team, at_large_selected,
       predicted_probability = p,
       predicted_class = cls
     )
 
   selection_metrics[[as.character(held_year)]] <- tibble(
     held_out_year = held_year,
-    teams = nrow(test_s),
-    selected = sum(actual),
+    eligible_non_aq_teams = nrow(selection_test),
+    actual_at_large = historical_al_count,
     accuracy = mean(cls == actual),
     sensitivity = sum(cls == 1L & actual == 1L) / sum(actual == 1L),
     specificity = sum(cls == 0L & actual == 0L) / sum(actual == 0L),
@@ -816,7 +943,8 @@ for (held_year in years) {
     brier_score = mean((p - actual)^2),
     log_loss = -mean(actual * log(p_safe) + (1 - actual) * log(1 - p_safe)),
     false_positives = sum(cls == 1L & actual == 0L),
-    false_negatives = sum(cls == 0L & actual == 1L)
+    false_negatives = sum(cls == 0L & actual == 1L),
+    top_historical_cutoff_recall = top_n_recall
   )
 
   seed_train <- train_s |> filter(selected == 1L, !is.na(seed))
@@ -871,9 +999,11 @@ write_csv(seed_metrics_df,
 final_scaler <- fit_scaler(historical, feature_columns)
 historical_scaled <- apply_scaler(historical, final_scaler)
 
+final_selection_training <- historical_scaled |>
+  filter(!is.na(at_large_selected))
 final_selection_model <- glm(
-  stats::reformulate(feature_columns, response = "selected"),
-  data = historical_scaled,
+  stats::reformulate(feature_columns, response = "at_large_selected"),
+  data = final_selection_training,
   family = binomial()
 )
 final_seed_model <- lm(
@@ -888,7 +1018,8 @@ models <- list(
   seed_feature_columns = seed_feature_columns,
   scaler = final_scaler,
   historical_years = years,
-  selection_training_rows = nrow(historical_scaled),
+  selection_training_rows = nrow(final_selection_training),
+  selection_excluded_aq_rows = sum(historical_scaled$bid_type == "Automatic"),
   seed_training_rows = sum(historical_scaled$selected == 1L),
   q1a_included = TRUE,
   source_version = "Historical Torvik Team Sheets only (ratings, WAB, averages, and quadrant records)"
@@ -902,11 +1033,16 @@ meta <- list(
   predictors = feature_columns,
   seed_predictors = seed_feature_columns,
   q1a_included = TRUE,
-  selection_model = "Logistic regression; leave-one-season-out validation",
-  seed_model = "Linear regression on selected teams; leave-one-season-out validation",
-  selection_source = "Bart PEARatings Selection Sunday Team Sheets",
-  game_data_source = "Not used; predictors are sourced from Torvik Team Sheets",
-  label_source = "NCAA historical bracket API",
+  selection_model = paste(
+    "Logistic regression predicting actual at-large selection;",
+    "historical AQ teams excluded from both positive and negative training labels;",
+    "leave-one-season-out validation"
+  ),
+  seed_model = "Linear regression on all selected teams (AQ and at-large); leave-one-season-out validation",
+  selection_source = "PEARatings Selection Sunday Team Sheets",
+  game_data_source = "Not used; predictors are sourced from PEARatings Team Sheets",
+  label_source = "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
+  aq_label_source = "Published automatic qualifiers table in each season's NCAA tournament article",
   selection_metrics = selection_metrics_df,
   seed_metrics = seed_metrics_df
 )
@@ -924,5 +1060,6 @@ print(selection_metrics_df)
 message("Seeding LOSO metrics:")
 print(seed_metrics_df)
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
-message("Torvik ratings, WAB, résumé/quality averages, and quadrant metrics included in both models.")
+message("PEARatings metrics, WAB, résumé/quality averages, and quadrant metrics included in both models.")
+message("At-large selection training excludes historical automatic qualifiers; seed training retains all selected teams.")
 message("============================================================")
