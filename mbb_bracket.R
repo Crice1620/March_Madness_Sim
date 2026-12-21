@@ -1126,14 +1126,18 @@ team_preference_rows <- lapply(seq_len(nrow(field)), function(i) {
     }
     order <- c(requested, setdiff(regions, requested))
   }
-  tibble(
-    team_key = team$team_key,
-    team = team$team,
-    conf = team$conf,
+  # Use base data.frame() here rather than tibble()'s data-mask evaluation.
+  # A field column named "team" can mask the local one-row tibble in expressions
+  # such as team$conf inside tibble(), producing an atomic-vector $ error.
+  data.frame(
+    team_key = team[["team_key"]],
+    team = team[["team"]],
+    conf = team[["conf"]],
     preferred_region = order[[1]],
     second_choice = order[[2]],
     third_choice = order[[3]],
-    fourth_choice = order[[4]]
+    fourth_choice = order[[4]],
+    stringsAsFactors = FALSE
   )
 }) |>
   bind_rows()
