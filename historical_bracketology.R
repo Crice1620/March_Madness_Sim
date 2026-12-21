@@ -652,9 +652,11 @@ for (i in seq_len(nrow(selection_dates))) {
   # The NCAA bracket feed sometimes appends a mascot or uses a longer
   # display name than Wikipedia's AQ table. Resolve each AQ name to the
   # longest matching prefix in the actual bracket field before validating.
-  aq_labels$team_key <- resolve_team_keys(
-    aq_labels$automatic_qualifier,
-    labels$team_key
+  aq_exact_keys <- team_key(aq_labels$automatic_qualifier)
+  aq_labels$team_key <- ifelse(
+    aq_exact_keys %in% labels$team_key,
+    aq_exact_keys,
+    resolve_team_keys(aq_labels$automatic_qualifier, labels$team_key)
   )
 
   unmatched_aqs <- aq_labels |>
