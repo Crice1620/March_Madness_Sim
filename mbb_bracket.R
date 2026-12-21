@@ -1105,12 +1105,28 @@ if (!all(required_preference_columns %in% names(regional_preferences))) {
 }
 regional_preferences <- regional_preferences |>
   mutate(across(all_of(required_preference_columns), as.character))
-if (anyDuplicated(regional_preferences$team_key) ||
+
+# The projected field uses ESPN's canonical display-name keys (usually
+# including the mascot), while regional_preferences.csv intentionally uses
+# short school names. Resolve the CSV names through the same ESPN directory
+# before matching; comparing the two raw key formats produced 0/76 matches.
+regional_preferences$resolved_team_key <- resolve_espn_team_keys(
+  regional_preferences$team_key, team_directory
+)
+unresolved_preferences <- regional_preferences |>
+  filter(is.na(resolved_team_key) | !nzchar(resolved_team_key))
+if (nrow(unresolved_preferences)) {
+  stop(
+    "Could not resolve regional preference school names through ESPN: ",
+    paste(unresolved_preferences$team_key, collapse = "; ")
+  )
+}
+if (anyDuplicated(regional_preferences$resolved_team_key) ||
     any(!regional_preferences$preferred_region %in% regions) ||
     any(!unlist(regional_preferences[, c(
       "second_choice", "third_choice", "fourth_choice"
     )]) %in% c(regions, NA_character_))) {
-  stop("Regional preference CSV contains duplicate teams or invalid region names.")
+  stop("Regional preference CSV contains duplicate teams or invalid region names after ESPN name resolution.")
 }
 
 conference_region_order <- function(conf) {
@@ -1138,7 +1154,7 @@ conference_region_order <- function(conf) {
 
 team_preference_rows <- lapply(seq_len(nrow(field)), function(i) {
   team <- tibble::as_tibble(field[i, , drop = FALSE])
-  pref_i <- match(team$team_key, regional_preferences$team_key)
+  pref_i <- match(team$team_key, regional_preferences$resolved_team_key)
   if (is.na(pref_i)) {
     order <- conference_region_order(team$conf)
   } else {
@@ -1194,13 +1210,68 @@ team_preference_ranks <- bind_rows(lapply(seq_len(nrow(team_preference_rows)), f
 # Pair the 12 participants within each bid group. Pair numbers run from
 # weakest (1) to strongest (6) within that group.
 make_play_in_pairs <- function(data, prefix) {
-  data |>
+  participants <- data |>
     filter(opening_round) |>
     arrange(desc(seeding_score), team) |>
-    mutate(
-      pair_number = rep(seq_len(6L), each = 2L),
-      opening_round_game = paste0(prefix, "-", pair_number)
+    as.data.frame()
+
+  if (nrow(participants) != 12L) {
+    stop(prefix, " First Four pairing expected 12 participants; found ",
+         nrow(participants), ".")
+  }
+
+  # Find a six-game perfect matching that first minimizes same-conference
+  # pairings, then keeps similarly ranked teams together. The previous
+  # adjacent-row pairing could create ACC/Big East/Big Ten rematches.
+  solve_pairs <- function(remaining) {
+    if (!length(remaining)) {
+      return(list(conflicts = 0L, rank_distance = 0L,
+                  pairs = matrix(integer(), ncol = 2L)))
+    }
+
+    first <- remaining[[1]]
+    candidates <- remaining[-1]
+    best <- NULL
+
+    for (opponent in candidates) {
+      tail_result <- solve_pairs(remaining[!remaining %in% c(first, opponent)])
+      same_conf <- identical(
+        as.character(participants$conf[[first]]),
+        as.character(participants$conf[[opponent]])
+      )
+      candidate <- list(
+        conflicts = tail_result$conflicts + as.integer(same_conf),
+        rank_distance = tail_result$rank_distance + abs(first - opponent),
+        pairs = rbind(c(first, opponent), tail_result$pairs)
+      )
+
+      if (is.null(best) ||
+          candidate$conflicts < best$conflicts ||
+          (candidate$conflicts == best$conflicts &&
+           candidate$rank_distance < best$rank_distance)) {
+        best <- candidate
+      }
+    }
+    best
+  }
+
+  pairing <- solve_pairs(seq_len(nrow(participants)))
+  if (pairing$conflicts > 0L) {
+    stop(
+      "Could not construct conference-safe ", prefix,
+      " First Four games. Remaining same-conference pairings: ",
+      pairing$conflicts, ". Refusing to publish an invalid bracket."
     )
+  }
+
+  pair_rows <- lapply(seq_len(nrow(pairing$pairs)), function(i) {
+    participants[pairing$pairs[i, ], , drop = FALSE] |>
+      mutate(
+        pair_number = i,
+        opening_round_game = paste0(prefix, "-", i)
+      )
+  })
+  bind_rows(pair_rows)
 }
 
 play_in_teams <- bind_rows(
@@ -1536,6 +1607,40 @@ if (nrow(play_in_slot_audit) != 12L ||
     any(play_in_slot_audit$seeds != 1L) ||
     any(play_in_slot_audit$regions != 1L)) {
   stop("First Four validation failed: each matchup must contain two teams competing for the same seed and region.")
+}
+
+# Final audit against the actual 1v16, 8v9, 5v12, 4v13,
+# 6v11, 3v14, 7v10, and 2v15 first-round pairings in every region.
+# Include BOTH possible teams in each First Four slot, not just the slot winner.
+first_round_seed_pairs <- data.frame(
+  seed_a = c(1L, 8L, 5L, 4L, 6L, 3L, 7L, 2L),
+  seed_b = c(16L, 9L, 12L, 13L, 11L, 14L, 10L, 15L)
+)
+first_round_conflicts <- list()
+for (pair_i in seq_len(nrow(first_round_seed_pairs))) {
+  seed_a <- first_round_seed_pairs$seed_a[[pair_i]]
+  seed_b <- first_round_seed_pairs$seed_b[[pair_i]]
+  for (region_name in regions) {
+    teams_a <- field |>
+      filter(region == region_name, regional_seed == seed_a) |>
+      pull(conf)
+    teams_b <- field |>
+      filter(region == region_name, regional_seed == seed_b) |>
+      pull(conf)
+    shared <- intersect(unique(teams_a), unique(teams_b))
+    if (length(shared)) {
+      first_round_conflicts[[length(first_round_conflicts) + 1L]] <-
+        paste0(region_name, " ", seed_a, "v", seed_b, ": ",
+               paste(shared, collapse = ", "))
+    }
+  }
+}
+if (length(first_round_conflicts)) {
+  stop(
+    "Conference-protection audit failed. Same-conference first-round ",
+    "matchups remain: ", paste(first_round_conflicts, collapse = " | "),
+    ". Refusing to publish an invalid bracket."
+  )
 }
 
 slot_counts <- field |>
