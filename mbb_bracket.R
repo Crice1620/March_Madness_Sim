@@ -1067,6 +1067,7 @@ direct_slots <- field |>
   filter(!opening_round) |>
   transmute(
     slot_id = team_key,
+    bid_group = if_else(bid_type == "At-Large", "AL", "AQ"),
     is_play_in = FALSE,
     slot_seeding_score = seeding_score,
     opening_round_game = NA_character_
@@ -1076,12 +1077,43 @@ play_in_slots <- play_in_teams |>
   distinct(opening_round_game, game_seeding_score) |>
   transmute(
     slot_id = opening_round_game,
+    bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ"),
     is_play_in = TRUE,
     slot_seeding_score = game_seeding_score,
     opening_round_game
   )
 
-bracket_slots <- bind_rows(direct_slots, play_in_slots) |>
+# Preserve the committee's selection hierarchy within each bid type:
+# the 32 direct at-large teams must all be seeded ahead of the 12 at-large
+# First Four slots, and the 20 direct AQs ahead of the 12 AQ First Four slots.
+# Raw résumé strength alone must not let a lower-ranked at-large selection
+# jump ahead of a direct at-large team (or a weak AQ jump ahead of a direct AQ).
+bracket_slots <- bind_rows(direct_slots, play_in_slots)
+for (bid in c("AL", "AQ")) {
+  direct_worst <- max(
+    bracket_slots$slot_seeding_score[
+      bracket_slots$bid_group == bid & !bracket_slots$is_play_in
+    ],
+    na.rm = TRUE
+  )
+  play_in_best <- min(
+    bracket_slots$slot_seeding_score[
+      bracket_slots$bid_group == bid & bracket_slots$is_play_in
+    ],
+    na.rm = TRUE
+  )
+  if (is.finite(direct_worst) && is.finite(play_in_best) &&
+      play_in_best <= direct_worst) {
+    shift <- direct_worst - play_in_best + 0.001
+    bracket_slots$slot_seeding_score[
+      bracket_slots$bid_group == bid & bracket_slots$is_play_in
+    ] <- bracket_slots$slot_seeding_score[
+      bracket_slots$bid_group == bid & bracket_slots$is_play_in
+    ] + shift
+  }
+}
+
+bracket_slots <- bracket_slots |>
   arrange(slot_seeding_score, slot_id) |>
   mutate(
     overall_seed = row_number(),
