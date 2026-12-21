@@ -131,7 +131,10 @@ team_key <- function(x) {
   x <- trimws(gsub("\\s+", " ", x))
   # Normalize common school-name variants consistently on both sources.
   x <- gsub("\\ba and m\\b", "am", x)
-  # Normalize "State" wherever it appears, including before a mascot.\n  # Source labels often say "Appalachian State Mountaineers" while ESPN\n  # directory fields may use "Appalachian St"; end-only replacement misses it.\n  x <- gsub("\\bstate\\b", "st", x, perl = TRUE)
+  # Normalize "State" wherever it appears, including before a mascot.
+  # Source labels often say "Appalachian State Mountaineers" while ESPN
+  # directory fields may use "Appalachian St"; end-only replacement misses it.
+  x <- gsub("\\bstate\\b", "st", x, perl = TRUE)
   aliases <- c(
     "uconn" = "connecticut",
     "ucsb" = "uc santa barbara",
