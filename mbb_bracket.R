@@ -1074,8 +1074,20 @@ if (nrow(direct_entries) != 52L) {
   stop("Expected 52 direct-entry teams before assigning bracket slots.")
 }
 
+# The at-large play-in slots belong after the final direct at-large
+# selection, not after an arbitrary 32-team slice of the combined rankings.
+# This preserves strong AQs near the top (e.g. an elite conference champion),
+# while ensuring every direct at-large team is seeded ahead of the last-six
+# at-large play-in games.
+last_direct_at_large_position <- max(which(direct_entries$bid_type == "At-Large"))
+if (sum(direct_entries$bid_type == "At-Large") != 32L ||
+    last_direct_at_large_position < 32L ||
+    last_direct_at_large_position > 52L) {
+  stop("Could not identify the cutoff after the 32 direct at-large teams.")
+}
+
 top_direct_slots <- direct_entries |>
-  slice_head(n = 32L) |>
+  slice_head(n = last_direct_at_large_position) |>
   transmute(
     slot_id = team_key,
     bid_group = bid_type,
@@ -1084,7 +1096,7 @@ top_direct_slots <- direct_entries |>
   )
 
 remaining_direct_slots <- direct_entries |>
-  slice_tail(n = 20L) |>
+  slice((last_direct_at_large_position + 1L):n()) |>
   transmute(
     slot_id = team_key,
     bid_group = bid_type,
@@ -1138,11 +1150,12 @@ bracket_slots <- bind_rows(
     )
   )
 
-if (nrow(top_direct_slots) != 32L ||
+if (nrow(top_direct_slots) != last_direct_at_large_position ||
+    sum(top_direct_slots$bid_group == "At-Large") != 32L ||
     nrow(at_large_play_in_slots) != 6L ||
-    nrow(remaining_direct_slots) != 20L ||
+    nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
     nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: expected 32 strongest direct entries, 6 AL play-ins, 20 remaining direct entries, and 6 AQ play-ins.")
+  stop("Bid hierarchy failed: all 32 direct at-large teams must precede the 6 AL play-in slots; all 52 direct entries and 6 AQ play-in slots must be retained.")
 }
 
 if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
