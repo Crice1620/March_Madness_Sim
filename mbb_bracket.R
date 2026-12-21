@@ -1112,21 +1112,21 @@ if (file.exists(team_venue_schedule_file)) {
     stop("hoopR::load_mbb_schedule() returned no games for ", season_year,
          "; cannot identify team home venues.")
   }
-  required_schedule_columns <- c(
-    "home_id", "home_venue_id", "away_id", "away_venue_id"
-  )
-  missing_schedule_columns <- setdiff(required_schedule_columns, names(venue_schedule))
-  if (length(missing_schedule_columns)) {
-    stop("hoopR schedule is missing required venue fields: ",
-         paste(missing_schedule_columns, collapse = ", "))
-  }
   saveRDS(venue_schedule, team_venue_schedule_file)
+}
+required_schedule_columns <- c(
+  "home_id", "home_venue_id", "away_id", "away_venue_id"
+)
+missing_schedule_columns <- setdiff(required_schedule_columns, names(venue_schedule))
+if (length(missing_schedule_columns)) {
+  stop("hoopR schedule is missing required venue fields: ",
+       paste(missing_schedule_columns, collapse = ", "))
 }
 
 # Cache ESPN's venue directory separately because it changes infrequently.
-venues_file <- file.path(nces_raw_dir <- file.path(base_dir, "raw"),
-                         "hoopr_espn_mbb_venues.rds")
-dir.create(dirname(venues_file), recursive = TRUE, showWarnings = FALSE)
+raw_dir <- file.path(base_dir, "raw")
+venues_file <- file.path(raw_dir, "hoopr_espn_mbb_venues.rds")
+dir.create(raw_dir, recursive = TRUE, showWarnings = FALSE)
 if (file.exists(venues_file)) {
   message("Using cached ESPN MBB venue directory: ", venues_file)
   espn_venues <- readRDS(venues_file)
@@ -1231,7 +1231,7 @@ if (nrow(missing_venues)) {
 # Census Bureau's public 2025 Gazetteer place centroids to geolocate those
 # venue cities. The small reference file is downloaded and cached once.
 gazetteer_file <- file.path(
-  base_dir, "raw", "2025_Gaz_place_national.zip"
+  raw_dir, "2025_Gaz_place_national.zip"
 )
 gazetteer_url <- paste0(
   "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/",
