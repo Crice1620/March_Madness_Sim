@@ -1113,6 +1113,22 @@ regional_preferences <- regional_preferences |>
 regional_preferences$resolved_team_key <- resolve_espn_team_keys(
   regional_preferences$team_key, team_directory
 )
+
+# resolve_espn_team_keys prioritizes exact aliases. Regional preferences are
+# deliberately school-only labels, so add a unique canonical display-name
+# prefix fallback (e.g. "Illinois" -> "Illinois Fighting Illini").
+directory_preference_keys <- team_key(as.character(team_directory$display_name))
+for (i in which(is.na(regional_preferences$resolved_team_key) |
+                !nzchar(regional_preferences$resolved_team_key))) {
+  preference_key <- team_key(regional_preferences$team_key[[i]])
+  hits <- which(
+    directory_preference_keys == preference_key |
+      startsWith(directory_preference_keys, paste0(preference_key, " "))
+  )
+  if (length(hits) == 1L) {
+    regional_preferences$resolved_team_key[[i]] <- directory_preference_keys[[hits]]
+  }
+}
 unresolved_preferences <- regional_preferences |>
   filter(is.na(resolved_team_key) | !nzchar(resolved_team_key))
 if (nrow(unresolved_preferences)) {
@@ -1189,9 +1205,9 @@ if (nrow(team_preference_rows) != dplyr::n_distinct(field$team_key) ||
 }
 message(
   "Regional preferences loaded for ",
-  sum(team_preference_rows$team_key %in% regional_preferences$team_key),
+  sum(team_preference_rows$team_key %in% regional_preferences$resolved_team_key),
   " explicitly listed teams; conference defaults used for ",
-  sum(!team_preference_rows$team_key %in% regional_preferences$team_key),
+  sum(!team_preference_rows$team_key %in% regional_preferences$resolved_team_key),
   " teams."
 )
 
