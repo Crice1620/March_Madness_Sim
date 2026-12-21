@@ -434,6 +434,8 @@ get_ncaa_automatic_qualifiers <- function(year) {
   heading_text <- stringr::str_to_lower(
     stringr::str_squish(rvest::html_text2(headings))
   )
+  # MediaWiki may include its inline "[edit]" link in the heading text.
+  heading_text <- stringr::str_remove(heading_text, "\\s*\\[edit\\]$")
   heading_idx <- which(heading_text == "automatic qualifiers")
 
   if (length(heading_idx) != 1L) {
