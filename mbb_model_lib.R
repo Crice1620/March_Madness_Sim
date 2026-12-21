@@ -718,7 +718,7 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
   })
 
   normalize_header <- function(x) {
-    tolower(gsub("[^a-z0-9]+", "", trimws(x)))
+    gsub("[^a-z0-9]+", "", tolower(trimws(x)))
   }
   header_idx <- which(vapply(row_text, function(x) {
     h <- normalize_header(x)
