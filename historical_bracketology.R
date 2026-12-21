@@ -488,7 +488,9 @@ get_ncaa_automatic_qualifiers <- function(year) {
   if (nrow(result) != expected_aqs) {
     stop(
       "Automatic-qualifier table returned ", nrow(result), " unique teams for ",
-      year, "; expected ", expected_aqs, ". Cached page: ", raw_file,
+      year, "; expected ", expected_aqs, ". Parsed names: ",
+      paste(sort(result$automatic_qualifier), collapse = " | "),
+      ". Cached page: ", raw_file,
       ". Fix the source parser; do not train with incomplete bid labels."
     )
   }
