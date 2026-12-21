@@ -1034,9 +1034,8 @@ if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field)
 
 regions <- c("East", "West", "South", "Midwest")
 
-# Pair the 12 participants in each bid group by similar seeding strength.
-# Pairing the weakest adjacent teams avoids games between mismatched seed
-# levels. No fixed number of games is assigned to any seed line.
+# Pair the 12 participants within each bid group. Pair numbers run from
+# weakest (1) to strongest (6) within that group.
 make_play_in_pairs <- function(data, prefix) {
   data |>
     filter(opening_round) |>
@@ -1044,11 +1043,7 @@ make_play_in_pairs <- function(data, prefix) {
     mutate(
       pair_number = rep(seq_len(6L), each = 2L),
       opening_round_game = paste0(prefix, "-", pair_number)
-    ) |>
-    group_by(opening_round_game) |>
-    # Use the paired participants' average seeding strength for the game slot.
-    mutate(game_seeding_score = mean(seeding_score, na.rm = TRUE)) |>
-    ungroup()
+    )
 }
 
 play_in_teams <- bind_rows(
@@ -1062,60 +1057,62 @@ if (nrow(play_in_teams) != 24L ||
   stop("First Four pairing failed: expected 12 games with exactly two teams each.")
 }
 
-# Create the 64 actual first-round slots: 52 direct entries plus 12 play-in
-# game slots. Rank each game by the average strength of its two participants.
-direct_slots <- field |>
-  filter(!opening_round) |>
+# Build the 64 first-round slots in the required bid hierarchy:
+# 1) 32 direct at-large teams,
+# 2) six at-large play-in game slots (the final 12 at-large selections),
+# 3) 20 direct automatic qualifiers,
+# 4) two AQ play-in slots on the 15 line (the next-worst four AQs),
+# 5) four AQ play-in slots on the 16 line (the 8 worst AQs).
+#
+# No average of the two play-in teams' seeding scores is used to place a game.
+direct_at_large_slots <- field |>
+  filter(bid_type == "At-Large", !opening_round) |>
+  arrange(seeding_score, team) |>
   transmute(
     slot_id = team_key,
-    bid_group = if_else(bid_type == "At-Large", "AL", "AQ"),
+    bid_group = "AL",
     is_play_in = FALSE,
-    slot_seeding_score = seeding_score,
+    opening_round_game = NA_character_
+  )
+
+direct_aq_slots <- field |>
+  filter(bid_type == "Automatic", !opening_round) |>
+  arrange(seeding_score, team) |>
+  transmute(
+    slot_id = team_key,
+    bid_group = "AQ",
+    is_play_in = FALSE,
     opening_round_game = NA_character_
   )
 
 play_in_slots <- play_in_teams |>
-  distinct(opening_round_game, game_seeding_score) |>
-  transmute(
-    slot_id = opening_round_game,
+  distinct(opening_round_game, pair_number) |>
+  mutate(
     bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ"),
     is_play_in = TRUE,
-    slot_seeding_score = game_seeding_score,
-    opening_round_game
-  )
+    slot_id = opening_round_game
+  ) |>
+  select(slot_id, bid_group, is_play_in, opening_round_game, pair_number)
 
-# Preserve the committee's selection hierarchy within each bid type:
-# the 32 direct at-large teams must all be seeded ahead of the 12 at-large
-# First Four slots, and the 20 direct AQs ahead of the 12 AQ First Four slots.
-# Raw résumé strength alone must not let a lower-ranked at-large selection
-# jump ahead of a direct at-large team (or a weak AQ jump ahead of a direct AQ).
-bracket_slots <- bind_rows(direct_slots, play_in_slots)
-for (bid in c("AL", "AQ")) {
-  direct_worst <- max(
-    bracket_slots$slot_seeding_score[
-      bracket_slots$bid_group == bid & !bracket_slots$is_play_in
-    ],
-    na.rm = TRUE
-  )
-  play_in_best <- min(
-    bracket_slots$slot_seeding_score[
-      bracket_slots$bid_group == bid & bracket_slots$is_play_in
-    ],
-    na.rm = TRUE
-  )
-  if (is.finite(direct_worst) && is.finite(play_in_best) &&
-      play_in_best <= direct_worst) {
-    shift <- direct_worst - play_in_best + 0.001
-    bracket_slots$slot_seeding_score[
-      bracket_slots$bid_group == bid & bracket_slots$is_play_in
-    ] <- bracket_slots$slot_seeding_score[
-      bracket_slots$bid_group == bid & bracket_slots$is_play_in
-    ] + shift
-  }
-}
+at_large_play_in_slots <- play_in_slots |>
+  filter(bid_group == "AL") |>
+  # Pair 6 is the strongest of the last six at-large slots; pair 1 is weakest.
+  arrange(desc(pair_number)) |>
+  select(-pair_number)
 
-bracket_slots <- bracket_slots |>
-  arrange(slot_seeding_score, slot_id) |>
+aq_play_in_slots <- play_in_slots |>
+  filter(bid_group == "AQ") |>
+  # AQ pairs 6 and 5 receive the two 15-seed slots.
+  # AQ pairs 4 through 1 receive the four 16-seed slots.
+  arrange(desc(pair_number)) |>
+  select(-pair_number)
+
+bracket_slots <- bind_rows(
+  direct_at_large_slots,
+  at_large_play_in_slots,
+  direct_aq_slots,
+  aq_play_in_slots
+) |>
   mutate(
     overall_seed = row_number(),
     regional_seed = ceiling(overall_seed / 4L),
@@ -1133,6 +1130,18 @@ bracket_slots <- bracket_slots |>
       NA_character_
     )
   )
+
+if (nrow(direct_at_large_slots) != 32L ||
+    nrow(at_large_play_in_slots) != 6L ||
+    nrow(direct_aq_slots) != 20L ||
+    nrow(aq_play_in_slots) != 6L) {
+  stop("Bid hierarchy failed: expected 32 direct AL, 6 AL play-ins, 20 direct AQ, and 6 AQ play-ins.")
+}
+
+if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
+    any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 5:6)] != 15L)) {
+  stop("AQ First Four seed-line assignment failed: AQ games 1-4 must be 16-seed games and AQ games 5-6 must be 15-seed games.")
+}
 
 if (nrow(bracket_slots) != 64L ||
     dplyr::n_distinct(bracket_slots$slot_id) != 64L ||
