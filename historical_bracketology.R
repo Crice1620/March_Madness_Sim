@@ -649,34 +649,33 @@ for (i in seq_len(nrow(selection_dates))) {
   net$team_key <- team_key(net$Team)
   labels$team_key <- team_key(labels$label_team)
 
-  # The NCAA bracket feed sometimes appends a mascot or uses a longer
-  # display name than Wikipedia's AQ table. Resolve each AQ name to the
-  # longest matching prefix in the actual bracket field before validating.
-  # Wikipedia spells four 2021 AQ school names with "State", while the
-  # NCAA bracket feed uses the official shortened "St." display names.
-  # Match those source labels explicitly before applying normalized-key logic.
-  aq_bracket_aliases <- c(
-    "Cleveland State" = "Cleveland St.",
-    "Norfolk State" = "Norfolk St.",
-    "Morehead State" = "Morehead St.",
-    "Appalachian State" = "Appalachian St."
-  )
-  aq_match_names <- ifelse(
-    aq_labels$automatic_qualifier %in% names(aq_bracket_aliases),
-    unname(aq_bracket_aliases[aq_labels$automatic_qualifier]),
-    aq_labels$automatic_qualifier
-  )
-  aq_label_idx <- match(aq_match_names, labels$label_team)
+  # Match AQ source names to the actual NCAA bracket labels. Sources can
+  # differ by punctuation, "State"/"St.", or appended mascots. Use normalized
+  # exact matches first, then accept a prefix match only when it identifies
+  # exactly one NCAA bracket team.
   aq_exact_keys <- team_key(aq_labels$automatic_qualifier)
-  aq_labels$team_key <- ifelse(
-    !is.na(aq_label_idx),
-    labels$team_key[aq_label_idx],
-    ifelse(
-      aq_exact_keys %in% labels$team_key,
-      aq_exact_keys,
-      resolve_team_keys(aq_labels$automatic_qualifier, labels$team_key)
+  bracket_keys <- labels$team_key
+
+  aq_labels$team_key <- vapply(seq_along(aq_exact_keys), function(i) {
+    aq_key <- aq_exact_keys[[i]]
+    if (is.na(aq_key) || !nzchar(aq_key)) return(NA_character_)
+
+    exact <- which(bracket_keys == aq_key)
+    if (length(exact) == 1L) return(bracket_keys[[exact]])
+
+    prefix <- which(
+      startsWith(aq_key, paste0(bracket_keys, " ")) |
+        startsWith(bracket_keys, paste0(aq_key, " "))
     )
-  )
+    if (length(prefix) == 1L) return(bracket_keys[[prefix]])
+
+    # Retain the existing longest-prefix resolver as a final fallback for
+    # school-name variants that include additional source-specific wording.
+    resolved <- resolve_team_keys(
+      aq_labels$automatic_qualifier[[i]], bracket_keys
+    )
+    if (!is.na(resolved) && resolved %in% bracket_keys) resolved else NA_character_
+  }, character(1))
 
   unmatched_aqs <- aq_labels |>
     filter(is.na(team_key) | !team_key %in% labels$team_key)
