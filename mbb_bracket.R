@@ -637,35 +637,48 @@ extract_standing_groups <- function(payload) {
     filter(!is.na(team), nzchar(team), !is.na(conf), nzchar(conf)) |>
     distinct(conf, team, .keep_all = TRUE)
 
-  # ESPN's Division I endpoint returns one league-wide table (group 50),
-  # not one nested table per conference. The hoopR ESPN directory supplies
-  # each team's current conference_name, so use it to assign membership.
-  # Resolve school-only standings labels through the same ESPN crosswalk used
-  # for the NET snapshot before attaching conference membership.
-  out$team_key <- resolve_espn_team_keys(out$team, team_directory)
-
-  # hoopR's team-directory conference enrichment can fail independently
-  # while its base team list still succeeds. Prefer its conference labels when
-  # present; otherwise map the ESPN group_id values to names using ESPN's
-  # public conference endpoint (HTTPS).
-  conference_name_col <- intersect(
-    c("conference_name", "conference_short_name"), names(team_directory)
+  # The hoopR team directory intentionally contains only basic team fields.
+  # Build the season-specific conference membership crosswalk from ESPN's
+  # Core API, which exposes each conference's team IDs. Join those IDs to the
+  # directory's team_id rather than assuming conference fields exist there.
+  conference_membership_file <- file.path(
+    daily_year_dir, paste0("espn_conference_membership_", season_year, ".rds")
   )
-  if (length(conference_name_col)) {
-    directory_conferences <- team_directory |>
-      transmute(
-        team_key = team_key(as.character(display_name)),
-        conference_name = str_squish(as.character(.data[[conference_name_col[[1]]]]))
-      ) |>
-      filter(!is.na(team_key), nzchar(team_key),
-             !is.na(conference_name), nzchar(conference_name)) |>
-      distinct(team_key, .keep_all = TRUE)
+
+  if (file.exists(conference_membership_file)) {
+    message("Using cached ESPN conference membership: ", conference_membership_file)
+    directory_conferences <- readRDS(conference_membership_file)
   } else {
-    group_col <- intersect(c("group_id", "conference_id"), names(team_directory))
-    if (!length(group_col)) {
+    core_base <- paste0(
+      "https://sports.core.api.espn.com/v2/sports/basketball/leagues/",
+      "mens-college-basketball/seasons/", season_year, "/types/2/groups"
+    )
+    children_url <- paste0(
+      core_base, "/50/children?limit=1000&lang=en&region=us"
+    )
+    children_response <- httr2::request(children_url) |>
+      httr2::req_user_agent("Mozilla/5.0") |>
+      httr2::req_timeout(60) |>
+      httr2::req_perform()
+    httr2::resp_check_status(children_response)
+    children_json <- jsonlite::fromJSON(
+      httr2::resp_body_string(children_response), simplifyVector = FALSE
+    )
+    group_items <- children_json$items
+    if (is.null(group_items) || !length(group_items)) {
+      stop("ESPN Core API returned no season conference groups.")
+    }
+
+    group_ids <- vapply(group_items, function(item) {
+      ref <- item[["$ref"]]
+      if (is.null(ref)) return(NA_character_)
+      stringr::str_match(ref, "/groups/([0-9]+)")[, 2]
+    }, character(1))
+    group_ids <- unique(group_ids[!is.na(group_ids) & nzchar(group_ids)])
+    if (length(group_ids) != 32L) {
       stop(
-        "ESPN team directory has no conference name or group ID fields. ",
-        "Available columns: ", paste(names(team_directory), collapse = ", ")
+        "Expected 32 season conference groups from ESPN Core API; found ",
+        length(group_ids), "."
       )
     }
 
@@ -679,15 +692,11 @@ extract_standing_groups <- function(payload) {
       httr2::req_perform()
     httr2::resp_check_status(conference_response)
     conference_json <- jsonlite::fromJSON(
-      httr2::resp_body_string(conference_response),
-      simplifyVector = FALSE
+      httr2::resp_body_string(conference_response), simplifyVector = FALSE
     )
     conference_items <- conference_json$conferences
-    if (is.null(conference_items) || !length(conference_items)) {
-      stop("ESPN conference endpoint returned no conference records.")
-    }
     conference_lookup <- dplyr::bind_rows(lapply(conference_items, function(x) {
-      id <- x$id %||% x$groupId
+      id <- x$groupId %||% x$id
       nm <- x$name %||% x$displayName %||% x$shortName
       if (is.null(id) || is.null(nm)) return(NULL)
       tibble(
@@ -695,17 +704,71 @@ extract_standing_groups <- function(payload) {
         conference_name = str_squish(as.character(nm))
       )
     })) |>
+      filter(group_id %in% group_ids) |>
       distinct(group_id, .keep_all = TRUE)
+
+    if (nrow(conference_lookup) != 32L) {
+      stop(
+        "Could not match all 32 ESPN season conference groups to names; matched ",
+        nrow(conference_lookup), "."
+      )
+    }
+
+    conference_team_rows <- lapply(group_ids, function(group_id) {
+      teams_url <- paste0(
+        core_base, "/", group_id,
+        "/teams?lang=en&region=us"
+      )
+      teams_response <- httr2::request(teams_url) |>
+        httr2::req_user_agent("Mozilla/5.0") |>
+        httr2::req_timeout(60) |>
+        httr2::req_perform()
+      httr2::resp_check_status(teams_response)
+      teams_json <- jsonlite::fromJSON(
+        httr2::resp_body_string(teams_response), simplifyVector = FALSE
+      )
+      team_items <- teams_json$items
+      if (is.null(team_items) || !length(team_items)) {
+        stop("ESPN returned no teams for conference group ", group_id, ".")
+      }
+      team_ids <- vapply(team_items, function(item) {
+        ref <- item[["$ref"]]
+        if (is.null(ref)) return(NA_character_)
+        stringr::str_match(ref, "/teams/([0-9]+)")[, 2]
+      }, character(1))
+      tibble(
+        group_id = as.character(group_id),
+        team_id = team_ids
+      ) |>
+        filter(!is.na(team_id), nzchar(team_id))
+    })
+
+    conference_team_map <- bind_rows(conference_team_rows) |>
+      distinct(team_id, .keep_all = TRUE) |>
+      left_join(conference_lookup, by = "group_id")
 
     directory_conferences <- team_directory |>
       transmute(
-        team_key = team_key(as.character(display_name)),
-        group_id = as.character(.data[[group_col[[1]]]])
+        team_id = as.character(team_id),
+        team_key = team_key(as.character(display_name))
       ) |>
-      left_join(conference_lookup, by = "group_id") |>
+      inner_join(conference_team_map, by = "team_id") |>
       filter(!is.na(team_key), nzchar(team_key),
              !is.na(conference_name), nzchar(conference_name)) |>
-      distinct(team_key, .keep_all = TRUE)
+      distinct(team_key, .keep_all = TRUE) |>
+      select(team_key, conference_name)
+
+    if (nrow(directory_conferences) < 300L ||
+        dplyr::n_distinct(directory_conferences$conference_name) != 32L) {
+      stop(
+        "ESPN conference membership crosswalk validation failed: ",
+        nrow(directory_conferences), " teams across ",
+        dplyr::n_distinct(directory_conferences$conference_name),
+        " conferences. Raw standings and team directory remain cached."
+      )
+    }
+    saveRDS(directory_conferences, conference_membership_file)
+    message("Saved ESPN conference membership: ", conference_membership_file)
   }
 
   out$conf <- directory_conferences$conference_name[
