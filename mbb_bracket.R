@@ -793,6 +793,17 @@ extract_standing_groups <- function(payload) {
          paste(head(missing_conferences, 25), collapse = "; "))
   }
 
+  # Downstream bracket sheets use the canonical ESPN display-name key
+  # returned by resolve_espn_team_keys(). Convert school-only standings
+  # labels to that same key after conference membership has been assigned.
+  out$team_key <- resolve_espn_team_keys(out$team, team_directory)
+  unresolved_keys <- which(is.na(out$team_key) | !nzchar(out$team_key))
+  if (length(unresolved_keys)) {
+    stop("Could not map ", length(unresolved_keys),
+         " ESPN standings teams to canonical hoopR keys: ",
+         paste(head(out$team[unresolved_keys], 25), collapse = "; "))
+  }
+
   conference_count <- dplyr::n_distinct(out$conf)
   if (conference_count != 32L) {
     stop("Expected 32 ESPN conferences in the team directory but found ",
