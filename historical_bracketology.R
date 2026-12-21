@@ -459,7 +459,10 @@ get_ncaa_automatic_qualifiers <- function(year) {
     )
   }
 
-  aq_table <- rvest::html_table(aq_table_node, fill = TRUE)
+  # rvest >= 1.0 fills table cells automatically; the explicit fill
+  # argument is deprecated. Historical tables can also contain explanatory
+  # placeholder rows such as "Season not played" (the Ivy League in 2021).
+  aq_table <- rvest::html_table(aq_table_node)
   normalized_columns <- gsub(
     "[^a-z0-9]+", "", tolower(trimws(names(aq_table)))
   )
@@ -474,6 +477,11 @@ get_ncaa_automatic_qualifiers <- function(year) {
 
   aq_teams <- stringr::str_squish(as.character(aq_table[[team_col]]))
   aq_teams <- aq_teams[!is.na(aq_teams) & nzchar(aq_teams)]
+  # The 2021 table includes an explanatory "Season not played" row for
+  # the Ivy League. It is not an automatic qualifier or a Division I team.
+  aq_teams <- aq_teams[
+    !stringr::str_to_lower(aq_teams) %in% c("season not played")
+  ]
   aq_keys <- team_key(aq_teams)
 
   expected_aqs <- if (as.integer(year) %in% c(2021L, 2025L, 2026L)) 31L else 32L
