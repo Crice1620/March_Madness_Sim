@@ -787,7 +787,10 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
       metric_cols <- c(NET=4L, WAB_rank=5L, SOR=6L, KPI=7L, PCR=8L,
                        Resume_Avg=9L, BT=10L, KP=11L, BPI=12L,
                        TSR=13L, Quality_Avg=14L)
-      metric_values <- suppressWarnings(as.numeric(values[metric_cols]))
+      metric_values <- stats::setNames(
+        suppressWarnings(as.numeric(values[unname(metric_cols)])),
+        names(metric_cols)
+      )
     } else {
       # Compatibility with the older compact 15-column export.
       if (length(cells) != 15L) next
@@ -797,7 +800,10 @@ read_pearatings_teamsheets <- function(path, tournament_year, snapshot_date = NA
       metric_cols <- c(NET=4L, WAB_rank=5L, SOR=6L, KPI=7L, PCR=8L,
                        Resume_Avg=9L, BT=10L, KP=11L, BPI=12L,
                        TSR=13L, Quality_Avg=14L)
-      metric_values <- suppressWarnings(as.numeric(values[metric_cols]))
+      metric_values <- stats::setNames(
+        suppressWarnings(as.numeric(values[unname(metric_cols)])),
+        names(metric_cols)
+      )
     }
 
     team_link <- rvest::html_element(cells[[team_col]], "a")
