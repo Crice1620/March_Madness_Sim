@@ -1110,7 +1110,7 @@ if (!file.exists(team_locations_file)) {
       nces_full_key = gsub("[^a-z0-9]+", " ", nces_full_key),
       nces_full_key = trimws(gsub("\\s+", " ", nces_full_key)),
       nces_acronym = vapply(strsplit(nces_full_key, " ", fixed = TRUE), function(z) {
-        z <- z[nzchar(z)]
+        z <- z[nzchar(z) & !z %in% c("of", "the", "at", "and")]
         if (!length(z)) "" else paste0(substr(z, 1L, 1L), collapse = "")
       }, character(1)),
       nces_key = sub("^the ", "", nces_full_key),
