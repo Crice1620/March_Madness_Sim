@@ -1112,7 +1112,7 @@ conference_region_order <- function(conf) {
 }
 
 team_preference_rows <- lapply(seq_len(nrow(field)), function(i) {
-  team <- field[i, ]
+  team <- tibble::as_tibble(field[i, , drop = FALSE])
   pref_i <- match(team$team_key, regional_preferences$team_key)
   if (is.na(pref_i)) {
     order <- conference_region_order(team$conf)
