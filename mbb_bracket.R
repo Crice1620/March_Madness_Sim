@@ -1265,11 +1265,14 @@ bracket_slots <- bind_rows(
     regional_seed = ceiling(overall_seed / 4L)
   )
 
-# Assign each seed line to the four regions using team preference ranks.
-# Each seed line gets one slot per region. First Four slots use the average
-# preference rank of the two possible participants.
-preference_rows <- lapply(seq_len(nrow(bracket_slots)), function(slot_i) {
-  slot <- bracket_slots[slot_i, ]
+# Only the top four seed lines (the top 16 overall teams) receive
+# regional preference consideration. All remaining seed lines are placed
+# using a fixed S-curve rotation and do not get to select a region.
+top_seed_lines <- bracket_slots |>
+  filter(regional_seed <= 4L)
+
+preference_rows <- lapply(seq_len(nrow(top_seed_lines)), function(slot_i) {
+  slot <- top_seed_lines[slot_i, ]
   slot_team_keys <- if (slot$is_play_in) {
     play_in_teams$team_key[
       play_in_teams$opening_round_game == slot$opening_round_game
@@ -1281,7 +1284,7 @@ preference_rows <- lapply(seq_len(nrow(bracket_slots)), function(slot_i) {
     team_preference_ranks$team_key %in% slot_team_keys, , drop = FALSE
   ]
   if (nrow(slot_ranks) != length(slot_team_keys) * length(regions)) {
-    stop("Missing regional preference ranks for bracket slot: ", slot$slot_id)
+    stop("Missing regional preference ranks for top-four seed slot: ", slot$slot_id)
   }
   costs <- vapply(regions, function(region) {
     mean(slot_ranks$preference_rank[slot_ranks$region == region])
@@ -1296,8 +1299,8 @@ preference_matrix <- as.matrix(slot_preferences[, regions])
 storage.mode(preference_matrix) <- "numeric"
 rownames(preference_matrix) <- slot_preferences$slot_id
 
-# Enumerate all 24 one-to-one assignments for each seed line and minimize
-# the combined preference penalty.
+# Find the lowest-penalty one-to-one region assignment for each of the
+# top four seed lines. Each line has exactly four slots.
 region_permutations <- as.matrix(expand.grid(
   rep(list(seq_along(regions)), length(regions))
 ))
@@ -1305,9 +1308,14 @@ region_permutations <- region_permutations[
   apply(region_permutations, 1, function(x) length(unique(x)) == length(regions)),
   , drop = FALSE
 ]
-region_assignments <- lapply(split(seq_len(nrow(bracket_slots)), bracket_slots$regional_seed), function(line_idx) {
-  seed_line <- bracket_slots[line_idx, ] |>
+top_region_assignments <- lapply(split(
+  seq_len(nrow(top_seed_lines)), top_seed_lines$regional_seed
+), function(line_idx) {
+  seed_line <- top_seed_lines[line_idx, ] |>
     arrange(overall_seed)
+  if (nrow(seed_line) != length(regions)) {
+    stop("Expected exactly four slots on top seed line ", seed_line$regional_seed[[1]], ".")
+  }
   assignment_costs <- apply(region_permutations, 1, function(permutation) {
     sum(vapply(seq_along(regions), function(team_i) {
       preference_matrix[seed_line$slot_id[[team_i]], regions[[permutation[[team_i]]]]]
@@ -1320,6 +1328,31 @@ region_assignments <- lapply(split(seq_len(nrow(bracket_slots)), bracket_slots$r
   )
 }) |>
   bind_rows()
+
+# Lower seed lines follow a predetermined rotating S-curve. This distributes
+# the next-best teams across regions without granting them regional choice.
+lower_seed_lines <- bracket_slots |>
+  filter(regional_seed > 4L) |>
+  arrange(regional_seed, overall_seed)
+
+lower_region_assignments <- lapply(split(
+  seq_len(nrow(lower_seed_lines)), lower_seed_lines$regional_seed
+), function(line_idx) {
+  seed_line <- lower_seed_lines[line_idx, ] |>
+    arrange(overall_seed)
+  if (nrow(seed_line) != length(regions)) {
+    stop("Expected exactly four slots on lower seed line ", seed_line$regional_seed[[1]], ".")
+  }
+  line_number <- seed_line$regional_seed[[1]]
+  rotation <- ((line_number - 5L) %% length(regions))
+  line_regions <- c(regions[(rotation + 1L):length(regions)],
+                    if (rotation > 0L) regions[seq_len(rotation)] else character())
+  if (line_number %% 2L == 0L) line_regions <- rev(line_regions)
+  tibble(slot_id = seed_line$slot_id, region = line_regions)
+}) |>
+  bind_rows()
+
+region_assignments <- bind_rows(top_region_assignments, lower_region_assignments)
 
 bracket_slots <- bracket_slots |>
   left_join(region_assignments, by = "slot_id") |>
