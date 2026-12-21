@@ -1052,11 +1052,8 @@ make_play_in_pairs <- function(data, prefix) {
       opening_round_game = paste0(prefix, "-", pair_number)
     ) |>
     group_by(opening_round_game) |>
-    # Seed the advancing slot using the stronger participant's résumé.
-    # Averaging both teams' scores treated every play-in winner as if it were
-    # only as strong as the weaker opponent, pushing too many games to seeds
-    # 14-16. The winner advances, so use the better (lower) score.
-    mutate(game_seeding_score = min(seeding_score, na.rm = TRUE)) |>
+    # Use the paired participants' average seeding strength for the game slot.
+    mutate(game_seeding_score = mean(seeding_score, na.rm = TRUE)) |>
     ungroup()
 }
 
