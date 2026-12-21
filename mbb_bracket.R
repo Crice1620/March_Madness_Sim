@@ -1105,18 +1105,18 @@ if (!file.exists(team_locations_file)) {
       is.finite(latitude), is.finite(longitude)
     ) |>
     mutate(
-      nces_key = tolower(nces_name),
-      nces_key = gsub("&", " and ", nces_key, fixed = TRUE),
-      nces_key = gsub("[^a-z0-9]+", " ", nces_key),
-      nces_key = trimws(gsub("\\s+", " ", nces_key)),
-      nces_key = sub("^the ", "", nces_key),
-      nces_key = sub("^(university|college) of ", "", nces_key),
-      nces_key = gsub("\\b(university|college|the|of)\\b", " ", nces_key),
-      nces_key = trimws(gsub("\\s+", " ", nces_key)),
-      nces_acronym = vapply(strsplit(nces_key, " ", fixed = TRUE), function(z) {
+      nces_full_key = tolower(nces_name),
+      nces_full_key = gsub("&", " and ", nces_full_key, fixed = TRUE),
+      nces_full_key = gsub("[^a-z0-9]+", " ", nces_full_key),
+      nces_full_key = trimws(gsub("\\s+", " ", nces_full_key)),
+      nces_acronym = vapply(strsplit(nces_full_key, " ", fixed = TRUE), function(z) {
         z <- z[nzchar(z)]
         if (!length(z)) "" else paste0(substr(z, 1L, 1L), collapse = "")
-      }, character(1))
+      }, character(1)),
+      nces_key = sub("^the ", "", nces_full_key),
+      nces_key = sub("^(university|college) of ", "", nces_key),
+      nces_key = gsub("\\b(university|college|the|of)\\b", " ", nces_key),
+      nces_key = trimws(gsub("\\s+", " ", nces_key))
     ) |>
     distinct(nces_name, .keep_all = TRUE)
 
