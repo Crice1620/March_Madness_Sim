@@ -74,6 +74,35 @@ jobs:
               page.on("console", lambda msg: print(f"BROWSER CONSOLE [{msg.type}]: {msg.text[:500]}"))
               page.on("pageerror", lambda err: print(f"BROWSER PAGE ERROR: {err}"))
 
+              # Log Cloudflare-related traffic and all failed requests so the
+              # workflow output shows whether challenge resources are loading.
+              def is_diagnostic_url(url):
+                  lower = url.lower()
+                  return any(term in lower for term in (
+                      "cloudflare", "cdn-cgi", "challenge", "turnstile", "captcha"
+                  ))
+
+              page.on(
+                  "request",
+                  lambda req: print(f"CHALLENGE REQUEST: {req.method} {req.url[:1000]}")
+                  if is_diagnostic_url(req.url) else None
+              )
+              page.on(
+                  "requestfailed",
+                  lambda req: print(
+                      f"REQUEST FAILED: {req.method} {req.url[:1000]} "
+                      f"failure={req.failure!r}"
+                  )
+              )
+              page.on(
+                  "response",
+                  lambda res: print(
+                      f"DIAGNOSTIC RESPONSE: HTTP {res.status} "
+                      f"{res.url[:1000]} content-type={res.headers.get('content-type', '')}"
+                  )
+                  if res.status >= 400 or is_diagnostic_url(res.url) else None
+              )
+
               print(f"Visiting homepage first: {homepage}")
               home_response = page.goto(
                   homepage,
@@ -95,8 +124,34 @@ jobs:
               print("Final URL:", page.url)
               print("Page title:", page.title())
 
-              # Allow ordinary page scripts and rendering to finish.
-              page.wait_for_timeout(15000)
+              # Give the site's normal verification scripts time to finish,
+              # then report browser/runtime and loaded-resource diagnostics.
+              page.wait_for_timeout(30000)
+              browser_info = page.evaluate("""() => ({
+                  userAgent: navigator.userAgent,
+                  platform: navigator.platform,
+                  language: navigator.language,
+                  languages: navigator.languages,
+                  webdriver: navigator.webdriver,
+                  hardwareConcurrency: navigator.hardwareConcurrency,
+                  cookieEnabled: navigator.cookieEnabled,
+                  readyState: document.readyState
+              })""")
+              print("BROWSER RUNTIME INFO:", browser_info)
+
+              resources = page.evaluate("""() => performance.getEntriesByType('resource')
+                  .map(entry => ({
+                      name: entry.name,
+                      initiatorType: entry.initiatorType,
+                      durationMs: Math.round(entry.duration),
+                      transferSize: entry.transferSize
+                  }))
+                  .filter(entry => /cloudflare|cdn-cgi|challenge|turnstile|captcha/i.test(entry.name))
+                  .slice(0, 100)""")
+              print("CLOUDFLARE/CHALLENGE RESOURCE TIMING ENTRIES:")
+              for resource in resources:
+                  print(resource)
+
               table_count = page.locator("table").count()
               row_count = page.locator("table tr").count()
               body_text = page.locator("body").inner_text()[:12000]
