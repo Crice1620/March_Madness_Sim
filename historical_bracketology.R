@@ -420,15 +420,14 @@ get_ncaa_labels <- function(year) {
 # ---------------------------------------------------------------------------
 
 get_torvik_snapshot <- function(year, selection_date) {
-  # New seasons use the exact PEARatings daily snapshot captured on Selection
-  # Sunday. It is saved by mbb_bracket.R and is not re-downloaded in June.
-  pear_file <- file.path(
+  # Reuse the standardized daily Torvik Selection Sunday snapshot.
+  torvik_file <- file.path(
     root_dir, "daily", as.character(year),
-    paste0("pearatings_team_sheets_", as.character(selection_date), ".csv")
+    paste0("torvik_team_sheets_", as.character(selection_date), ".csv")
   )
-  if (file.exists(pear_file)) {
-    message("Reading saved PEARatings Selection Sunday snapshot: ", pear_file)
-    pear <- readr::read_csv(pear_file, show_col_types = FALSE, progress = FALSE)
+  if (file.exists(torvik_file)) {
+    message("Reading saved Torvik Selection Sunday snapshot: ", torvik_file)
+    torvik <- readr::read_csv(torvik_file, show_col_types = FALSE, progress = FALSE)
     required <- c(
       "tournament_year", "snapshot_date", "Team", "NET", "KPI", "SOR",
       "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
@@ -436,34 +435,30 @@ get_torvik_snapshot <- function(year, selection_date) {
       "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses",
       "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"
     )
-    missing <- setdiff(required, names(pear))
+    missing <- setdiff(required, names(torvik))
     if (length(missing)) {
-      stop("Saved PEARatings Selection Sunday snapshot is missing columns: ",
-           paste(missing, collapse = ", "), ". File: ", pear_file)
+      stop("Saved Torvik snapshot is missing columns: ",
+           paste(missing, collapse = ", "), ". File: ", torvik_file)
     }
-    if (nrow(pear) < 300L || nrow(pear) > 400L ||
-        anyDuplicated(pear$Team) || anyDuplicated(pear$NET) ||
-        anyNA(pear[, required, drop = FALSE])) {
-      stop("Saved PEARatings Selection Sunday snapshot failed validation: ", pear_file)
+    if (nrow(torvik) < 300L || nrow(torvik) > 400L ||
+        anyDuplicated(torvik$Team) || anyDuplicated(torvik$NET) ||
+        anyNA(torvik[, required, drop = FALSE])) {
+      stop("Saved Torvik Selection Sunday snapshot failed validation: ", torvik_file)
     }
-    if (!all(pear$tournament_year == as.integer(year)) ||
-        !all(as.Date(pear$snapshot_date) == as.Date(selection_date))) {
-      stop("Saved PEARatings snapshot season/date does not match the requested Selection Sunday: ",
-           pear_file)
+    if (!all(torvik$tournament_year == as.integer(year)) ||
+        !all(as.Date(torvik$snapshot_date) == as.Date(selection_date))) {
+      stop("Saved Torvik snapshot season/date does not match requested Selection Sunday: ",
+           torvik_file)
     }
-    if (!"source" %in% names(pear)) pear$source <- "PEARatings"
-    return(pear)
+    torvik$source <- "Bart Torvik"
+    return(torvik)
   }
 
-  # Existing 2019-2026 training seasons continue to use their archived
-  # Torvik Selection Sunday files; only future seasons require PEARatings.
+  # Backward compatibility for the original historical raw CSV archive.
   raw_file <- file.path(raw_dir, paste0(year, "_teamsheets.csv"))
   if (!file.exists(raw_file)) {
-    stop(
-      "No saved PEARatings Selection Sunday snapshot or legacy Torvik archive exists for ",
-      year, ". Expected PEARatings file: ", pear_file,
-      ". The daily bracket script must have run on Selection Sunday."
-    )
+    stop("No saved Torvik Selection Sunday snapshot or legacy Torvik archive exists for ",
+         year, ". Expected standardized file: ", torvik_file)
   }
   message("Reading cached historical Torvik Team Sheets: ", raw_file)
   read_torvik_teamsheets(raw_file, year, selection_date)
