@@ -1283,7 +1283,7 @@ jsonlite::write_json(
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(pearatings_snapshot_date),
     snapshot_file = snapshot_file,
-    raw_torvik_file = torvik_source_file,
+    raw_pearatings_file = pear_source_file,
         raw_espn_standings_file = standings_raw_file,
     source = "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
@@ -1306,7 +1306,7 @@ message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
-message("Raw PEARatings Team Sheets: ", torvik_source_file)
+message("Raw PEARatings Team Sheets: ", pear_source_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
