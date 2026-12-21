@@ -1057,30 +1057,37 @@ if (nrow(play_in_teams) != 24L ||
   stop("First Four pairing failed: expected 12 games with exactly two teams each.")
 }
 
-# Build the 64 first-round slots in the required bid hierarchy:
-# 1) 32 direct at-large teams,
-# 2) six at-large play-in game slots (the final 12 at-large selections),
-# 3) 20 direct automatic qualifiers,
-# 4) two AQ play-in slots on the 15 line (the next-worst four AQs),
-# 5) four AQ play-in slots on the 16 line (the 8 worst AQs).
+# Seed the 52 direct-entry teams together by seeding strength, regardless
+# of whether they earned an at-large bid or an automatic bid. This allows an
+# elite AQ (e.g. a conference champion with a No. 1-seed résumé) to earn a top
+# seed rather than being pushed below every at-large team.
 #
-# No average of the two play-in teams' seeding scores is used to place a game.
-direct_at_large_slots <- field |>
-  filter(bid_type == "At-Large", !opening_round) |>
-  arrange(seeding_score, team) |>
+# The six at-large First Four games are inserted after the 32 strongest direct
+# entries: they represent the final six at-large slots. The remaining 20
+# direct entries follow them. The six AQ First Four games remain on the 15/16
+# lines as specified below. No play-in matchup average is used for placement.
+direct_entries <- field |>
+  filter(!opening_round) |>
+  arrange(seeding_score, team)
+
+if (nrow(direct_entries) != 52L) {
+  stop("Expected 52 direct-entry teams before assigning bracket slots.")
+}
+
+top_direct_slots <- direct_entries |>
+  slice_head(n = 32L) |>
   transmute(
     slot_id = team_key,
-    bid_group = "AL",
+    bid_group = bid_type,
     is_play_in = FALSE,
     opening_round_game = NA_character_
   )
 
-direct_aq_slots <- field |>
-  filter(bid_type == "Automatic", !opening_round) |>
-  arrange(seeding_score, team) |>
+remaining_direct_slots <- direct_entries |>
+  slice_tail(n = 20L) |>
   transmute(
     slot_id = team_key,
-    bid_group = "AQ",
+    bid_group = bid_type,
     is_play_in = FALSE,
     opening_round_game = NA_character_
   )
@@ -1108,9 +1115,9 @@ aq_play_in_slots <- play_in_slots |>
   select(-pair_number)
 
 bracket_slots <- bind_rows(
-  direct_at_large_slots,
+  top_direct_slots,
   at_large_play_in_slots,
-  direct_aq_slots,
+  remaining_direct_slots,
   aq_play_in_slots
 ) |>
   mutate(
@@ -1131,11 +1138,11 @@ bracket_slots <- bind_rows(
     )
   )
 
-if (nrow(direct_at_large_slots) != 32L ||
+if (nrow(top_direct_slots) != 32L ||
     nrow(at_large_play_in_slots) != 6L ||
-    nrow(direct_aq_slots) != 20L ||
+    nrow(remaining_direct_slots) != 20L ||
     nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: expected 32 direct AL, 6 AL play-ins, 20 direct AQ, and 6 AQ play-ins.")
+  stop("Bid hierarchy failed: expected 32 strongest direct entries, 6 AL play-ins, 20 remaining direct entries, and 6 AQ play-ins.")
 }
 
 if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
