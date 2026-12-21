@@ -51,8 +51,9 @@ jobs:
           output_dir.mkdir(parents=True, exist_ok=True)
           output_file = output_dir / f"pearatings_team_sheets_source_{date_tag}.html"
 
-          url = "https://pearatings.com/mbb/d1/team-sheets"
-          print(f"Opening {url} in headed Chromium")
+          homepage = "https://pearatings.com/"
+          team_sheets_url = "https://pearatings.com/mbb/d1/team-sheets"
+          print("Starting a standard headed Chromium session.")
           print(f"Expected output: {output_file}")
 
           with sync_playwright() as p:
@@ -61,25 +62,41 @@ jobs:
                   args=["--no-sandbox", "--disable-dev-shm-usage"]
               )
               context = browser.new_context(
-                  viewport={"width": 1440, "height": 1100},
+                  viewport={"width": 1440, "height": 1000},
+                  screen={"width": 1440, "height": 1000},
                   locale="en-US",
                   timezone_id="America/New_York",
-                  user_agent=(
-                      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                  )
+                  color_scheme="light",
+                  java_script_enabled=True,
+                  accept_downloads=True
               )
               page = context.new_page()
               page.on("console", lambda msg: print(f"BROWSER CONSOLE [{msg.type}]: {msg.text[:500]}"))
               page.on("pageerror", lambda err: print(f"BROWSER PAGE ERROR: {err}"))
-              response = page.goto(url, wait_until="domcontentloaded", timeout=90000)
-              print("HTTP status:", response.status if response else "no response")
+
+              print(f"Visiting homepage first: {homepage}")
+              home_response = page.goto(
+                  homepage,
+                  wait_until="domcontentloaded",
+                  timeout=90000
+              )
+              print("Homepage HTTP status:", home_response.status if home_response else "no response")
+              print("Homepage final URL:", page.url)
+              print("Homepage title:", page.title())
+              page.wait_for_timeout(10000)
+
+              print(f"Navigating to Team Sheets: {team_sheets_url}")
+              response = page.goto(
+                  team_sheets_url,
+                  wait_until="domcontentloaded",
+                  timeout=90000
+              )
+              print("Team Sheets HTTP status:", response.status if response else "no response")
               print("Final URL:", page.url)
               print("Page title:", page.title())
 
-              # Give client-side scripts and any browser checks time to finish,
-              # but do not hide the actual response behind a 60-second locator wait.
-              page.wait_for_timeout(12000)
+              # Allow ordinary page scripts and rendering to finish.
+              page.wait_for_timeout(15000)
               table_count = page.locator("table").count()
               row_count = page.locator("table tr").count()
               body_text = page.locator("body").inner_text()[:12000]
