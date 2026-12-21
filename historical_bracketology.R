@@ -419,15 +419,15 @@ get_ncaa_labels <- function(year) {
 # 4. Historical Torvik Team Sheets
 # ---------------------------------------------------------------------------
 
-get_torvik_snapshot <- function(year, selection_date) {
-  # Reuse the standardized daily Torvik Selection Sunday snapshot.
-  torvik_file <- file.path(
+get_pearatings_snapshot <- function(year, selection_date) {
+  # Reuse the standardized daily PEARatings Selection Sunday snapshot.
+  pear_file <- file.path(
     root_dir, "daily", as.character(year),
-    paste0("torvik_team_sheets_", as.character(selection_date), ".csv")
+    paste0("pearatings_team_sheets_", as.character(selection_date), ".csv")
   )
-  if (file.exists(torvik_file)) {
-    message("Reading saved Torvik Selection Sunday snapshot: ", torvik_file)
-    torvik <- readr::read_csv(torvik_file, show_col_types = FALSE, progress = FALSE)
+  if (file.exists(pear_file)) {
+    message("Reading saved PEARatings Selection Sunday snapshot: ", pear_file)
+    pear <- readr::read_csv(pear_file, show_col_types = FALSE, progress = FALSE)
     required <- c(
       "tournament_year", "snapshot_date", "Team", "NET", "KPI", "SOR",
       "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
@@ -435,30 +435,30 @@ get_torvik_snapshot <- function(year, selection_date) {
       "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses",
       "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"
     )
-    missing <- setdiff(required, names(torvik))
+    missing <- setdiff(required, names(pear))
     if (length(missing)) {
-      stop("Saved Torvik snapshot is missing columns: ",
-           paste(missing, collapse = ", "), ". File: ", torvik_file)
+      stop("Saved PEARatings snapshot is missing columns: ",
+           paste(missing, collapse = ", "), ". File: ", pear_file)
     }
-    if (nrow(torvik) < 300L || nrow(torvik) > 400L ||
-        anyDuplicated(torvik$Team) || anyDuplicated(torvik$NET) ||
-        anyNA(torvik[, required, drop = FALSE])) {
-      stop("Saved Torvik Selection Sunday snapshot failed validation: ", torvik_file)
+    if (nrow(pear) < 300L || nrow(pear) > 400L ||
+        anyDuplicated(pear$Team) || anyDuplicated(pear$NET) ||
+        anyNA(pear[, required, drop = FALSE])) {
+      stop("Saved PEARatings Selection Sunday snapshot failed validation: ", pear_file)
     }
-    if (!all(torvik$tournament_year == as.integer(year)) ||
-        !all(as.Date(torvik$snapshot_date) == as.Date(selection_date))) {
-      stop("Saved Torvik snapshot season/date does not match requested Selection Sunday: ",
-           torvik_file)
+    if (!all(pear$tournament_year == as.integer(year)) ||
+        !all(as.Date(pear$snapshot_date) == as.Date(selection_date))) {
+      stop("Saved PEARatings snapshot season/date does not match requested Selection Sunday: ",
+           pear_file)
     }
-    torvik$source <- "Bart Torvik"
-    return(torvik)
+    pear$source <- "PEARatings"
+    return(pear)
   }
 
-  # Backward compatibility for the original historical raw CSV archive.
+  # Backward compatibility for the original historical raw Torvik CSV archive.
   raw_file <- file.path(raw_dir, paste0(year, "_teamsheets.csv"))
   if (!file.exists(raw_file)) {
-    stop("No saved Torvik Selection Sunday snapshot or legacy Torvik archive exists for ",
-         year, ". Expected standardized file: ", torvik_file)
+    stop("No saved PEARatings Selection Sunday snapshot or legacy Torvik archive exists for ",
+         year, ". Expected standardized file: ", pear_file)
   }
   message("Reading cached historical Torvik Team Sheets: ", raw_file)
   read_torvik_teamsheets(raw_file, year, selection_date)
@@ -549,7 +549,7 @@ for (i in seq_len(nrow(selection_dates))) {
   message("Building ", yr, " | Selection Sunday: ", sel_date)
   message("============================================================")
 
-  net <- get_torvik_snapshot(yr, sel_date)
+  net <- get_pearatings_snapshot(yr, sel_date)
   labels <- get_ncaa_labels(yr)
   # Historical training uses Torvik Team Sheets as the sole predictor source.
   # NCAA tournament labels are joined using normalized school names only.
@@ -904,7 +904,7 @@ meta <- list(
   q1a_included = TRUE,
   selection_model = "Logistic regression; leave-one-season-out validation",
   seed_model = "Linear regression on selected teams; leave-one-season-out validation",
-  selection_source = "Bart Torvik Selection Sunday Team Sheets",
+  selection_source = "Bart PEARatings Selection Sunday Team Sheets",
   game_data_source = "Not used; predictors are sourced from Torvik Team Sheets",
   label_source = "NCAA historical bracket API",
   selection_metrics = selection_metrics_df,
