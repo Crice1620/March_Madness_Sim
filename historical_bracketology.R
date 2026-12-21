@@ -652,11 +652,30 @@ for (i in seq_len(nrow(selection_dates))) {
   # The NCAA bracket feed sometimes appends a mascot or uses a longer
   # display name than Wikipedia's AQ table. Resolve each AQ name to the
   # longest matching prefix in the actual bracket field before validating.
+  # Wikipedia spells four 2021 AQ school names with "State", while the
+  # NCAA bracket feed uses the official shortened "St." display names.
+  # Match those source labels explicitly before applying normalized-key logic.
+  aq_bracket_aliases <- c(
+    "Cleveland State" = "Cleveland St.",
+    "Norfolk State" = "Norfolk St.",
+    "Morehead State" = "Morehead St.",
+    "Appalachian State" = "Appalachian St."
+  )
+  aq_match_names <- ifelse(
+    aq_labels$automatic_qualifier %in% names(aq_bracket_aliases),
+    unname(aq_bracket_aliases[aq_labels$automatic_qualifier]),
+    aq_labels$automatic_qualifier
+  )
+  aq_label_idx <- match(aq_match_names, labels$label_team)
   aq_exact_keys <- team_key(aq_labels$automatic_qualifier)
   aq_labels$team_key <- ifelse(
-    aq_exact_keys %in% labels$team_key,
-    aq_exact_keys,
-    resolve_team_keys(aq_labels$automatic_qualifier, labels$team_key)
+    !is.na(aq_label_idx),
+    labels$team_key[aq_label_idx],
+    ifelse(
+      aq_exact_keys %in% labels$team_key,
+      aq_exact_keys,
+      resolve_team_keys(aq_labels$automatic_qualifier, labels$team_key)
+    )
   )
 
   unmatched_aqs <- aq_labels |>
