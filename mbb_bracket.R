@@ -1036,7 +1036,177 @@ field <- bind_rows(automatic, at_large) |>
   distinct(team_key, .keep_all = TRUE)
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
 
+# Regional host locations are maintained separately from bracket logic.
+# Add four rows to data/bracketology/regional_hosts.csv when the NCAA announces
+# a future tournament's regional assignments; no R-code changes are then needed.
 regions <- c("East", "West", "South", "Midwest")
+regional_host_file <- file.path(base_dir, "regional_hosts.csv")
+if (!file.exists(regional_host_file)) {
+  stop("Regional host lookup is missing: ", regional_host_file)
+}
+regional_hosts <- readr::read_csv(regional_host_file, show_col_types = FALSE) |>
+  filter(season_year == season_year, region %in% regions) |>
+  mutate(region = as.character(region)) |>
+  arrange(match(region, regions))
+if (nrow(regional_hosts) != 4L ||
+    anyDuplicated(regional_hosts$region) ||
+    !setequal(regional_hosts$region, regions) ||
+    any(!is.finite(regional_hosts$latitude)) ||
+    any(!is.finite(regional_hosts$longitude))) {
+  stop(
+    "Regional host lookup must contain exactly one valid host city and coordinate ",
+    "for each of East, West, South, and Midwest in ", season_year,
+    ". Update ", regional_host_file, " before running the daily bracket."
+  )
+}
+
+# Pull the campus city/state crosswalk from the user's existing CBBD account.
+# Cache it by season so this consumes one CBBD request per season, not daily.
+team_locations_file <- file.path(
+  daily_year_dir, paste0("cbbd_team_locations_", season_year, ".csv")
+)
+if (file.exists(team_locations_file)) {
+  cbbd_team_locations <- readr::read_csv(team_locations_file, show_col_types = FALSE)
+} else {
+  cbbd_key <- Sys.getenv("CBBD_API_KEY")
+  if (!nzchar(cbbd_key)) {
+    stop(
+      "Geographic region assignment needs a CBBD team directory. Set the ",
+      "CBBD_API_KEY environment variable, then rerun. The directory is cached ",
+      "after the first successful download."
+    )
+  }
+  cbbd_team_locations <- hoopR::cbbd_teams(season = as.integer(season_year))
+  required_location_columns <- c("source_id", "current_city", "current_state")
+  missing_location_columns <- setdiff(required_location_columns, names(cbbd_team_locations))
+  if (length(missing_location_columns) || !nrow(cbbd_team_locations)) {
+    stop(
+      "CBBD team directory is missing required campus-location fields: ",
+      paste(missing_location_columns, collapse = ", ")
+    )
+  }
+  cbbd_team_locations <- cbbd_team_locations |>
+    transmute(
+      team_id = as.character(source_id),
+      city = as.character(current_city),
+      state = as.character(current_state)
+    ) |>
+    filter(!is.na(team_id), nzchar(team_id))
+  readr::write_csv(cbbd_team_locations, team_locations_file, na = "")
+}
+
+directory_team_keys <- team_directory |>
+  transmute(
+    team_id = as.character(team_id),
+    team_key = team_key(as.character(display_name))
+  ) |>
+  filter(!is.na(team_key), nzchar(team_key)) |>
+  distinct(team_id, .keep_all = TRUE)
+
+campus_locations <- cbbd_team_locations |>
+  mutate(team_id = as.character(team_id)) |>
+  left_join(directory_team_keys, by = "team_id") |>
+  filter(!is.na(team_key), nzchar(team_key)) |>
+  distinct(team_key, .keep_all = TRUE)
+
+missing_campus_locations <- field |>
+  distinct(team_key, team) |>
+  anti_join(campus_locations, by = "team_key")
+if (nrow(missing_campus_locations)) {
+  stop(
+    "Could not match CBBD campus locations for selected teams: ",
+    paste(missing_campus_locations$team, collapse = " | "),
+    ". Check the CBBD/ESPN team crosswalk."
+  )
+}
+
+# Geocode each selected school's campus city/state once and cache coordinates.
+# Open-Meteo's public geocoder avoids requiring a second API key.
+campus_coordinate_file <- file.path(
+  daily_year_dir, paste0("campus_coordinates_", season_year, ".csv")
+)
+campus_coordinates <- if (file.exists(campus_coordinate_file)) {
+  readr::read_csv(campus_coordinate_file, show_col_types = FALSE)
+} else {
+  tibble(
+    team_key = character(), city = character(), state = character(),
+    latitude = double(), longitude = double()
+  )
+}
+state_full_name <- function(state_value) {
+  state_value <- trimws(as.character(state_value))
+  state_index <- match(toupper(state_value), datasets::state.abb)
+  if (!is.na(state_index)) datasets::state.name[[state_index]] else state_value
+}
+teams_to_geocode <- campus_locations |>
+  filter(team_key %in% field$team_key) |>
+  anti_join(campus_coordinates, by = "team_key")
+if (nrow(teams_to_geocode)) {
+  message("Geocoding ", nrow(teams_to_geocode), " campus locations for regional placement...")
+  for (geo_i in seq_len(nrow(teams_to_geocode))) {
+    geo_team <- teams_to_geocode[geo_i, ]
+    if (is.na(geo_team$city) || !nzchar(geo_team$city) ||
+        is.na(geo_team$state) || !nzchar(geo_team$state)) {
+      stop("Missing campus city/state for team key: ", geo_team$team_key)
+    }
+    geo_query <- paste(geo_team$city, state_full_name(geo_team$state), "USA", sep = ", ")
+    geo_response <- httr2::request(
+      "https://geocoding-api.open-meteo.com/v1/search"
+    ) |>
+      httr2::req_url_query(
+        name = geo_query, count = 10, language = "en", format = "json"
+      ) |>
+      httr2::req_user_agent("March_Madness_Sim bracketology") |>
+      httr2::req_timeout(30) |>
+      httr2::req_perform()
+    httr2::resp_check_status(geo_response)
+    geo_payload <- jsonlite::fromJSON(
+      httr2::resp_body_string(geo_response), simplifyVector = TRUE
+    )
+    geo_results <- geo_payload$results
+    if (is.null(geo_results) || !nrow(as.data.frame(geo_results))) {
+      stop("Could not geocode campus location: ", geo_query)
+    }
+    geo_results <- tibble::as_tibble(geo_results) |>
+      filter(country_code == "US")
+    if (!nrow(geo_results)) {
+      stop("Geocoder returned no US result for campus location: ", geo_query)
+    }
+    expected_state <- state_full_name(geo_team$state)
+    exact_state <- geo_results |>
+      filter(tolower(admin1) == tolower(expected_state))
+    chosen_geo <- if (nrow(exact_state)) exact_state[1, ] else geo_results[1, ]
+    campus_coordinates <- bind_rows(
+      campus_coordinates,
+      tibble(
+        team_key = geo_team$team_key,
+        city = geo_team$city,
+        state = geo_team$state,
+        latitude = as.numeric(chosen_geo$latitude),
+        longitude = as.numeric(chosen_geo$longitude)
+      )
+    ) |>
+      distinct(team_key, .keep_all = TRUE)
+    readr::write_csv(campus_coordinates, campus_coordinate_file, na = "")
+  }
+}
+campus_coordinates <- campus_coordinates |>
+  filter(team_key %in% field$team_key)
+if (nrow(campus_coordinates) != dplyr::n_distinct(field$team_key) ||
+    any(!is.finite(campus_coordinates$latitude)) ||
+    any(!is.finite(campus_coordinates$longitude))) {
+  stop("Campus coordinates are incomplete; cannot safely assign geographic regions.")
+}
+
+# Haversine distance in kilometers.
+haversine_km <- function(lat1, lon1, lat2, lon2) {
+  radians <- pi / 180
+  d_lat <- (lat2 - lat1) * radians
+  d_lon <- (lon2 - lon1) * radians
+  a <- sin(d_lat / 2)^2 +
+    cos(lat1 * radians) * cos(lat2 * radians) * sin(d_lon / 2)^2
+  6371 * 2 * atan2(sqrt(a), sqrt(pmax(0, 1 - a)))
+}
 
 # Pair the 12 participants within each bid group. Pair numbers run from
 # weakest (1) to strongest (6) within that group.
@@ -1138,9 +1308,68 @@ bracket_slots <- bind_rows(
 ) |>
   mutate(
     overall_seed = row_number(),
-    regional_seed = ceiling(overall_seed / 4L),
-    region_index = ((overall_seed - 1L) %% 4L) + 1L,
-    region = regions[region_index],
+    regional_seed = ceiling(overall_seed / 4L)
+  )
+
+# Assign the four teams/slots on each seed line to the four regional hosts.
+# Each seed line is optimized independently, with one slot per region. For a
+# First Four slot, use the average distance of its two possible participants.
+distance_rows <- lapply(seq_len(nrow(bracket_slots)), function(slot_i) {
+  slot <- bracket_slots[slot_i, ]
+  slot_team_keys <- if (slot$is_play_in) {
+    play_in_teams$team_key[play_in_teams$opening_round_game == slot$opening_round_game]
+  } else {
+    slot$slot_id
+  }
+  slot_coords <- campus_coordinates[match(slot_team_keys, campus_coordinates$team_key), ]
+  if (!nrow(slot_coords) || anyNA(slot_coords$latitude) || anyNA(slot_coords$longitude)) {
+    stop("Missing campus coordinates for bracket slot: ", slot$slot_id)
+  }
+  distances <- vapply(seq_along(regions), function(region_i) {
+    host <- regional_hosts[match(regions[[region_i]], regional_hosts$region), ]
+    mean(haversine_km(
+      slot_coords$latitude, slot_coords$longitude,
+      host$latitude, host$longitude
+    ))
+  }, numeric(1))
+  tibble::as_tibble(c(
+    list(slot_id = slot$slot_id),
+    as.list(stats::setNames(distances, regions))
+  ))
+})
+slot_distances <- bind_rows(distance_rows)
+distance_matrix <- as.matrix(slot_distances[, regions])
+storage.mode(distance_matrix) <- "numeric"
+rownames(distance_matrix) <- slot_distances$slot_id
+
+# Enumerate the 24 possible one-to-one region assignments for each seed line
+# and choose the assignment with the lowest combined campus-to-host distance.
+region_permutations <- as.matrix(expand.grid(
+  rep(list(seq_along(regions)), length(regions))
+))
+region_permutations <- region_permutations[
+  apply(region_permutations, 1, function(x) length(unique(x)) == length(regions)),
+  , drop = FALSE
+]
+region_assignments <- lapply(split(seq_len(nrow(bracket_slots)), bracket_slots$regional_seed), function(line_idx) {
+  seed_line <- bracket_slots[line_idx, ] |>
+    arrange(overall_seed)
+  assignment_costs <- apply(region_permutations, 1, function(permutation) {
+    sum(vapply(seq_along(regions), function(team_i) {
+      distance_matrix[seed_line$slot_id[[team_i]], regions[[permutation[[team_i]]]]]
+    }, numeric(1)))
+  })
+  best_assignment <- region_permutations[which.min(assignment_costs), ]
+  tibble(
+    slot_id = seed_line$slot_id,
+    region = regions[best_assignment]
+  )
+}) |>
+  bind_rows()
+
+bracket_slots <- bracket_slots |>
+  left_join(region_assignments, by = "slot_id") |>
+  mutate(
     opening_round_game_number = if_else(
       is_play_in,
       as.integer(sub(".*-", "", opening_round_game)) +
