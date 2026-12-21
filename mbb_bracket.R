@@ -551,6 +551,12 @@ message("Saved PEARatings historical-ready snapshot: ", pearatings_snapshot_file
 # ESPN's Division I standings endpoint returns conference groups and team
 # entries in one request. Cache the raw JSON before parsing, so a parser fix
 # never requires another request for the same date.
+# Keep a separate raw response for each date because conference standings
+# change throughout the season; this also lets parser fixes reuse that day's
+# exact ESPN response without making another request.
+standings_raw_file <- file.path(
+  pear_raw_dir, paste0("espn_standings_", date_tag, ".json")
+)
 standings_url <- paste0(
   "https://site.web.api.espn.com/apis/v2/sports/basketball/",
   "mens-college-basketball/standings?region=us&lang=en&contentorigin=espn",
