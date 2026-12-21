@@ -445,9 +445,12 @@ get_ncaa_automatic_qualifiers <- function(year) {
     )
   }
 
+  # Wikipedia's MediaWiki layout can wrap the section heading in
+  # heading containers, so the AQ table is not always a direct sibling of
+  # the h3 node. Select the first table in document order after this heading.
   aq_table_node <- xml2::xml_find_first(
     headings[[heading_idx[[1]]]],
-    "following-sibling::table[1]"
+    "following::table[1]"
   )
   if (inherits(aq_table_node, "xml_missing")) {
     stop(
