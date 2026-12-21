@@ -642,7 +642,7 @@ extract_standing_groups <- function(payload) {
   # Core API, which exposes each conference's team IDs. Join those IDs to the
   # directory's team_id rather than assuming conference fields exist there.
   conference_membership_file <- file.path(
-    daily_year_dir, paste0("espn_conference_membership_", season_year, ".rds")
+    daily_year_dir, paste0("espn_conference_membership_", season_year, "_v2.rds")
   )
 
   if (file.exists(conference_membership_file)) {
