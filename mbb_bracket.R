@@ -1045,7 +1045,7 @@ if (!file.exists(regional_host_file)) {
   stop("Regional host lookup is missing: ", regional_host_file)
 }
 regional_hosts <- readr::read_csv(regional_host_file, show_col_types = FALSE) |>
-  filter(season_year == season_year, region %in% regions) |>
+  filter(.data$season_year == .env$season_year, .data$region %in% regions) |>
   mutate(region = as.character(region)) |>
   arrange(match(region, regions))
 if (nrow(regional_hosts) != 4L ||
