@@ -644,21 +644,69 @@ extract_standing_groups <- function(payload) {
   # for the NET snapshot before attaching conference membership.
   out$team_key <- resolve_espn_team_keys(out$team, team_directory)
 
-  required_directory_columns <- c("display_name", "conference_name")
-  missing_directory_columns <- setdiff(required_directory_columns, names(team_directory))
-  if (length(missing_directory_columns)) {
-    stop("hoopR ESPN team directory is missing conference fields: ",
-         paste(missing_directory_columns, collapse = ", "))
-  }
+  # hoopR's team-directory conference enrichment can fail independently
+  # while its base team list still succeeds. Prefer its conference labels when
+  # present; otherwise map the ESPN group_id values to names using ESPN's
+  # public conference endpoint (HTTPS).
+  conference_name_col <- intersect(
+    c("conference_name", "conference_short_name"), names(team_directory)
+  )
+  if (length(conference_name_col)) {
+    directory_conferences <- team_directory |>
+      transmute(
+        team_key = team_key(as.character(display_name)),
+        conference_name = str_squish(as.character(.data[[conference_name_col[[1]]]]))
+      ) |>
+      filter(!is.na(team_key), nzchar(team_key),
+             !is.na(conference_name), nzchar(conference_name)) |>
+      distinct(team_key, .keep_all = TRUE)
+  } else {
+    group_col <- intersect(c("group_id", "conference_id"), names(team_directory))
+    if (!length(group_col)) {
+      stop(
+        "ESPN team directory has no conference name or group ID fields. ",
+        "Available columns: ", paste(names(team_directory), collapse = ", ")
+      )
+    }
 
-  directory_conferences <- team_directory |>
-    transmute(
-      team_key = team_key(as.character(display_name)),
-      conference_name = str_squish(as.character(conference_name))
-    ) |>
-    filter(!is.na(team_key), nzchar(team_key),
-           !is.na(conference_name), nzchar(conference_name)) |>
-    distinct(team_key, .keep_all = TRUE)
+    conference_url <- paste0(
+      "https://site.api.espn.com/apis/site/v2/sports/basketball/",
+      "mens-college-basketball/scoreboard/conferences?seasontype=2"
+    )
+    conference_response <- httr2::request(conference_url) |>
+      httr2::req_user_agent("Mozilla/5.0") |>
+      httr2::req_timeout(60) |>
+      httr2::req_perform()
+    httr2::resp_check_status(conference_response)
+    conference_json <- jsonlite::fromJSON(
+      httr2::resp_body_string(conference_response),
+      simplifyVector = FALSE
+    )
+    conference_items <- conference_json$conferences
+    if (is.null(conference_items) || !length(conference_items)) {
+      stop("ESPN conference endpoint returned no conference records.")
+    }
+    conference_lookup <- dplyr::bind_rows(lapply(conference_items, function(x) {
+      id <- x$id %||% x$groupId
+      nm <- x$name %||% x$displayName %||% x$shortName
+      if (is.null(id) || is.null(nm)) return(NULL)
+      tibble(
+        group_id = as.character(id),
+        conference_name = str_squish(as.character(nm))
+      )
+    })) |>
+      distinct(group_id, .keep_all = TRUE)
+
+    directory_conferences <- team_directory |>
+      transmute(
+        team_key = team_key(as.character(display_name)),
+        group_id = as.character(.data[[group_col[[1]]]])
+      ) |>
+      left_join(conference_lookup, by = "group_id") |>
+      filter(!is.na(team_key), nzchar(team_key),
+             !is.na(conference_name), nzchar(conference_name)) |>
+      distinct(team_key, .keep_all = TRUE)
+  }
 
   out$conf <- directory_conferences$conference_name[
     match(out$team_key, directory_conferences$team_key)
