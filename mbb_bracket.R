@@ -1060,135 +1060,180 @@ if (nrow(regional_hosts) != 4L ||
   )
 }
 
-# Pull the campus city/state crosswalk from the user's existing CBBD account.
-# Cache it by season so this consumes one CBBD request per season, not daily.
-team_locations_file <- file.path(
-  daily_year_dir, paste0("cbbd_team_locations_", season_year, ".csv")
+# Build a permanent Division I campus-coordinate lookup from NCES EDGE.
+# The source is downloaded once; the matched team_locations.csv is then read
+# locally on every daily run. No CBBD key or geocoding service is required.
+team_locations_file <- file.path(base_dir, "team_locations.csv")
+nces_raw_dir <- file.path(base_dir, "raw")
+dir.create(nces_raw_dir, recursive = TRUE, showWarnings = FALSE)
+nces_source_file <- file.path(nces_raw_dir, "nces_postsecondary_locations_2024_25.csv")
+nces_source_url <- paste0(
+  "https://data-nces.opendata.arcgis.com/api/download/v1/items/",
+  "c09067e617894cbca0798c53967c795b/csv?layers=0"
 )
-if (file.exists(team_locations_file)) {
-  cbbd_team_locations <- readr::read_csv(team_locations_file, show_col_types = FALSE)
-} else {
-  cbbd_key <- Sys.getenv("CBBD_API_KEY")
-  if (!nzchar(cbbd_key)) {
+
+if (!file.exists(team_locations_file)) {
+  download_cached(
+    nces_source_url, nces_source_file,
+    "NCES EDGE postsecondary campus locations", 100000L
+  )
+  nces_raw <- readr::read_csv(
+    nces_source_file, show_col_types = FALSE, name_repair = "unique"
+  )
+  nces_names <- names(nces_raw)
+  name_col <- nces_names[match(TRUE, tolower(nces_names) %in%
+    c("name", "instnm", "institution_name", "institution name"))]
+  lat_col <- nces_names[match(TRUE, tolower(nces_names) %in%
+    c("lat", "latitude"))]
+  lon_col <- nces_names[match(TRUE, tolower(nces_names) %in%
+    c("lon", "long", "longitude"))]
+  if (anyNA(c(name_col, lat_col, lon_col))) {
     stop(
-      "Geographic region assignment needs a CBBD team directory. Set the ",
-      "CBBD_API_KEY environment variable, then rerun. The directory is cached ",
-      "after the first successful download."
+      "Could not identify institution-name/latitude/longitude columns in the NCES file. ",
+      "Columns found: ", paste(nces_names, collapse = ", ")
     )
   }
-  cbbd_team_locations <- hoopR::cbbd_teams(season = as.integer(season_year))
-  required_location_columns <- c("source_id", "current_city", "current_state")
-  missing_location_columns <- setdiff(required_location_columns, names(cbbd_team_locations))
-  if (length(missing_location_columns) || !nrow(cbbd_team_locations)) {
-    stop(
-      "CBBD team directory is missing required campus-location fields: ",
-      paste(missing_location_columns, collapse = ", ")
-    )
-  }
-  cbbd_team_locations <- cbbd_team_locations |>
+
+  nces_locations <- nces_raw |>
     transmute(
-      team_id = as.character(source_id),
-      city = as.character(current_city),
-      state = as.character(current_state)
+      nces_name = as.character(.data[[name_col]]),
+      latitude = suppressWarnings(as.numeric(.data[[lat_col]])),
+      longitude = suppressWarnings(as.numeric(.data[[lon_col]]))
     ) |>
-    filter(!is.na(team_id), nzchar(team_id))
-  readr::write_csv(cbbd_team_locations, team_locations_file, na = "")
+    filter(
+      !is.na(nces_name), nzchar(nces_name),
+      is.finite(latitude), is.finite(longitude)
+    ) |>
+    mutate(
+      nces_key = tolower(nces_name),
+      nces_key = gsub("&", " and ", nces_key, fixed = TRUE),
+      nces_key = gsub("[^a-z0-9]+", " ", nces_key),
+      nces_key = trimws(gsub("\\s+", " ", nces_key)),
+      nces_key = sub("^the ", "", nces_key),
+      nces_key = sub("^(university|college) of ", "", nces_key),
+      nces_key = gsub("\\b(university|college|the|of)\\b", " ", nces_key),
+      nces_key = trimws(gsub("\\s+", " ", nces_key)),
+      nces_acronym = vapply(strsplit(nces_key, " ", fixed = TRUE), function(z) {
+        z <- z[nzchar(z)]
+        if (!length(z)) "" else paste0(substr(z, 1L, 1L), collapse = "")
+      }, character(1))
+    ) |>
+    distinct(nces_name, .keep_all = TRUE)
+
+  # ESPN's short_display_name is preferred because display_name often appends
+  # a mascot. Abbreviations provide an additional candidate for acronym-based
+  # institution names (e.g. UCLA).
+  directory_candidates <- lapply(seq_len(nrow(team_directory)), function(i) {
+    row <- team_directory[i, , drop = FALSE]
+    candidate_columns <- intersect(
+      c("short_display_name", "location", "display_name", "abbreviation"),
+      names(row)
+    )
+    candidates <- unique(na.omit(as.character(unlist(row[1, candidate_columns, drop = FALSE]))))
+    candidates <- candidates[nzchar(candidates)]
+    tibble(
+      team_id = as.character(row$team_id[[1]]),
+      display_name = as.character(row$display_name[[1]]),
+      candidate = candidates
+    )
+  }) |>
+    bind_rows() |>
+    mutate(
+      candidate_key = tolower(candidate),
+      candidate_key = gsub("&", " and ", candidate_key, fixed = TRUE),
+      candidate_key = gsub("[^a-z0-9]+", " ", candidate_key),
+      candidate_key = trimws(gsub("\\s+", " ", candidate_key)),
+      candidate_key = sub("^the ", "", candidate_key),
+      candidate_key = sub("^(university|college) of ", "", candidate_key),
+      candidate_key = gsub("\\b(university|college|the|of)\\b", " ", candidate_key),
+      candidate_key = trimws(gsub("\\s+", " ", candidate_key))
+    ) |>
+    filter(nzchar(candidate_key)) |>
+    distinct(team_id, candidate_key, .keep_all = TRUE)
+
+  # Match on an exact normalized institution name or acronym only. If NCES
+  # has multiple campuses with the same normalized name, or ESPN has no unique
+  # match, stop and report it rather than assigning an unsafe location.
+  matches <- lapply(unique(directory_candidates$team_id), function(id) {
+    candidates <- directory_candidates |>
+      filter(team_id == .env$id)
+    hit <- which(
+      nces_locations$nces_key %in% candidates$candidate_key |
+        nces_locations$nces_acronym %in% candidates$candidate_key
+    )
+    hit <- unique(hit)
+    if (length(hit) != 1L) {
+      tibble(
+        team_id = id,
+        display_name = first(candidates$display_name),
+        match_count = length(hit),
+        nces_name = NA_character_,
+        latitude = NA_real_,
+        longitude = NA_real_
+      )
+    } else {
+      tibble(
+        team_id = id,
+        display_name = first(candidates$display_name),
+        match_count = 1L,
+        nces_name = nces_locations$nces_name[[hit]],
+        latitude = nces_locations$latitude[[hit]],
+        longitude = nces_locations$longitude[[hit]]
+      )
+    }
+  }) |>
+    bind_rows()
+
+  unresolved_locations <- matches |>
+    filter(match_count != 1L | !is.finite(latitude) | !is.finite(longitude))
+  if (nrow(unresolved_locations)) {
+    diagnostic_file <- file.path(base_dir, "nces_unmatched_teams.csv")
+    readr::write_csv(unresolved_locations, diagnostic_file, na = "")
+    stop(
+      "NCES campus matching needs review for ", nrow(unresolved_locations),
+      " ESPN teams. No guessed coordinates were saved. Review ",
+      diagnostic_file, " and add the confirmed matches before rerunning."
+    )
+  }
+
+  team_locations <- matches |>
+    transmute(
+      team_key = team_key(display_name),
+      team = display_name,
+      nces_name,
+      latitude,
+      longitude
+    ) |>
+    distinct(team_key, .keep_all = TRUE)
+  if (anyDuplicated(team_locations$team_key) ||
+      nrow(team_locations) < 350L) {
+    stop(
+      "NCES team-location lookup failed validation: ",
+      nrow(team_locations), " unique Division I team keys were matched."
+    )
+  }
+  readr::write_csv(team_locations, team_locations_file, na = "")
+  message("Created NCES-based campus lookup: ", team_locations_file,
+          " (", nrow(team_locations), " teams)")
+} else {
+  message("Using local NCES campus lookup: ", team_locations_file)
 }
 
-directory_team_keys <- team_directory |>
-  transmute(
-    team_id = as.character(team_id),
-    team_key = team_key(as.character(display_name))
-  ) |>
-  filter(!is.na(team_key), nzchar(team_key)) |>
-  distinct(team_id, .keep_all = TRUE)
-
-campus_locations <- cbbd_team_locations |>
-  mutate(team_id = as.character(team_id)) |>
-  left_join(directory_team_keys, by = "team_id") |>
-  filter(!is.na(team_key), nzchar(team_key)) |>
+team_locations <- readr::read_csv(team_locations_file, show_col_types = FALSE) |>
+  mutate(team_key = as.character(team_key))
+campus_coordinates <- team_locations |>
+  select(team_key, latitude, longitude) |>
   distinct(team_key, .keep_all = TRUE)
 
 missing_campus_locations <- field |>
   distinct(team_key, team) |>
-  anti_join(campus_locations, by = "team_key")
+  anti_join(campus_coordinates, by = "team_key")
 if (nrow(missing_campus_locations)) {
   stop(
-    "Could not match CBBD campus locations for selected teams: ",
+    "NCES campus lookup is missing selected teams: ",
     paste(missing_campus_locations$team, collapse = " | "),
-    ". Check the CBBD/ESPN team crosswalk."
+    ". Update ", team_locations_file, " with verified NCES coordinates."
   )
-}
-
-# Geocode each selected school's campus city/state once and cache coordinates.
-# Open-Meteo's public geocoder avoids requiring a second API key.
-campus_coordinate_file <- file.path(
-  daily_year_dir, paste0("campus_coordinates_", season_year, ".csv")
-)
-campus_coordinates <- if (file.exists(campus_coordinate_file)) {
-  readr::read_csv(campus_coordinate_file, show_col_types = FALSE)
-} else {
-  tibble(
-    team_key = character(), city = character(), state = character(),
-    latitude = double(), longitude = double()
-  )
-}
-state_full_name <- function(state_value) {
-  state_value <- trimws(as.character(state_value))
-  state_index <- match(toupper(state_value), datasets::state.abb)
-  if (!is.na(state_index)) datasets::state.name[[state_index]] else state_value
-}
-teams_to_geocode <- campus_locations |>
-  filter(team_key %in% field$team_key) |>
-  anti_join(campus_coordinates, by = "team_key")
-if (nrow(teams_to_geocode)) {
-  message("Geocoding ", nrow(teams_to_geocode), " campus locations for regional placement...")
-  for (geo_i in seq_len(nrow(teams_to_geocode))) {
-    geo_team <- teams_to_geocode[geo_i, ]
-    if (is.na(geo_team$city) || !nzchar(geo_team$city) ||
-        is.na(geo_team$state) || !nzchar(geo_team$state)) {
-      stop("Missing campus city/state for team key: ", geo_team$team_key)
-    }
-    geo_query <- paste(geo_team$city, state_full_name(geo_team$state), "USA", sep = ", ")
-    geo_response <- httr2::request(
-      "https://geocoding-api.open-meteo.com/v1/search"
-    ) |>
-      httr2::req_url_query(
-        name = geo_query, count = 10, language = "en", format = "json"
-      ) |>
-      httr2::req_user_agent("March_Madness_Sim bracketology") |>
-      httr2::req_timeout(30) |>
-      httr2::req_perform()
-    httr2::resp_check_status(geo_response)
-    geo_payload <- jsonlite::fromJSON(
-      httr2::resp_body_string(geo_response), simplifyVector = TRUE
-    )
-    geo_results <- geo_payload$results
-    if (is.null(geo_results) || !nrow(as.data.frame(geo_results))) {
-      stop("Could not geocode campus location: ", geo_query)
-    }
-    geo_results <- tibble::as_tibble(geo_results) |>
-      filter(country_code == "US")
-    if (!nrow(geo_results)) {
-      stop("Geocoder returned no US result for campus location: ", geo_query)
-    }
-    expected_state <- state_full_name(geo_team$state)
-    exact_state <- geo_results |>
-      filter(tolower(admin1) == tolower(expected_state))
-    chosen_geo <- if (nrow(exact_state)) exact_state[1, ] else geo_results[1, ]
-    campus_coordinates <- bind_rows(
-      campus_coordinates,
-      tibble(
-        team_key = geo_team$team_key,
-        city = geo_team$city,
-        state = geo_team$state,
-        latitude = as.numeric(chosen_geo$latitude),
-        longitude = as.numeric(chosen_geo$longitude)
-      )
-    ) |>
-      distinct(team_key, .keep_all = TRUE)
-    readr::write_csv(campus_coordinates, campus_coordinate_file, na = "")
-  }
 }
 campus_coordinates <- campus_coordinates |>
   filter(team_key %in% field$team_key)
