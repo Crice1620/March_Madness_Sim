@@ -1,11 +1,11 @@
 {
   "season": "2026-27",
   "season_year": 2027,
-  "updated_at": "2026-12-20 20:31:51 EST",
+  "updated_at": "2026-12-21 04:13:32 EST",
   "snapshot_date": "2026-12-20",
   "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-20.csv",
   "raw_pearatings_file": "data/bracketology/daily/2027/raw/pearatings_team_sheets_source_2026-12-20.html",
-  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-20.json",
+  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-21.json",
   "source": "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
   "automatic_qualifier_status": "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
   "automatic_qualifier_method": "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
