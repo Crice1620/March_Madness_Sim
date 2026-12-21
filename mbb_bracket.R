@@ -747,10 +747,19 @@ extract_standing_groups <- function(payload) {
       distinct(team_id, .keep_all = TRUE) |>
       left_join(conference_lookup, by = "group_id")
 
+    # The ESPN directory's "team" field is the school name used by
+    # standings (e.g. "Central Michigan"); display_name may append a mascot.
+    directory_team_name <- if ("team" %in% names(team_directory)) {
+      as.character(team_directory$team)
+    } else {
+      as.character(team_directory$display_name)
+    }
+
     directory_conferences <- team_directory |>
+      mutate(directory_team_name = directory_team_name) |>
       transmute(
         team_id = as.character(team_id),
-        team_key = team_key(as.character(display_name))
+        team_key = team_key(directory_team_name)
       ) |>
       inner_join(conference_team_map, by = "team_id") |>
       filter(!is.na(team_key), nzchar(team_key),
