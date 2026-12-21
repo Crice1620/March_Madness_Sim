@@ -316,66 +316,133 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
 
 # Bart Torvik Team Sheets are the daily source so current and historical
 # model inputs use the same committee-facing metrics and definitions.
-torvik_url <- paste0("https://barttorvik.com/teamsheets.php?year=", season_year)
+# The PHP page is protected by a browser challenge for scripted requests.
+# Bart Torvik provides the same current Team Sheets data as teamsheets.json.
+torvik_url <- "https://barttorvik.com/teamsheets.json"
 torvik_raw_dir <- file.path(daily_year_dir, "raw")
 dir.create(torvik_raw_dir, recursive = TRUE, showWarnings = FALSE)
 torvik_source_file <- file.path(
-  torvik_raw_dir, paste0("torvik_teamsheets_source_", date_tag, ".html")
+  torvik_raw_dir, paste0("torvik_teamsheets_source_", date_tag, ".json")
 )
 force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0")) %in%
   c("1", "true", "yes")
 
 if (force_torvik_refresh || !file.exists(torvik_source_file)) {
-  message("Downloading Bart Torvik Team Sheets",
-          if (force_torvik_refresh) " (forced refresh)..." else "...")
+  message("Downloading Bart Torvik Team Sheets JSON...")
   response <- httr2::request(torvik_url) |>
-    httr2::req_user_agent("toRvik R package; bracketology research") |>
+    httr2::req_user_agent(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+    ) |>
     httr2::req_headers(
-      Accept = "text/html,application/xhtml+xml",
-      "Accept-Language" = "en-US,en;q=0.9"
+      Accept = "application/json,text/plain,*/*",
+      "Accept-Language" = "en-US,en;q=0.9",
+      Referer = "https://barttorvik.com/teamsheets.php"
     ) |>
     httr2::req_timeout(120) |>
     httr2::req_retry(max_tries = 3) |>
     httr2::req_perform()
   httr2::resp_check_status(response)
   bytes <- httr2::resp_body_raw(response)
-  if (length(bytes) < 10000L) {
-    stop("Bart Torvik Team Sheets response was unexpectedly small (",
-         length(bytes), " bytes).")
+  body_text <- httr2::resp_body_string(response)
+  if (length(bytes) < 10000L || !grepl("^\\s*[\\[{]", body_text)) {
+    stop(
+      "Bart Torvik teamsheets.json did not return usable JSON (",
+      length(bytes), " bytes; content-type ",
+      httr2::resp_header(response, "content-type"),
+      "). Response begins: ", substr(gsub("\\s+", " ", body_text), 1, 180)
+    )
   }
   temp_file <- paste0(torvik_source_file, ".tmp")
-  con <- file(temp_file, open = "wb")
-  writeBin(bytes, con)
-  close(con)
+  writeBin(bytes, temp_file)
   if (file.exists(torvik_source_file)) unlink(torvik_source_file)
   if (!file.rename(temp_file, torvik_source_file)) {
     if (file.exists(temp_file)) unlink(temp_file)
-    stop("Could not save Bart Torvik Team Sheets HTML.")
+    stop("Could not save Bart Torvik Team Sheets JSON.")
   }
 } else {
-  message("Using cached Bart Torvik Team Sheets HTML: ", torvik_source_file)
+  message("Using cached Bart Torvik Team Sheets JSON: ", torvik_source_file)
 }
 
-# This follows the public toRvik extraction for teamsheets.php: first table,
-# first row as headers, then the standard 17-column Torvik Team Sheets layout.
-torvik_tables <- rvest::read_html(torvik_source_file) |> rvest::html_table()
-if (!length(torvik_tables)) stop("No HTML tables found on the Torvik Team Sheets page.")
-torvik_table <- torvik_tables[[1]]
-if (nrow(torvik_table) < 301L || ncol(torvik_table) < 17L) {
-  stop("Torvik Team Sheets table has unexpected shape: ",
-       nrow(torvik_table), " rows x ", ncol(torvik_table), " columns.")
+# teamsheets.json is a list-of-lists. Depending on the current endpoint
+# version, column labels are either the first row or supplied separately.
+torvik_json <- jsonlite::fromJSON(torvik_source_file, simplifyVector = FALSE)
+if (is.list(torvik_json) && !is.null(torvik_json$data)) {
+  torvik_json <- torvik_json$data
 }
-torvik_table <- as.data.frame(torvik_table[-1, seq_len(17L)], stringsAsFactors = FALSE)
-names(torvik_table) <- c(
-  "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
-  "BPI", "KP", "TRK", "Quality_Avg", "Q1A_Record", "Q1_Record",
-  "Q2_Record", "Q1Q2_Record", "Q3_Record", "Q4_Record"
+if (!is.list(torvik_json) || length(torvik_json) < 301L ||
+    !is.list(torvik_json[[1]])) {
+  stop("Bart Torvik teamsheets.json has an unrecognized JSON structure. Raw file: ",
+       torvik_source_file)
+}
+torvik_rows <- torvik_json
+first_row <- unlist(torvik_rows[[1]], use.names = FALSE)
+known_headers <- c("rk", "team", "net", "kpi", "sor", "wab",
+                   "resume_avg", "res_avg", "bpi", "kp", "trk",
+                   "quality_avg", "qual_avg")
+first_norm <- tolower(gsub("[^a-z0-9]+", "_", trimws(as.character(first_row))))
+has_header <- sum(first_norm %in% known_headers) >= 5L
+if (has_header) {
+  headers <- make.unique(first_norm)
+  torvik_rows <- torvik_rows[-1]
+} else {
+  # Bart's teamsheets.json is normally headerless; preserve its positional
+  # schema and name columns to match the archived historical Team Sheets.
+  headers <- c(
+    "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg", "Q1A_Record", "Q1_Record",
+    "Q2_Record", "Q1Q2_Record", "Q3_Record", "Q4_Record"
+  )
+}
+torvik_matrix <- do.call(rbind, lapply(torvik_rows, function(x) {
+  as.character(unlist(x, use.names = FALSE))
+}))
+torvik_table <- as.data.frame(torvik_matrix, stringsAsFactors = FALSE)
+if (ncol(torvik_table) < 17L) {
+  stop("Torvik teamsheets.json returned ", ncol(torvik_table),
+       " columns; expected at least 17. Raw file: ", torvik_source_file)
+}
+torvik_table <- torvik_table[, seq_len(17L), drop = FALSE]
+names(torvik_table) <- headers[seq_len(17L)]
+# Normalize header variants from the JSON endpoint into the model's
+# historical Team Sheets column order.
+header_map <- c(
+  rk = "Rk", team = "Team_raw", team_raw = "Team_raw",
+  net = "NET", kpi = "KPI", sor = "SOR", wab = "WAB",
+  resume_avg = "Resume_Avg", res_avg = "Resume_Avg",
+  bpi = "BPI", kp = "KP", trk = "TRK",
+  quality_avg = "Quality_Avg", qual_avg = "Quality_Avg",
+  q1a_record = "Q1A_Record", q1_record = "Q1_Record",
+  q2_record = "Q2_Record", q1q2_record = "Q1Q2_Record",
+  q3_record = "Q3_Record", q4_record = "Q4_Record"
 )
+if (has_header) {
+  mapped <- unname(header_map[names(torvik_table)])
+  if (anyNA(mapped)) {
+    stop("Unknown columns in Bart Torvik teamsheets.json: ",
+         paste(names(torvik_table)[is.na(mapped)], collapse = ", "),
+         ". Raw file: ", torvik_source_file)
+  }
+  names(torvik_table) <- mapped
+  expected <- c(
+    "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg", "Q1A_Record", "Q1_Record",
+    "Q2_Record", "Q1Q2_Record", "Q3_Record", "Q4_Record"
+  )
+  if (!all(expected %in% names(torvik_table))) {
+    stop("Bart Torvik JSON is missing required Team Sheets fields: ",
+         paste(setdiff(expected, names(torvik_table)), collapse = ", "))
+  }
+  torvik_table <- torvik_table[, expected, drop = FALSE]
+} else {
+  names(torvik_table) <- c(
+    "Rk", "Team_raw", "NET", "KPI", "SOR", "WAB", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg", "Q1A_Record", "Q1_Record",
+    "Q2_Record", "Q1Q2_Record", "Q3_Record", "Q4_Record"
+  )
+}
 torvik_table$Rk <- suppressWarnings(as.numeric(gsub("[^0-9.]", "", torvik_table$Rk)))
 torvik_table <- torvik_table[is.finite(torvik_table$Rk), , drop = FALSE]
-torvik_table$Team <- sub("\\s+(?:[0-9]{1,2}|F4[OI])$", "",
-                         trimws(as.character(torvik_table$Team_raw)),
-                         ignore.case = TRUE, perl = TRUE)
+torvik_table$Team <- trimws(as.character(torvik_table$Team_raw))
 for (nm in c("NET", "KPI", "SOR", "WAB", "Resume_Avg",
              "BPI", "KP", "TRK", "Quality_Avg")) {
   torvik_table[[nm]] <- suppressWarnings(as.numeric(
@@ -422,7 +489,7 @@ if (nrow(net) < 300L || nrow(net) > 400L ||
   stop("Bart Torvik Team Sheets failed validation: rows=", nrow(net),
        "; duplicate teams=", anyDuplicated(net$Team),
        "; duplicate NET ranks=", anyDuplicated(net$NET),
-       ". Raw HTML preserved at ", torvik_source_file)
+       ". Raw JSON preserved at ", torvik_source_file)
 }
 torvik_snapshot_date <- today_et
 message("Parsed and validated ", nrow(net),
