@@ -1,5 +1,5 @@
 source("mbb_model_lib.R")
-# Daily NCAA bracketology using the same PEARatings Team Sheets features as historical training.
+# Daily NCAA bracketology using the same Bart Torvik Team Sheets features as historical training.
 # ESPN is used only for conference membership, standings, and team-logo lookup.
 
 options(stringsAsFactors = FALSE)
@@ -502,7 +502,7 @@ if (length(unmatched_net) || length(duplicate_net)) {
     ". The raw NCAA and ESPN directory snapshots are cached."
   )
 }
-# PEARatings provides Q1-Q4 but not the model's Q1A feature.
+# Bart Torvik provides Q1-Q4 but not the model's Q1A feature.
 # Derive Q1A from the current season's game results using the same NET/location
 # cutoffs used by the historical model. Cache raw team-box data for reruns.
 team_box_file <- file.path(
@@ -524,11 +524,11 @@ current_game_metrics <- bracketology_team_metrics(
 )
 q1a_metrics <- current_game_metrics |>
   dplyr::select(team_key, Q1A_wins, Q1A_losses, Q1A_pct)
-# The PEARatings-to-ESPN crosswalk was already validated above. Reuse
+# The Bart Torvik-to-ESPN crosswalk was already validated above. Reuse
 # those canonical team keys directly rather than trying to rematch short names.
 net$hoopr_key <- net$team_key
 if (anyNA(net$hoopr_key) || anyDuplicated(net$hoopr_key)) {
-  stop("Could not uniquely map PEARatings teams to hoopR Q1A metrics.")
+  stop("Could not uniquely map Bart Torvik teams to hoopR Q1A metrics.")
 }
 net <- net |>
   dplyr::select(-Q1A_wins, -Q1A_losses, -Q1A_pct) |>
@@ -572,7 +572,7 @@ message("Saved Torvik historical-ready snapshot: ", torvik_snapshot_file)
 # change throughout the season; this also lets parser fixes reuse that day's
 # exact ESPN response without making another request.
 standings_raw_file <- file.path(
-  pear_raw_dir, paste0("espn_standings_", date_tag, ".json")
+  torvik_raw_dir, paste0("espn_standings_", date_tag, ".json")
 )
 standings_url <- paste0(
   "https://site.web.api.espn.com/apis/v2/sports/basketball/",
@@ -1306,11 +1306,11 @@ jsonlite::write_json(
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
     snapshot_date = as.character(torvik_snapshot_date),
     snapshot_file = snapshot_file,
-    raw_pearatings_file = pear_source_file,
+    raw_torvik_file = torvik_source_file,
         raw_espn_standings_file = standings_raw_file,
-    source = "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
+    source = "Daily Bart Torvik Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
-    automatic_qualifier_method = "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
+    automatic_qualifier_method = "Best available conference record, then Bart Torvik NET/WAB; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
@@ -1327,9 +1327,9 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Season: ", season_label, " | PEARatings snapshot: ", torvik_date_tag,
+message("Season: ", season_label, " | Bart Torvik snapshot: ", torvik_date_tag,
         if (torvik_snapshot_date < today_et) " (previous saved snapshot)" else "")
-message("Raw PEARatings Team Sheets: ", pear_source_file)
+message("Raw Bart Torvik Team Sheets: ", torvik_source_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
