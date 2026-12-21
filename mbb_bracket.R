@@ -1096,7 +1096,7 @@ top_direct_slots <- direct_entries |>
   )
 
 remaining_direct_slots <- direct_entries |>
-  slice((last_direct_at_large_position + 1L):n()) |>
+  slice_tail(n = nrow(direct_entries) - last_direct_at_large_position) |>
   transmute(
     slot_id = team_key,
     bid_group = bid_type,
