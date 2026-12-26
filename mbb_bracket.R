@@ -872,13 +872,18 @@ conference_leaders <- standings |>
 # Atlantic Coast Conference,, 
 # ---------------------------------------------------------------------------
 aq_override_file <- file.path(daily_year_dir, "current_aq_overrides.csv")
+current_conferences <- sort(unique(str_squish(standings$conf)))
+current_conferences <- current_conferences[!is.na(current_conferences) & nzchar(current_conferences)]
+
 if (!file.exists(aq_override_file)) {
   readr::write_csv(
-    tibble(conf = character(), team = character(), reason = character()),
-    aq_override_file
+    tibble(conf = current_conferences, team = NA_character_, reason = NA_character_),
+    aq_override_file, na = ""
   )
-  message("Created manual conference champion file: ", aq_override_file)
+  message("Created manual conference champion file with ", length(current_conferences),
+          " conference rows: ", aq_override_file)
 }
+
 aq_overrides <- readr::read_csv(
   aq_override_file,
   col_types = readr::cols(.default = readr::col_character()),
@@ -888,13 +893,25 @@ aq_overrides <- readr::read_csv(
 if (!all(c("conf", "team") %in% names(aq_overrides))) {
   stop("current_aq_overrides.csv must have conf and team columns (reason is optional).")
 }
-# Ignore entirely blank rows and rows where the conference is named but
-# champion is still blank. Those conferences retain their standings leader.
+if (!"reason" %in% names(aq_overrides)) aq_overrides$reason <- NA_character_
+
+# Add any conferences not already listed. This also initializes new seasons
+# automatically while preserving all champion selections already entered.
+existing_conferences <- unique(str_squish(aq_overrides$conf))
+missing_conferences <- setdiff(current_conferences, existing_conferences)
+if (length(missing_conferences)) {
+  aq_overrides <- bind_rows(
+    aq_overrides,
+    tibble(conf = missing_conferences, team = NA_character_, reason = NA_character_)
+  )
+  readr::write_csv(aq_overrides, aq_override_file, na = "")
+  message("Added ", length(missing_conferences),
+          " new/missing conference rows to ", aq_override_file)
+}
+
+# Ignore rows where team is blank: that conference keeps its standings leader.
 aq_overrides <- aq_overrides |>
-  mutate(
-    conf = str_squish(conf),
-    team = str_squish(team)
-  ) |>
+  mutate(conf = str_squish(conf), team = str_squish(team)) |>
   filter(!is.na(conf), nzchar(conf), !is.na(team), nzchar(team)) |>
   mutate(team_key = team_key(team))
 
@@ -914,19 +931,13 @@ if (nrow(aq_overrides)) {
     select(conf, team_key) |>
     left_join(
       standings |>
-        left_join(sheets |> select(team_key, Team, NET, WAB),
-                  by = "team_key"),
+        left_join(sheets |> select(team_key, Team, NET, WAB), by = "team_key"),
       by = c("conf", "team_key")
     )
   conference_leaders <- conference_leaders |>
     filter(!conf %in% aq_overrides$conf) |>
     bind_rows(override_leaders)
   message("Applied ", nrow(aq_overrides), " manual conference champion override(s).")
-}
-
-conference_leaders <- conference_leaders |>
-    filter(!conf %in% aq_overrides$conf) |>
-    bind_rows(override_leaders)
 }
 
 conference_leaders <- conference_leaders |>
