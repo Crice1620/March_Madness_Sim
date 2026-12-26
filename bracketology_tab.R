@@ -13,7 +13,7 @@ bracketology_ui <- function(id, title = "Bracketology") {
       .bk-status{font-size:12px;color:#68717d;margin:2px 0 12px}
       .bk-board{display:grid;grid-template-columns:repeat(4,minmax(230px,1fr));gap:8px;align-items:start}
       .bk-column{min-width:0}
-      .bk-seedline{display:grid;grid-template-columns:38px minmax(0,1fr);border:1px solid #737b86;margin-bottom:2px;background:#fff;min-height:104px}
+      .bk-seedline{display:grid;grid-template-columns:38px minmax(0,1fr);border:1px solid #737b86;margin-bottom:2px;background:#fff;min-height:104px;height:auto}
       .bk-seednum{display:flex;align-items:center;justify-content:center;background:#e9edf3;border-right:1px solid #737b86;font-size:25px;font-weight:800;color:#18212d}
       .bk-teams{min-width:0}
       .bk-team{display:flex;align-items:center;gap:5px;min-height:25px;padding:2px 5px;border-bottom:1px solid #edf0f3;font-size:13px;font-weight:650;line-height:1.15}
@@ -104,7 +104,7 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       t <- need_data()$teams
       validate(need(all(c("overall_seed", "regional_seed", "team") %in% names(t)),
                     "Seed-line fields are missing. Rerun the daily bracketology script."))
-      t <- t[order(t$overall_seed, t$opening_round_game, t$team, na.last = TRUE), ]
+      t <- t[order(t$overall_seed, !is.na(t$opening_round_game), t$opening_round_game, t$team, na.last = TRUE), ]
       div(class = "bk-board",
         lapply(seq(1L, 16L, by = 4L), function(first_seed) {
           seed_group <- first_seed:min(first_seed + 3L, 16L)
