@@ -858,34 +858,57 @@ conference_leaders <- standings |>
   slice_head(n = 1) |>
   ungroup()
 
-# Allow explicit conference tournament champion overrides once known.
+# ---------------------------------------------------------------------------
+# MANUAL CONFERENCE CHAMPION OVERRIDES
+# Edit this file as conference tournaments finish:
+# data/bracketology/daily/<season_year>/current_aq_overrides.csv
+#
+# Enter the exact conference name and champion team name. You can fill in
+# conferences independently; blank team cells are ignored and use the
+# standings-based conference leader instead.
+# Example:
+# conf,team,reason
+# Big Ten Conference,Illinois,Won Big Ten tournament
+# Atlantic Coast Conference,, 
+# ---------------------------------------------------------------------------
 aq_override_file <- file.path(daily_year_dir, "current_aq_overrides.csv")
 if (!file.exists(aq_override_file)) {
   readr::write_csv(
     tibble(conf = character(), team = character(), reason = character()),
     aq_override_file
   )
+  message("Created manual conference champion file: ", aq_override_file)
 }
 aq_overrides <- readr::read_csv(
   aq_override_file,
   col_types = readr::cols(.default = readr::col_character()),
-  show_col_types = FALSE
+  show_col_types = FALSE,
+  na = c("", "NA")
 )
+if (!all(c("conf", "team") %in% names(aq_overrides))) {
+  stop("current_aq_overrides.csv must have conf and team columns (reason is optional).")
+}
+# Ignore entirely blank rows and rows where the conference is named but
+# champion is still blank. Those conferences retain their standings leader.
+aq_overrides <- aq_overrides |>
+  mutate(
+    conf = str_squish(conf),
+    team = str_squish(team)
+  ) |>
+  filter(!is.na(conf), nzchar(conf), !is.na(team), nzchar(team)) |>
+  mutate(team_key = team_key(team))
+
 if (nrow(aq_overrides)) {
-  if (!all(c("conf", "team", "reason") %in% names(aq_overrides))) {
-    stop("current_aq_overrides.csv must have conf, team, reason columns.")
-  }
-  aq_overrides <- aq_overrides |>
-    mutate(conf = str_squish(conf), team_key = team_key(team))
   if (anyDuplicated(aq_overrides$conf)) {
-    stop("current_aq_overrides.csv contains more than one team for a conference.")
+    stop("current_aq_overrides.csv contains more than one champion for a conference.")
   }
   check <- aq_overrides |>
     left_join(standings |> distinct(team_key, actual_conf = conf), by = "team_key")
   if (any(is.na(check$actual_conf) | check$actual_conf != check$conf)) {
     bad <- check |> filter(is.na(actual_conf) | actual_conf != conf)
     stop("AQ override conference/team mismatch: ",
-         paste(paste0(bad$conf, "=", bad$team), collapse = "; "))
+         paste(paste0(bad$conf, "=", bad$team), collapse = "; "),
+         ". Use the exact conference name shown in the daily standings.")
   }
   override_leaders <- aq_overrides |>
     select(conf, team_key) |>
@@ -896,6 +919,12 @@ if (nrow(aq_overrides)) {
       by = c("conf", "team_key")
     )
   conference_leaders <- conference_leaders |>
+    filter(!conf %in% aq_overrides$conf) |>
+    bind_rows(override_leaders)
+  message("Applied ", nrow(aq_overrides), " manual conference champion override(s).")
+}
+
+conference_leaders <- conference_leaders |>
     filter(!conf %in% aq_overrides$conf) |>
     bind_rows(override_leaders)
 }
