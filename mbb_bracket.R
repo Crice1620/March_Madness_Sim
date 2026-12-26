@@ -1061,492 +1061,13 @@ if (any(is.na(field$conf) | !nzchar(field$conf))) {
        paste(missing_conf, collapse = "; "))
 }
 
-# Regional placement uses team preferences, not geographic calculations.
-# Team-specific choices are maintained in regional_preferences.csv; teams without
-# an entry receive conference-based defaults.
-regions <- c("East", "West", "South", "Midwest")
-regional_preference_file <- file.path(base_dir, "regional_preferences.csv")
-
-if (!file.exists(regional_preference_file)) {
-  dir.create(dirname(regional_preference_file), recursive = TRUE, showWarnings = FALSE)
-  preference_url <- paste0(
-    "https://raw.githubusercontent.com/Crice1620/March_Madness_Sim/main/",
-    "data/bracketology/regional_preferences.csv"
-  )
-  preference_temp <- paste0(regional_preference_file, ".tmp")
-  message("Regional preference CSV is missing locally; downloading the repository copy...")
-  download_result <- tryCatch(
-    utils::download.file(preference_url, preference_temp, mode = "wb", quiet = FALSE),
-    error = function(e) {
-      message("Regional preference download failed: ", conditionMessage(e))
-      1L
-    }
-  )
-  if (!identical(as.integer(download_result), 0L) ||
-      !file.exists(preference_temp) || file.info(preference_temp)$size < 50L) {
-    if (file.exists(preference_temp)) unlink(preference_temp)
-    stop("Regional preference file is missing and could not be downloaded.")
-  }
-  if (!file.rename(preference_temp, regional_preference_file)) {
-    if (file.exists(preference_temp)) unlink(preference_temp)
-    stop("Downloaded regional preference file but could not save it.")
-  }
-}
-
-regional_preferences <- readr::read_csv(
-  regional_preference_file, show_col_types = FALSE
-)
-required_preference_columns <- c(
-  "team_key", "preferred_region", "second_choice", "third_choice", "fourth_choice"
-)
-if (!all(required_preference_columns %in% names(regional_preferences))) {
-  stop("Regional preference CSV must contain: ",
-       paste(required_preference_columns, collapse = ", "))
-}
-regional_preferences <- regional_preferences |>
-  mutate(across(all_of(required_preference_columns), as.character))
-
-# The projected field uses ESPN's canonical display-name keys (usually
-# including the mascot), while regional_preferences.csv intentionally uses
-# short school names. Resolve the CSV names through the same ESPN directory
-# before matching; comparing the two raw key formats produced 0/76 matches.
-regional_preferences$resolved_team_key <- resolve_espn_team_keys(
-  regional_preferences$team_key, team_directory
-)
-
-# resolve_espn_team_keys prioritizes exact aliases. Regional preferences are
-# deliberately school-only labels, so add a unique canonical display-name
-# prefix fallback (e.g. "Illinois" -> "Illinois Fighting Illini").
-directory_preference_keys <- team_key(as.character(team_directory$display_name))
-for (i in which(is.na(regional_preferences$resolved_team_key) |
-                !nzchar(regional_preferences$resolved_team_key))) {
-  preference_key <- team_key(regional_preferences$team_key[[i]])
-  hits <- which(
-    directory_preference_keys == preference_key |
-      startsWith(directory_preference_keys, paste0(preference_key, " "))
-  )
-  if (length(hits) == 1L) {
-    regional_preferences$resolved_team_key[[i]] <- directory_preference_keys[[hits]]
-  }
-}
-unresolved_preferences <- regional_preferences |>
-  filter(is.na(resolved_team_key) | !nzchar(resolved_team_key))
-if (nrow(unresolved_preferences)) {
-  stop(
-    "Could not resolve regional preference school names through ESPN: ",
-    paste(unresolved_preferences$team_key, collapse = "; ")
-  )
-}
-if (anyDuplicated(regional_preferences$resolved_team_key) ||
-    any(!regional_preferences$preferred_region %in% regions) ||
-    any(!unlist(regional_preferences[, c(
-      "second_choice", "third_choice", "fourth_choice"
-    )]) %in% c(regions, NA_character_))) {
-  stop("Regional preference CSV contains duplicate teams or invalid region names after ESPN name resolution.")
-}
-
-conference_region_order <- function(conf) {
-  x <- tolower(trimws(as.character(conf)))
-  if (grepl("big ten|big 10|big west|missouri valley|horizon|mac|summit|ohio valley", x)) {
-    return(c("Midwest", "East", "South", "West"))
-  }
-  if (grepl("big east|ivy|patriot|colonial|coastal athletic|america east|atlantic 10|\\ba10\\b", x)) {
-    return(c("East", "Midwest", "South", "West"))
-  }
-  if (grepl("wcc|west coast|mountain west|big sky|pac-12|pac 12", x)) {
-    return(c("West", "South", "Midwest", "East"))
-  }
-  if (grepl("sec|southeastern|sun belt|southland|swac|southwestern athletic|conference usa|cusa|american athletic|\\baac\\b", x)) {
-    return(c("South", "Midwest", "East", "West"))
-  }
-  if (grepl("big 12|big twelve", x)) {
-    return(c("Midwest", "South", "West", "East"))
-  }
-  if (grepl("acc|atlantic coast|southern conference|socon|asun|atlantic sun", x)) {
-    return(c("East", "South", "Midwest", "West"))
-  }
-  c("Midwest", "East", "South", "West")
-}
-
-team_preference_rows <- lapply(seq_len(nrow(field)), function(i) {
-  team <- tibble::as_tibble(field[i, , drop = FALSE])
-  pref_i <- match(team$team_key, regional_preferences$resolved_team_key)
-  if (is.na(pref_i)) {
-    order <- conference_region_order(team$conf)
-  } else {
-    requested <- unlist(regional_preferences[pref_i, c(
-      "preferred_region", "second_choice", "third_choice", "fourth_choice"
-    )], use.names = FALSE)
-    requested <- requested[!is.na(requested) & nzchar(requested)]
-    if (!length(requested) || anyDuplicated(requested)) {
-      stop("Invalid regional preference order for ", team$team, ".")
-    }
-    order <- c(requested, setdiff(regions, requested))
-  }
-  # Use base data.frame() here rather than tibble()'s data-mask evaluation.
-  # A field column named "team" can mask the local one-row tibble in expressions
-  # such as team$conf inside tibble(), producing an atomic-vector $ error.
-  data.frame(
-    team_key = team[["team_key"]],
-    team = team[["team"]],
-    conf = team[["conf"]],
-    preferred_region = order[[1]],
-    second_choice = order[[2]],
-    third_choice = order[[3]],
-    fourth_choice = order[[4]],
-    stringsAsFactors = FALSE
-  )
-}) |>
-  bind_rows()
-
-if (nrow(team_preference_rows) != dplyr::n_distinct(field$team_key) ||
-    anyDuplicated(team_preference_rows$team_key)) {
-  stop("Could not create one regional preference order for every projected team.")
-}
-message(
-  "Regional preferences loaded for ",
-  sum(team_preference_rows$team_key %in% regional_preferences$resolved_team_key),
-  " explicitly listed teams; conference defaults used for ",
-  sum(!team_preference_rows$team_key %in% regional_preferences$resolved_team_key),
-  " teams."
-)
-
-team_preference_ranks <- bind_rows(lapply(seq_len(nrow(team_preference_rows)), function(i) {
-  x <- team_preference_rows[i, ]
-  tibble(
-    team_key = x$team_key,
-    region = regions,
-    preference_rank = match(
-      regions,
-      c(x$preferred_region, x$second_choice, x$third_choice, x$fourth_choice)
-    )
-  )
-}))
-
-# Pair the 12 participants within each bid group. Pair numbers run from
-# weakest (1) to strongest (6) within that group.
-make_play_in_pairs <- function(data, prefix) {
-  participants <- data |>
-    filter(opening_round) |>
-    arrange(desc(seeding_score), team) |>
-    as.data.frame()
-
-  if (nrow(participants) != 12L) {
-    stop(prefix, " First Four pairing expected 12 participants; found ",
-         nrow(participants), ".")
-  }
-
-  # Find a six-game perfect matching that first minimizes same-conference
-  # pairings, then keeps similarly ranked teams together. The previous
-  # adjacent-row pairing could create ACC/Big East/Big Ten rematches.
-  solve_pairs <- function(remaining) {
-    if (!length(remaining)) {
-      return(list(conflicts = 0L, rank_distance = 0L,
-                  pairs = matrix(integer(), ncol = 2L)))
-    }
-
-    first <- remaining[[1]]
-    candidates <- remaining[-1]
-    best <- NULL
-
-    for (opponent in candidates) {
-      tail_result <- solve_pairs(remaining[!remaining %in% c(first, opponent)])
-      same_conf <- identical(
-        as.character(participants$conf[[first]]),
-        as.character(participants$conf[[opponent]])
-      )
-      candidate <- list(
-        conflicts = tail_result$conflicts + as.integer(same_conf),
-        rank_distance = tail_result$rank_distance + abs(first - opponent),
-        pairs = rbind(c(first, opponent), tail_result$pairs)
-      )
-
-      if (is.null(best) ||
-          candidate$conflicts < best$conflicts ||
-          (candidate$conflicts == best$conflicts &&
-           candidate$rank_distance < best$rank_distance)) {
-        best <- candidate
-      }
-    }
-    best
-  }
-
-  pairing <- solve_pairs(seq_len(nrow(participants)))
-  if (pairing$conflicts > 0L) {
-    stop(
-      "Could not construct conference-safe ", prefix,
-      " First Four games. Remaining same-conference pairings: ",
-      pairing$conflicts, ". Refusing to publish an invalid bracket."
-    )
-  }
-
-  pair_rows <- lapply(seq_len(nrow(pairing$pairs)), function(i) {
-    participants[pairing$pairs[i, ], , drop = FALSE] |>
-      mutate(
-        pair_number = i,
-        opening_round_game = paste0(prefix, "-", i)
-      )
-  })
-  bind_rows(pair_rows)
-}
-
-play_in_teams <- bind_rows(
-  make_play_in_pairs(automatic, "AQ"),
-  make_play_in_pairs(at_large, "AL")
-)
-
-if (nrow(play_in_teams) != 24L ||
-    dplyr::n_distinct(play_in_teams$opening_round_game) != 12L ||
-    any(play_in_teams |> count(opening_round_game) |> pull(n) != 2L)) {
-  stop("First Four pairing failed: expected 12 games with exactly two teams each.")
-}
-
-# Seed the 52 direct-entry teams together by seeding strength, regardless
-# of whether they earned an at-large bid or an automatic bid. This allows an
-# elite AQ (e.g. a conference champion with a No. 1-seed résumé) to earn a top
-# seed rather than being pushed below every at-large team.
-#
-# The six at-large First Four games are inserted after the 32 strongest direct
-# entries: they represent the final six at-large slots. The remaining 20
-# direct entries follow them. The six AQ First Four games remain on the 15/16
-# lines as specified below. No play-in matchup average is used for placement.
-direct_entries <- field |>
-  filter(!opening_round) |>
-  arrange(seeding_score, team)
-
-if (nrow(direct_entries) != 52L) {
-  stop("Expected 52 direct-entry teams before assigning bracket slots.")
-}
-
-# The at-large play-in slots belong after the final direct at-large
-# selection, not after an arbitrary 32-team slice of the combined rankings.
-# This preserves strong AQs near the top (e.g. an elite conference champion),
-# while ensuring every direct at-large team is seeded ahead of the last-six
-# at-large play-in games.
-last_direct_at_large_position <- max(which(direct_entries$bid_type == "At-Large"))
-if (sum(direct_entries$bid_type == "At-Large") != 32L ||
-    last_direct_at_large_position < 32L ||
-    last_direct_at_large_position > 52L) {
-  stop("Could not identify the cutoff after the 32 direct at-large teams.")
-}
-
-top_direct_slots <- direct_entries |>
-  slice_head(n = last_direct_at_large_position) |>
-  transmute(
-    slot_id = team_key,
-    bid_group = bid_type,
-    is_play_in = FALSE,
-    opening_round_game = NA_character_
-  )
-
-remaining_direct_slots <- direct_entries |>
-  slice_tail(n = nrow(direct_entries) - last_direct_at_large_position) |>
-  transmute(
-    slot_id = team_key,
-    bid_group = bid_type,
-    is_play_in = FALSE,
-    opening_round_game = NA_character_
-  )
-
-play_in_slots <- play_in_teams |>
-  distinct(opening_round_game, pair_number) |>
-  mutate(
-    bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ"),
-    is_play_in = TRUE,
-    slot_id = opening_round_game
-  ) |>
-  select(slot_id, bid_group, is_play_in, opening_round_game, pair_number)
-
-at_large_play_in_slots <- play_in_slots |>
-  filter(bid_group == "AL") |>
-  # Pair 6 is the strongest of the last six at-large slots; pair 1 is weakest.
-  arrange(desc(pair_number)) |>
-  select(-pair_number)
-
-aq_play_in_slots <- play_in_slots |>
-  filter(bid_group == "AQ") |>
-  # AQ pairs 6 and 5 receive the two 15-seed slots.
-  # AQ pairs 4 through 1 receive the four 16-seed slots.
-  arrange(desc(pair_number)) |>
-  select(-pair_number)
-
-bracket_slots <- bind_rows(
-  top_direct_slots,
-  at_large_play_in_slots,
-  remaining_direct_slots,
-  aq_play_in_slots
-) |>
-  mutate(
-    overall_seed = row_number(),
-    regional_seed = ceiling(overall_seed / 4L)
-  )
-
-# Only the top four seed lines (the top 16 overall teams) receive
-# regional preference consideration. All remaining seed lines are placed
-# using a fixed S-curve rotation and do not get to select a region.
-top_seed_lines <- bracket_slots |>
-  filter(regional_seed <= 4L)
-
-preference_rows <- lapply(seq_len(nrow(top_seed_lines)), function(slot_i) {
-  slot <- top_seed_lines[slot_i, ]
-  slot_team_keys <- if (slot$is_play_in) {
-    play_in_teams$team_key[
-      play_in_teams$opening_round_game == slot$opening_round_game
-    ]
-  } else {
-    slot$slot_id
-  }
-  slot_ranks <- team_preference_ranks[
-    team_preference_ranks$team_key %in% slot_team_keys, , drop = FALSE
-  ]
-  if (nrow(slot_ranks) != length(slot_team_keys) * length(regions)) {
-    stop("Missing regional preference ranks for top-four seed slot: ", slot$slot_id)
-  }
-  costs <- vapply(regions, function(region) {
-    mean(slot_ranks$preference_rank[slot_ranks$region == region])
-  }, numeric(1))
-  tibble::as_tibble(c(
-    list(slot_id = slot$slot_id),
-    as.list(stats::setNames(costs, regions))
-  ))
-})
-slot_preferences <- bind_rows(preference_rows)
-preference_matrix <- as.matrix(slot_preferences[, regions])
-storage.mode(preference_matrix) <- "numeric"
-rownames(preference_matrix) <- slot_preferences$slot_id
-
-# Each first-round matchup is a paired seed line (1v16, 8v9, 4v13,
-# 5v12, 6v11, 3v14, 7v10, 2v15). Assign both lines together so a team's
-# regional placement can avoid a same-conference first-round opponent.
-region_permutations <- as.matrix(expand.grid(
-  rep(list(seq_along(regions)), length(regions))
-))
-region_permutations <- region_permutations[
-  apply(region_permutations, 1, function(x) length(unique(x)) == length(regions)),
-  , drop = FALSE
-]
-
-# Preserve the existing S-curve as the default for seed lines 5-16. It is a
-# placement preference, not a hard constraint, so it can move when needed to
-# prevent a conference rematch in the opening round.
-s_curve_regions <- function(line_number) {
-  rotation <- ((line_number - 5L) %% length(regions))
-  line_regions <- c(
-    regions[(rotation + 1L):length(regions)],
-    if (rotation > 0L) regions[seq_len(rotation)] else character()
-  )
-  if (line_number %% 2L == 0L) line_regions <- rev(line_regions)
-  line_regions
-}
-
-# A First Four slot can contain two possible teams. Treat both conferences as
-# possible opponents, so neither First Four participant is placed opposite a
-# same-conference team in the first round.
-slot_team_map <- bind_rows(
-  bracket_slots |>
-    filter(!is_play_in) |>
-    transmute(slot_id, team_key = slot_id),
-  play_in_teams |>
-    transmute(slot_id = opening_round_game, team_key)
-) |>
-  left_join(field |> select(team_key, conf), by = "team_key")
-if (any(is.na(slot_team_map$conf) | !nzchar(slot_team_map$conf))) {
-  stop("Could not resolve conference membership for every bracket slot.")
-}
-slot_conferences <- split(slot_team_map$conf, slot_team_map$slot_id)
-
-# The first four seed lines retain each team's explicit regional preference.
-# The lower lines retain the old S-curve as a soft placement preference.
-line_assignment_cost <- function(seed_line, assigned_regions) {
-  line_number <- seed_line$regional_seed[[1]]
-  if (line_number <= 4L) {
-    return(sum(vapply(seq_len(nrow(seed_line)), function(i) {
-      preference_matrix[seed_line$slot_id[[i]], assigned_regions[[i]]]
-    }, numeric(1))))
-  }
-  target_regions <- s_curve_regions(line_number)
-  sum(vapply(seq_len(nrow(seed_line)), function(i) {
-    match(
-      assigned_regions[[i]],
-      c(target_regions[[i]], setdiff(regions, target_regions[[i]]))
-    ) - 1L
-  }, numeric(1)))
-}
-
-first_round_seed_pairs <- data.frame(
-  seed_a = c(1L, 8L, 4L, 5L, 6L, 3L, 7L, 2L),
-  seed_b = c(16L, 9L, 13L, 12L, 11L, 14L, 10L, 15L)
-)
-
-region_assignment_rows <- lapply(seq_len(nrow(first_round_seed_pairs)), function(pair_i) {
-  seed_a <- first_round_seed_pairs$seed_a[[pair_i]]
-  seed_b <- first_round_seed_pairs$seed_b[[pair_i]]
-  line_a <- bracket_slots |>
-    filter(regional_seed == seed_a) |>
-    arrange(overall_seed)
-  line_b <- bracket_slots |>
-    filter(regional_seed == seed_b) |>
-    arrange(overall_seed)
-
-  if (nrow(line_a) != length(regions) || nrow(line_b) != length(regions)) {
-    stop("Expected four regional slots for first-round pairing ",
-         seed_a, " vs ", seed_b, ".")
-  }
-
-  candidate_grid <- expand.grid(
-    permutation_a = seq_len(nrow(region_permutations)),
-    permutation_b = seq_len(nrow(region_permutations))
-  )
-  candidate_conflicts <- integer(nrow(candidate_grid))
-  candidate_costs <- numeric(nrow(candidate_grid))
-
-  for (candidate_i in seq_len(nrow(candidate_grid))) {
-    assigned_a <- regions[region_permutations[candidate_grid$permutation_a[[candidate_i]], ]]
-    assigned_b <- regions[region_permutations[candidate_grid$permutation_b[[candidate_i]], ]]
-
-    conflict_count <- 0L
-    for (region_i in seq_along(regions)) {
-      slot_a <- line_a$slot_id[which(assigned_a == regions[[region_i]])]
-      slot_b <- line_b$slot_id[which(assigned_b == regions[[region_i]])]
-      conf_a <- unique(slot_conferences[[slot_a]])
-      conf_b <- unique(slot_conferences[[slot_b]])
-      if (length(intersect(conf_a, conf_b))) conflict_count <- conflict_count + 1L
-    }
-
-    candidate_conflicts[[candidate_i]] <- conflict_count
-    candidate_costs[[candidate_i]] <-
-      line_assignment_cost(line_a, assigned_a) +
-      line_assignment_cost(line_b, assigned_b)
-  }
-
-  # Conference conflicts are the primary objective. Existing regional
-  # preferences/S-curve decide among assignments with the same conflict count.
-  best_candidate <- order(
-    candidate_conflicts, candidate_costs,
-    candidate_grid$permutation_a, candidate_grid$permutation_b
-  )[[1]]
-  best_a <- regions[region_permutations[candidate_grid$permutation_a[[best_candidate]], ]]
-  best_b <- regions[region_permutations[candidate_grid$permutation_b[[best_candidate]], ]]
-
-  if (candidate_conflicts[[best_candidate]] > 0L) {
-    message(
-      "Could not fully avoid same-conference first-round matchups for ",
-      seed_a, " vs ", seed_b, "; remaining regional conflicts: ",
-      candidate_conflicts[[best_candidate]], "."
-    )
-  }
-
-  bind_rows(
-    tibble(slot_id = line_a$slot_id, region = best_a),
-    tibble(slot_id = line_b$slot_id, region = best_b)
-  )
-})
-
-region_assignments <- bind_rows(region_assignment_rows)
-
+# The bracket is displayed as a national seed-line board, not four regions.
+# Keep the 64 slot numbers and 16 seed lines; no regional preferences or
+# regional conference-matchup constraints are needed.
 bracket_slots <- bracket_slots |>
-  left_join(region_assignments, by = "slot_id") |>
   mutate(
+    regional_seed = ceiling(overall_seed / 4L),
+    region = NA_character_,
     opening_round_game_number = if_else(
       is_play_in,
       as.integer(sub(".*-", "", opening_round_game)) +
@@ -1605,68 +1126,24 @@ field <- field |>
     bind_rows(direct_placement, play_in_placement),
     by = "team_key"
   ) |>
-  arrange(match(region, regions), regional_seed, opening_round_game, team)
+  arrange(overall_seed, opening_round_game, team)
 
-# Every First Four matchup must share one actual first-round slot, region,
-# and seed line. Each region must contain exactly 16 slots, four per line.
+# Each First Four game contains two teams competing for the same national
+# seed-line slot. There is deliberately no regional assignment.
 play_in_slot_audit <- field |>
   filter(opening_round) |>
   group_by(opening_round_game) |>
   summarise(
     teams = n(),
     seeds = n_distinct(regional_seed),
-    regions = n_distinct(region),
+    slots = n_distinct(overall_seed),
     .groups = "drop"
   )
 if (nrow(play_in_slot_audit) != 12L ||
     any(play_in_slot_audit$teams != 2L) ||
     any(play_in_slot_audit$seeds != 1L) ||
-    any(play_in_slot_audit$regions != 1L)) {
-  stop("First Four validation failed: each matchup must contain two teams competing for the same seed and region.")
-}
-
-# Final audit against the actual 1v16, 8v9, 5v12, 4v13,
-# 6v11, 3v14, 7v10, and 2v15 first-round pairings in every region.
-# Include BOTH possible teams in each First Four slot, not just the slot winner.
-first_round_seed_pairs <- data.frame(
-  seed_a = c(1L, 8L, 5L, 4L, 6L, 3L, 7L, 2L),
-  seed_b = c(16L, 9L, 12L, 13L, 11L, 14L, 10L, 15L)
-)
-first_round_conflicts <- list()
-for (pair_i in seq_len(nrow(first_round_seed_pairs))) {
-  seed_a <- first_round_seed_pairs$seed_a[[pair_i]]
-  seed_b <- first_round_seed_pairs$seed_b[[pair_i]]
-  for (region_name in regions) {
-    teams_a <- field |>
-      filter(region == region_name, regional_seed == seed_a) |>
-      pull(conf)
-    teams_b <- field |>
-      filter(region == region_name, regional_seed == seed_b) |>
-      pull(conf)
-    shared <- intersect(unique(teams_a), unique(teams_b))
-    if (length(shared)) {
-      first_round_conflicts[[length(first_round_conflicts) + 1L]] <-
-        paste0(region_name, " ", seed_a, "v", seed_b, ": ",
-               paste(shared, collapse = ", "))
-    }
-  }
-}
-if (length(first_round_conflicts)) {
-  stop(
-    "Conference-protection audit failed. Same-conference first-round ",
-    "matchups remain: ", paste(first_round_conflicts, collapse = " | "),
-    ". Refusing to publish an invalid bracket."
-  )
-}
-
-slot_counts <- field |>
-  distinct(region, regional_seed, overall_seed) |>
-  count(region, regional_seed, name = "slots")
-if (nrow(slot_counts) != 64L ||
-    any(slot_counts$slots != 1L) ||
-    any(table(factor(slot_counts$region, levels = regions)) != 16L) ||
-    any(table(factor(slot_counts$regional_seed, levels = 1:16)) != 4L)) {
-  stop("Regional bracket validation failed: expected 16 seed slots per region and four slots per seed line.")
+    any(play_in_slot_audit$slots != 1L)) {
+  stop("First Four validation failed: each matchup must contain two teams competing for the same seed-line slot.")
 }
 
 # Preserve the actual selected team keys before the display-only transmute below.
@@ -1717,7 +1194,7 @@ field <- field |>
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct,
     logo, team_logo, season_year, season
   ) |>
-  arrange(match(region, regions), regional_seed, opening_round_game, team)
+  arrange(overall_seed, opening_round_game, team)
 
 if (
   sum(field$opening_round & field$bid_type == "Automatic") != 12L ||
@@ -1727,9 +1204,12 @@ if (
 ) {
   stop("First Four validation failed: expected 12 AQ, 12 at-large, 52 direct, 12 play-in games.")
 }
-slot_audit <- field |> distinct(region, regional_seed) |> count(region, name = "slots")
-if (nrow(slot_audit) != 4L || any(slot_audit$slots != 16L)) {
-  stop("Regional slot validation failed: expected 16 bracket slots per region.")
+slot_audit <- field |>
+  distinct(overall_seed, regional_seed) |>
+  count(regional_seed, name = "slots")
+if (nrow(slot_audit) != 16L || any(slot_audit$slots != 1L) ||
+    any(table(factor(slot_audit$regional_seed, levels = 1:16)) != 1L)) {
+  stop("Seed-line validation failed: expected 64 national slots across 16 seed lines.")
 }
 
 bubble <- ratings |>
