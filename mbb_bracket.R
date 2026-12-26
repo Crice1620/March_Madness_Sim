@@ -1207,9 +1207,9 @@ if (
 slot_audit <- field |>
   distinct(overall_seed, regional_seed) |>
   count(regional_seed, name = "slots")
-if (nrow(slot_audit) != 16L || any(slot_audit$slots != 1L) ||
+if (nrow(slot_audit) != 16L || any(slot_audit$slots != 4L) ||
     any(table(factor(slot_audit$regional_seed, levels = 1:16)) != 1L)) {
-  stop("Seed-line validation failed: expected 64 national slots across 16 seed lines.")
+  stop("Seed-line validation failed: expected four national slots on each of 16 seed lines.")
 }
 
 bubble <- ratings |>
