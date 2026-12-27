@@ -24,7 +24,7 @@ bracketology_ui <- function(id, title = "Bracketology") {
       .bk-trophy{font-size:14px;flex:0 0 auto}
       .bk-playin{font-size:9px;color:#737b86;font-weight:800;white-space:nowrap}
       .bk-rank{font-size:11px;color:#737b86;font-weight:750;min-width:40px;text-align:right}
-      .bk-bottom{display:grid;grid-template-columns:1fr 1fr minmax(300px,1.45fr);gap:8px;margin-top:10px}
+      .bk-bottom{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
       .bk-panel{border:1px solid #9aa1aa;background:#fff;padding:7px 9px;min-width:0}
       .bk-panel h4{font-size:13px;font-weight:800;text-align:center;margin:0 0 5px}
       .bk-bubble-row{display:flex;align-items:center;gap:5px;padding:3px 0;border-bottom:1px solid #edf0f3;font-size:12px}
@@ -32,15 +32,8 @@ bracketology_ui <- function(id, title = "Bracketology") {
       .bk-bubble-row img{width:21px;height:21px;object-fit:contain}
       .bk-bubble-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
       .bk-bubble-rank{color:#737b86;font-size:11px}
-      .bk-inputs{font-size:10px;line-height:1.35;max-height:330px;overflow-y:auto}
-      .bk-input-head,.bk-input-row{display:grid;grid-template-columns:minmax(105px,1.15fr) minmax(88px,1fr) minmax(88px,1fr);gap:4px;align-items:center}
-      .bk-input-head{position:sticky;top:0;background:#fff;font-weight:800;border-bottom:1px solid #9aa1aa;padding:3px 2px}
-      .bk-input-row{border-bottom:1px solid #edf0f3;padding:3px 2px}
-      .bk-input-feature{font-weight:700;overflow-wrap:anywhere}
-      .bk-input-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-      .bk-input-note{font-size:9px;color:#68717d;margin:0 0 4px}
-      @media(max-width:1000px){.bk-board{grid-template-columns:repeat(2,minmax(220px,1fr))}.bk-bottom{grid-template-columns:1fr 1fr}.bk-bottom .bk-panel:last-child{grid-column:1/-1}}
-      @media(max-width:560px){.bk-board{grid-template-columns:1fr}.bk-bottom{grid-template-columns:1fr}.bk-bottom .bk-panel:last-child{grid-column:auto}}
+      @media(max-width:1000px){.bk-board{grid-template-columns:repeat(2,minmax(220px,1fr))}}
+      @media(max-width:560px){.bk-board{grid-template-columns:1fr}.bk-bottom{grid-template-columns:1fr}}
     ")),
     uiOutput(ns("status")),
     uiOutput(ns("board")),
@@ -152,40 +145,7 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       nfo <- b[b$status == "Next Four Out", , drop = FALSE]
       div(class = "bk-bottom",
         bubble_panel("FIRST FOUR OUT", ffo),
-        bubble_panel("NEXT FOUR OUT", nfo),
-        div(class = "bk-panel",
-          h4("MODEL WEIGHTS & IMPACTS"),
-          p(class = "bk-input-note", "β is the effect of a 1-SD change. Impact columns show one metric improvement."),
-          {
-            effects <- m$model_effects
-            if (is.null(effects) || !nrow(effects)) {
-              div(class = "bk-inputs", "Model effects will appear after the next daily run.")
-            } else {
-              div(class = "bk-inputs",
-                div(class = "bk-input-head",
-                  span("PREDICTOR"),
-                  span(class = "bk-input-value", "AT-LARGE β / OR"),
-                  span(class = "bk-input-value", "SEED β / Δ")
-                ),
-                lapply(seq_len(nrow(effects)), function(i) {
-                  r <- effects[i, , drop = FALSE]
-                  feature_label <- gsub("_", " ", r$feature)
-                  selection_text <- if (is.finite(r$selection_beta_per_sd)) {
-                    sprintf("%+.2f / %.2fx", r$selection_beta_per_sd, r$selection_odds_ratio_per_improvement)
-                  } else "—"
-                  seed_text <- if (is.finite(r$seed_beta_per_sd)) {
-                    sprintf("%+.2f / %+.2f", r$seed_beta_per_sd, r$seed_change_per_improvement)
-                  } else "—"
-                  div(class = "bk-input-row",
-                    span(class = "bk-input-feature", title = r$improvement_unit, feature_label),
-                    span(class = "bk-input-value", selection_text),
-                    span(class = "bk-input-value", seed_text)
-                  )
-                })
-              )
-            }
-          }
-        )
+        bubble_panel("NEXT FOUR OUT", nfo)
       )
     })
   })
