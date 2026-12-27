@@ -1058,7 +1058,147 @@ write_csv(seed_metrics_df,
           file.path(model_dir, "seed_loso_metrics_new_sources.csv"))
 
 # ---------------------------------------------------------------------------
-# 9. Fit final production models on all historical seasons
+# 9. Compare baseline models with ridge alternatives (LOSO)
+# ---------------------------------------------------------------------------
+
+# Ridge models are evaluated as challengers only. Production models remain
+# unchanged until the LOSO comparison demonstrates a consistent improvement.
+ridge_lambdas <- c(0.1, 1, 10, 100)
+
+fit_ridge_linear <- function(data, features, response, lambda) {
+  x <- cbind(1, as.matrix(data[, features, drop = FALSE]))
+  y <- as.numeric(data[[response]])
+  penalty <- diag(c(0, rep(lambda, length(features))))
+  beta <- solve(crossprod(x) + penalty, crossprod(x, y))
+  list(coefficients = as.numeric(beta), features = features)
+}
+
+predict_ridge_linear <- function(model, data) {
+  x <- cbind(1, as.matrix(data[, model$features, drop = FALSE]))
+  as.numeric(x %*% model$coefficients)
+}
+
+fit_ridge_logistic <- function(data, features, response, lambda,
+                               maxit = 100L, tol = 1e-8) {
+  x <- cbind(1, as.matrix(data[, features, drop = FALSE]))
+  y <- as.numeric(data[[response]])
+  prevalence <- min(max(mean(y), 1e-6), 1 - 1e-6)
+  beta <- c(qlogis(prevalence), rep(0, length(features)))
+  penalty <- diag(c(0, rep(lambda, length(features))))
+
+  for (iteration in seq_len(maxit)) {
+    eta <- as.numeric(x %*% beta)
+    probability <- pmin(pmax(plogis(eta), 1e-8), 1 - 1e-8)
+    weights <- pmax(probability * (1 - probability), 1e-8)
+    gradient <- crossprod(x, y - probability) - penalty %*% beta
+    hessian <- crossprod(x, x * weights) + penalty
+    step <- tryCatch(
+      solve(hessian, gradient),
+      error = function(e) rep(NA_real_, length(beta))
+    )
+    if (any(!is.finite(step))) {
+      stop("Ridge logistic regression failed to solve for lambda ", lambda, ".")
+    }
+    beta <- beta + as.numeric(step)
+    if (max(abs(step)) < tol) break
+  }
+
+  list(coefficients = beta, features = features)
+}
+
+predict_ridge_logistic <- function(model, data) {
+  x <- cbind(1, as.matrix(data[, model$features, drop = FALSE]))
+  pmin(pmax(plogis(as.numeric(x %*% model$coefficients)), 1e-8), 1 - 1e-8)
+}
+
+ridge_selection_results <- list()
+ridge_seed_results <- list()
+
+for (held_year in years) {
+  train <- historical |> filter(tournament_year != held_year)
+  test <- historical |> filter(tournament_year == held_year)
+  scaler <- fit_scaler(train, feature_columns)
+  train_s <- apply_scaler(train, scaler)
+  test_s <- apply_scaler(test, scaler)
+
+  selection_train <- train_s |> filter(!is.na(at_large_selected))
+  selection_test <- test_s |> filter(!is.na(at_large_selected))
+  selection_actual <- as.integer(selection_test$at_large_selected)
+  selection_n <- sum(selection_actual)
+  seed_train <- train_s |> filter(selected == 1L, !is.na(seed))
+  seed_test <- test_s |> filter(selected == 1L, !is.na(seed))
+  seed_actual <- as.numeric(seed_test$seed)
+
+  for (lambda in ridge_lambdas) {
+    ridge_selection <- fit_ridge_logistic(
+      selection_train, feature_columns, "at_large_selected", lambda
+    )
+    p <- predict_ridge_logistic(ridge_selection, selection_test)
+    p_safe <- pmin(pmax(p, 1e-15), 1 - 1e-15)
+    top_n <- order(p, decreasing = TRUE)[seq_len(selection_n)]
+
+    ridge_selection_results[[length(ridge_selection_results) + 1L]] <- tibble(
+      held_out_year = held_year,
+      lambda = lambda,
+      auc = auc_rank(selection_actual, p),
+      brier_score = mean((p - selection_actual)^2),
+      log_loss = -mean(selection_actual * log(p_safe) +
+                         (1 - selection_actual) * log(1 - p_safe)),
+      top_historical_cutoff_recall =
+        sum(selection_actual[top_n] == 1L) / selection_n
+    )
+
+    ridge_seed <- fit_ridge_linear(seed_train, seed_feature_columns,
+                                   "seed", lambda)
+    seed_prediction <- predict_ridge_linear(ridge_seed, seed_test)
+    seed_clamped <- pmin(pmax(seed_prediction, 1), 16)
+
+    ridge_seed_results[[length(ridge_seed_results) + 1L]] <- tibble(
+      held_out_year = held_year,
+      lambda = lambda,
+      mae = mean(abs(seed_actual - seed_prediction)),
+      rmse = sqrt(mean((seed_actual - seed_prediction)^2)),
+      clamped_mae = mean(abs(seed_actual - seed_clamped)),
+      clamped_rmse = sqrt(mean((seed_actual - seed_clamped)^2))
+    )
+  }
+}
+
+ridge_selection_metrics_df <- bind_rows(ridge_selection_results)
+ridge_seed_metrics_df <- bind_rows(ridge_seed_results)
+
+write_csv(ridge_selection_metrics_df,
+          file.path(model_dir, "selection_ridge_loso_metrics_new_sources.csv"))
+write_csv(ridge_seed_metrics_df,
+          file.path(model_dir, "seed_ridge_loso_metrics_new_sources.csv"))
+
+ridge_selection_summary <- ridge_selection_metrics_df |>
+  group_by(lambda) |>
+  summarise(
+    mean_auc = mean(auc, na.rm = TRUE),
+    mean_brier_score = mean(brier_score, na.rm = TRUE),
+    mean_log_loss = mean(log_loss, na.rm = TRUE),
+    mean_top_historical_cutoff_recall =
+      mean(top_historical_cutoff_recall, na.rm = TRUE),
+    .groups = "drop"
+  )
+ridge_seed_summary <- ridge_seed_metrics_df |>
+  group_by(lambda) |>
+  summarise(
+    mean_mae = mean(mae, na.rm = TRUE),
+    mean_rmse = mean(rmse, na.rm = TRUE),
+    mean_clamped_mae = mean(clamped_mae, na.rm = TRUE),
+    mean_clamped_rmse = mean(clamped_rmse, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+write_csv(ridge_selection_summary,
+          file.path(model_dir, "selection_ridge_loso_summary_new_sources.csv"))
+write_csv(ridge_seed_summary,
+          file.path(model_dir, "seed_ridge_loso_summary_new_sources.csv"))
+
+# ---------------------------------------------------------------------------
+# 10. Fit final production models on all historical seasons
 # ---------------------------------------------------------------------------
 
 final_scaler <- fit_scaler(historical, feature_columns)
@@ -1122,8 +1262,12 @@ message("TORVIK HISTORICAL BRACKETOLOGY COMPLETE")
 message("Historical dataset: ", file.path(processed_dir, "historical_bracketology_new_sources.csv"))
 message("Selection LOSO metrics:")
 print(selection_metrics_df)
-message("Seeding LOSO metrics:")
+message("Seeding LOSO metrics (baseline linear model):")
 print(seed_metrics_df)
+message("Ridge selection LOSO comparison:")
+print(ridge_selection_summary)
+message("Ridge seed LOSO comparison:")
+print(ridge_seed_summary)
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
 message("PEARatings metrics, WAB, résumé/quality averages, and quadrant metrics included in both models.")
 message("At-large selection training excludes historical automatic qualifiers; seed training retains all selected teams.")
