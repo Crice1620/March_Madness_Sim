@@ -865,15 +865,30 @@ seed_feature_columns <- feature_columns
 
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
+
+# Convert ratings and composite metrics to within-season D-I ranks.
+# Quadrant records remain in their original units:
+# wins = actual wins, losses = actual losses, pct = actual win percentage.
+
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "Quality_Avg", "sos_proxy", "margin_sd",
-                       "Q1A_losses", "Q1_losses", "Q2_losses",
-                       "Q3_losses", "Q4_losses")
+  rank_features <- intersect(
+    features,
+    c("NET", "KPI", "SOR", "WAB", "Resume_Avg",
+      "BPI", "KP", "TRK", "Quality_Avg")
+  )
+
+  lower_is_better <- c(
+    "NET", "KPI", "SOR", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg"
+  )
+
   out <- data
   grouping <- split(seq_len(nrow(out)), out$tournament_year)
+
   for (idx in grouping) {
-    for (feature in features) {
+    for (feature in rank_features) {
       x <- suppressWarnings(as.numeric(out[[feature]][idx]))
+
       out[[feature]][idx] <- if (feature %in% lower_is_better) {
         rank(x, ties.method = "average", na.last = "keep")
       } else {
@@ -881,6 +896,7 @@ rank_model_features <- function(data, features) {
       }
     }
   }
+
   out
 }
 
