@@ -1,185 +1,189 @@
 {
   "season": "2026-27",
   "season_year": 2027,
-  "updated_at": "2026-12-26 23:35:20 EST",
-  "snapshot_date": "2026-12-26",
-  "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-26.csv",
-  "raw_pearatings_file": "data/bracketology/daily/2027/raw/pearatings_team_sheets_source_2026-12-26.html",
-  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-26.json",
+  "updated_at": "2026-12-27 00:16:08 EST",
+  "snapshot_date": "2026-12-27",
+  "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-27.csv",
+  "raw_pearatings_file": "data/bracketology/daily/2027/raw/pearatings_team_sheets_source_2026-12-27.html",
+  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-27.json",
   "source": "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
   "automatic_qualifier_status": "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
   "automatic_qualifier_method": "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
-  "model_trained_at": "2026-12-27 04:34:20 UTC",
+  "model_trained_at": "2026-12-27 05:15:29 UTC",
   "feature_columns": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
   "seed_feature_columns": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
+  "selection_model_type": "ridge_logistic",
+  "seed_model_type": "ridge_linear",
+  "selection_lambda": 0.1,
+  "seed_lambda": 10,
   "model_effects": [
     {
       "feature": "NET",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": -3.4853,
-      "selection_odds_ratio_per_improvement": 1.0342,
-      "seed_beta_per_sd": 0.1933,
-      "seed_change_per_improvement": -0.0019
+      "selection_beta_per_sd": -1.5703,
+      "selection_odds_ratio_per_improvement": 1.0153,
+      "seed_beta_per_sd": 0.5567,
+      "seed_change_per_improvement": -0.0054
     },
     {
       "feature": "KPI",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": -6.9739,
-      "selection_odds_ratio_per_improvement": 1.0696,
-      "seed_beta_per_sd": -0.0218,
-      "seed_change_per_improvement": 0.0002
+      "selection_beta_per_sd": -3.8119,
+      "selection_odds_ratio_per_improvement": 1.0374,
+      "seed_beta_per_sd": -0.0428,
+      "seed_change_per_improvement": 0.0004
     },
     {
       "feature": "SOR",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": -17.958,
-      "selection_odds_ratio_per_improvement": 1.1891,
-      "seed_beta_per_sd": -0.5126,
-      "seed_change_per_improvement": 0.0049
+      "selection_beta_per_sd": -6.8435,
+      "selection_odds_ratio_per_improvement": 1.0682,
+      "seed_beta_per_sd": -0.0308,
+      "seed_change_per_improvement": 0.0003
     },
     {
       "feature": "WAB",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": 0.045,
-      "selection_odds_ratio_per_improvement": 0.9992,
-      "seed_beta_per_sd": 0.2913,
-      "seed_change_per_improvement": -0.0051
+      "selection_beta_per_sd": -0.0381,
+      "selection_odds_ratio_per_improvement": 1.0007,
+      "seed_beta_per_sd": 0.2803,
+      "seed_change_per_improvement": -0.0049
     },
     {
       "feature": "BPI",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": 0.6463,
-      "selection_odds_ratio_per_improvement": 0.9938,
-      "seed_beta_per_sd": 1.1414,
-      "seed_change_per_improvement": -0.011
+      "selection_beta_per_sd": -1.6607,
+      "selection_odds_ratio_per_improvement": 1.0161,
+      "seed_beta_per_sd": 0.8214,
+      "seed_change_per_improvement": -0.0079
     },
     {
       "feature": "KP",
       "improvement_unit": "1 rank place better",
-      "selection_beta_per_sd": -3.0301,
-      "selection_odds_ratio_per_improvement": 1.0296,
-      "seed_beta_per_sd": 1.4608,
-      "seed_change_per_improvement": -0.0141
+      "selection_beta_per_sd": -2.0678,
+      "selection_odds_ratio_per_improvement": 1.0201,
+      "seed_beta_per_sd": 0.7195,
+      "seed_change_per_improvement": -0.0069
     },
     {
       "feature": "Q1A_wins",
       "improvement_unit": "1 additional win",
-      "selection_beta_per_sd": 0.1887,
-      "selection_odds_ratio_per_improvement": 1.1596,
-      "seed_beta_per_sd": -0.1756,
-      "seed_change_per_improvement": -0.1378
+      "selection_beta_per_sd": 0.2481,
+      "selection_odds_ratio_per_improvement": 1.2149,
+      "seed_beta_per_sd": -0.222,
+      "seed_change_per_improvement": -0.1742
     },
     {
       "feature": "Q1A_losses",
       "improvement_unit": "1 fewer loss",
-      "selection_beta_per_sd": -0.0632,
-      "selection_odds_ratio_per_improvement": 1.028,
-      "seed_beta_per_sd": -0.4661,
-      "seed_change_per_improvement": 0.2036
+      "selection_beta_per_sd": 0.2967,
+      "selection_odds_ratio_per_improvement": 0.8784,
+      "seed_beta_per_sd": -0.3488,
+      "seed_change_per_improvement": 0.1524
     },
     {
       "feature": "Q1A_pct",
       "improvement_unit": "1 percentage point higher",
-      "selection_beta_per_sd": -0.0797,
-      "selection_odds_ratio_per_improvement": 0.9956,
-      "seed_beta_per_sd": -0.366,
-      "seed_change_per_improvement": -0.0202
+      "selection_beta_per_sd": 0.0146,
+      "selection_odds_ratio_per_improvement": 1.0008,
+      "seed_beta_per_sd": -0.3469,
+      "seed_change_per_improvement": -0.0192
     },
     {
       "feature": "Q1_wins",
       "improvement_unit": "1 additional win",
-      "selection_beta_per_sd": 2.1646,
-      "selection_odds_ratio_per_improvement": 2.508,
-      "seed_beta_per_sd": -1.1366,
-      "seed_change_per_improvement": -0.4828
+      "selection_beta_per_sd": 2.6419,
+      "selection_odds_ratio_per_improvement": 3.0716,
+      "seed_beta_per_sd": -1.0776,
+      "seed_change_per_improvement": -0.4577
     },
     {
       "feature": "Q1_losses",
       "improvement_unit": "1 fewer loss",
-      "selection_beta_per_sd": -1.4015,
-      "selection_odds_ratio_per_improvement": 1.5576,
-      "seed_beta_per_sd": 0.8681,
-      "seed_change_per_improvement": -0.2745
+      "selection_beta_per_sd": -2.0983,
+      "selection_odds_ratio_per_improvement": 1.9415,
+      "seed_beta_per_sd": 0.6787,
+      "seed_change_per_improvement": -0.2146
     },
     {
       "feature": "Q1_pct",
       "improvement_unit": "1 percentage point higher",
-      "selection_beta_per_sd": -0.1481,
+      "selection_beta_per_sd": -0.149,
       "selection_odds_ratio_per_improvement": 0.9931,
-      "seed_beta_per_sd": -0.0802,
-      "seed_change_per_improvement": -0.0037
+      "seed_beta_per_sd": -0.1518,
+      "seed_change_per_improvement": -0.007
     },
     {
       "feature": "Q2_wins",
       "improvement_unit": "1 additional win",
-      "selection_beta_per_sd": 1.7456,
-      "selection_odds_ratio_per_improvement": 2.1863,
-      "seed_beta_per_sd": -0.8205,
-      "seed_change_per_improvement": -0.3677
+      "selection_beta_per_sd": 1.7355,
+      "selection_odds_ratio_per_improvement": 2.1764,
+      "seed_beta_per_sd": -0.7966,
+      "seed_change_per_improvement": -0.3569
     },
     {
       "feature": "Q2_losses",
       "improvement_unit": "1 fewer loss",
-      "selection_beta_per_sd": -2.3363,
-      "selection_odds_ratio_per_improvement": 3.2927,
-      "seed_beta_per_sd": 0.8442,
-      "seed_change_per_improvement": -0.4306
+      "selection_beta_per_sd": -2.2378,
+      "selection_odds_ratio_per_improvement": 3.1313,
+      "seed_beta_per_sd": 0.7913,
+      "seed_change_per_improvement": -0.4036
     },
     {
       "feature": "Q2_pct",
       "improvement_unit": "1 percentage point higher",
-      "selection_beta_per_sd": -3.3078,
-      "selection_odds_ratio_per_improvement": 0.9011,
-      "seed_beta_per_sd": 0.1366,
-      "seed_change_per_improvement": 0.0043
+      "selection_beta_per_sd": -1.8781,
+      "selection_odds_ratio_per_improvement": 0.9426,
+      "seed_beta_per_sd": 0.0903,
+      "seed_change_per_improvement": 0.0028
     },
     {
       "feature": "Q3_wins",
       "improvement_unit": "1 additional win",
-      "selection_beta_per_sd": 0.0713,
-      "selection_odds_ratio_per_improvement": 1.0262,
-      "seed_beta_per_sd": -0.199,
-      "seed_change_per_improvement": -0.0721
+      "selection_beta_per_sd": 0.4119,
+      "selection_odds_ratio_per_improvement": 1.161,
+      "seed_beta_per_sd": -0.1633,
+      "seed_change_per_improvement": -0.0592
     },
     {
       "feature": "Q3_losses",
       "improvement_unit": "1 fewer loss",
-      "selection_beta_per_sd": -0.3622,
-      "selection_odds_ratio_per_improvement": 1.1344,
-      "seed_beta_per_sd": 0.7132,
-      "seed_change_per_improvement": -0.2483
+      "selection_beta_per_sd": -1.8408,
+      "selection_odds_ratio_per_improvement": 1.898,
+      "seed_beta_per_sd": 0.5996,
+      "seed_change_per_improvement": -0.2087
     },
     {
       "feature": "Q3_pct",
       "improvement_unit": "1 percentage point higher",
-      "selection_beta_per_sd": 0.5312,
-      "selection_odds_ratio_per_improvement": 1.0168,
-      "seed_beta_per_sd": 0.0386,
-      "seed_change_per_improvement": 0.0012
+      "selection_beta_per_sd": 0.4874,
+      "selection_odds_ratio_per_improvement": 1.0154,
+      "seed_beta_per_sd": -0.0505,
+      "seed_change_per_improvement": -0.0016
     },
     {
       "feature": "Q4_wins",
       "improvement_unit": "1 additional win",
-      "selection_beta_per_sd": 0.0532,
-      "selection_odds_ratio_per_improvement": 1.0134,
-      "seed_beta_per_sd": 0.0981,
-      "seed_change_per_improvement": 0.0245
+      "selection_beta_per_sd": -0.0319,
+      "selection_odds_ratio_per_improvement": 0.9921,
+      "seed_beta_per_sd": 0.0996,
+      "seed_change_per_improvement": 0.0249
     },
     {
       "feature": "Q4_losses",
       "improvement_unit": "1 fewer loss",
-      "selection_beta_per_sd": -0.8625,
-      "selection_odds_ratio_per_improvement": 1.2264,
-      "seed_beta_per_sd": -0.9521,
-      "seed_change_per_improvement": 0.2253
+      "selection_beta_per_sd": -1.9884,
+      "selection_odds_ratio_per_improvement": 1.6008,
+      "seed_beta_per_sd": -0.5323,
+      "seed_change_per_improvement": 0.126
     },
     {
       "feature": "Q4_pct",
       "improvement_unit": "1 percentage point higher",
-      "selection_beta_per_sd": -0.4522,
-      "selection_odds_ratio_per_improvement": 0.9812,
-      "seed_beta_per_sd": -0.7349,
-      "seed_change_per_improvement": -0.0308
+      "selection_beta_per_sd": 0.1245,
+      "selection_odds_ratio_per_improvement": 1.0052,
+      "seed_beta_per_sd": -0.5144,
+      "seed_change_per_improvement": -0.0215
     }
   ],
   "field_size": 76,
