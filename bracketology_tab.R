@@ -16,26 +16,31 @@ bracketology_ui <- function(id, title = "Bracketology") {
       .bk-seedline{display:grid;grid-template-columns:38px minmax(0,1fr);border:1px solid #737b86;margin-bottom:2px;background:#fff;min-height:104px;height:auto}
       .bk-seednum{display:flex;align-items:center;justify-content:center;background:#e9edf3;border-right:1px solid #737b86;font-size:25px;font-weight:800;color:#18212d}
       .bk-teams{min-width:0}
-      .bk-team{display:flex;align-items:center;gap:5px;min-height:25px;padding:2px 5px;border-bottom:1px solid #edf0f3;font-size:13px;font-weight:650;line-height:1.15}
+      .bk-team{display:flex;align-items:center;gap:6px;min-height:29px;padding:3px 6px;border-bottom:1px solid #edf0f3;font-size:14px;font-weight:700;line-height:1.15}
       .bk-team:nth-child(even){background:#f4f6f9}
       .bk-team:last-child{border-bottom:0}
-      .bk-logo{width:22px;height:22px;object-fit:contain;flex:0 0 22px}
+      .bk-logo{width:26px;height:26px;object-fit:contain;flex:0 0 26px}
       .bk-teamname{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .bk-trophy{font-size:14px;flex:0 0 auto}
       .bk-playin{font-size:9px;color:#737b86;font-weight:800;white-space:nowrap}
-      .bk-rank{font-size:11px;color:#737b86;font-weight:700;min-width:30px;text-align:right}
-      .bk-bottom{display:grid;grid-template-columns:1fr 1fr minmax(130px,.65fr);gap:8px;margin-top:10px}
+      .bk-rank{font-size:11px;color:#737b86;font-weight:750;min-width:40px;text-align:right}
+      .bk-bottom{display:grid;grid-template-columns:1fr 1fr minmax(300px,1.45fr);gap:8px;margin-top:10px}
       .bk-panel{border:1px solid #9aa1aa;background:#fff;padding:7px 9px;min-width:0}
       .bk-panel h4{font-size:13px;font-weight:800;text-align:center;margin:0 0 5px}
       .bk-bubble-row{display:flex;align-items:center;gap:5px;padding:3px 0;border-bottom:1px solid #edf0f3;font-size:12px}
       .bk-bubble-row:last-child{border-bottom:0}
-      .bk-bubble-row img{width:19px;height:19px;object-fit:contain}
+      .bk-bubble-row img{width:21px;height:21px;object-fit:contain}
       .bk-bubble-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}
       .bk-bubble-rank{color:#737b86;font-size:11px}
-      .bk-inputs{font-size:11px;line-height:1.55}
-      .bk-inputs div{border-bottom:1px solid #edf0f3;padding:1px 3px}
-      @media(max-width:1000px){.bk-board{grid-template-columns:repeat(2,minmax(220px,1fr))}.bk-bottom{grid-template-columns:1fr 1fr}}
-      @media(max-width:560px){.bk-board{grid-template-columns:1fr}.bk-bottom{grid-template-columns:1fr}}
+      .bk-inputs{font-size:10px;line-height:1.35;max-height:330px;overflow-y:auto}
+      .bk-input-head,.bk-input-row{display:grid;grid-template-columns:minmax(105px,1.15fr) minmax(88px,1fr) minmax(88px,1fr);gap:4px;align-items:center}
+      .bk-input-head{position:sticky;top:0;background:#fff;font-weight:800;border-bottom:1px solid #9aa1aa;padding:3px 2px}
+      .bk-input-row{border-bottom:1px solid #edf0f3;padding:3px 2px}
+      .bk-input-feature{font-weight:700;overflow-wrap:anywhere}
+      .bk-input-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+      .bk-input-note{font-size:9px;color:#68717d;margin:0 0 4px}
+      @media(max-width:1000px){.bk-board{grid-template-columns:repeat(2,minmax(220px,1fr))}.bk-bottom{grid-template-columns:1fr 1fr}.bk-bottom .bk-panel:last-child{grid-column:1/-1}}
+      @media(max-width:560px){.bk-board{grid-template-columns:1fr}.bk-bottom{grid-template-columns:1fr}.bk-bottom .bk-panel:last-child{grid-column:auto}}
     ")),
     uiOutput(ns("status")),
     uiOutput(ns("board")),
@@ -88,8 +93,8 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       has_logo <- !is.na(r$logo) && nzchar(r$logo)
       is_aq <- identical(as.character(r$bid_type), "Automatic")
       is_playin <- isTRUE(r$opening_round)
-      rank_value <- if ("Resume_Avg" %in% names(r) && is.finite(suppressWarnings(as.numeric(r$Resume_Avg)))) {
-        sprintf("%.1f", as.numeric(r$Resume_Avg))
+      rank_value <- if ("NET" %in% names(r) && is.finite(suppressWarnings(as.numeric(r$NET)))) {
+        paste0("NET #", as.integer(round(as.numeric(r$NET))))
       } else ""
       div(class = "bk-team",
         if (has_logo) tags$img(class = "bk-logo", src = r$logo),
@@ -138,7 +143,7 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
                 if (has_logo) tags$img(src = r$logo),
                 span(class = "bk-bubble-name", r$team),
                 span(class = "bk-bubble-rank",
-                     if (is.finite(suppressWarnings(as.numeric(r$Resume_Avg)))) sprintf("%.1f", as.numeric(r$Resume_Avg)) else "")
+                     if (is.finite(suppressWarnings(as.numeric(r$NET)))) paste0("NET #", as.integer(round(as.numeric(r$NET)))) else "")
               )
             })
         )
@@ -149,10 +154,37 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
         bubble_panel("FIRST FOUR OUT", ffo),
         bubble_panel("NEXT FOUR OUT", nfo),
         div(class = "bk-panel",
-          h4("MODEL INPUTS"),
-          div(class = "bk-inputs",
-            lapply(c("NET", "KPI", "SOR", "WAB", "Resume Avg", "BPI", "KenPom", "Quality Avg", "Quad 1–4 W/L and win %"), function(x) div(x))
-          )
+          h4("MODEL WEIGHTS & IMPACTS"),
+          p(class = "bk-input-note", "β is the effect of a 1-SD change. Impact columns show one metric improvement."),
+          {
+            effects <- m$model_effects
+            if (is.null(effects) || !nrow(effects)) {
+              div(class = "bk-inputs", "Model effects will appear after the next daily run.")
+            } else {
+              div(class = "bk-inputs",
+                div(class = "bk-input-head",
+                  span("PREDICTOR"),
+                  span(class = "bk-input-value", "AT-LARGE β / OR"),
+                  span(class = "bk-input-value", "SEED β / Δ")
+                ),
+                lapply(seq_len(nrow(effects)), function(i) {
+                  r <- effects[i, , drop = FALSE]
+                  feature_label <- gsub("_", " ", r$feature)
+                  selection_text <- if (is.finite(r$selection_beta_per_sd)) {
+                    sprintf("%+.2f / %.2fx", r$selection_beta_per_sd, r$selection_odds_ratio_per_improvement)
+                  } else "—"
+                  seed_text <- if (is.finite(r$seed_beta_per_sd)) {
+                    sprintf("%+.2f / %+.2f", r$seed_beta_per_sd, r$seed_change_per_improvement)
+                  } else "—"
+                  div(class = "bk-input-row",
+                    span(class = "bk-input-feature", title = r$improvement_unit, feature_label),
+                    span(class = "bk-input-value", selection_text),
+                    span(class = "bk-input-value", seed_text)
+                  )
+                })
+              )
+            }
+          }
         )
       )
     })
