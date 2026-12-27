@@ -1,5 +1,5 @@
 {
-  "trained_at_utc": "2026-12-27 06:04:47 UTC",
+  "trained_at_utc": "2026-12-27 08:08:41 UTC",
   "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
   "predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
   "seed_predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
