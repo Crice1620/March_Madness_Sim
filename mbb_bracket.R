@@ -64,7 +64,7 @@ if (is.null(feature_columns) || is.null(seed_feature_columns) ||
 # Model feature definitions are loaded from the trained artifact so training
 # and daily prediction cannot silently drift apart.
 if (!all(feature_columns %in% c(
-  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
+  "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK",
   "Q1A_wins", "Q1A_losses", "Q1A_pct",
   "Q1_wins", "Q1_losses", "Q1_pct",
   "Q2_wins", "Q2_losses", "Q2_pct",
@@ -77,13 +77,11 @@ if (!all(feature_columns %in% c(
 rank_model_features <- function(data, features) {
   rank_features <- intersect(
     features,
-    c("NET", "KPI", "SOR", "WAB", "Resume_Avg",
-      "BPI", "KP", "TRK", "Quality_Avg")
+    c("NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK")
   )
 
   lower_is_better <- c(
-    "NET", "KPI", "SOR", "Resume_Avg",
-    "BPI", "KP", "TRK", "Quality_Avg"
+    "NET", "KPI", "SOR", "BPI", "KP", "TRK"
   )
 
   out <- data
@@ -1043,35 +1041,18 @@ if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 
-# Seeding uses the strongest committee-facing ratings rather than selection
-# probability. The historical seed model remains part of the score, but the
-# current Team Sheet quality metrics carry most of the weight so a team with
-# elite NET/KPI/BPI/KP/TRK/quality ranks is not buried by noisy résumé fields.
-seed_strength_features <- c("NET", "KPI", "BPI", "KP", "TRK", "Quality_Avg")
-ratings$seed_strength_score <- rowMeans(
-  ratings[, seed_strength_features, drop = FALSE]
-)
-ratings$seed_strength_rank <- rank(
-  ratings$seed_strength_score, ties.method = "average"
-)
-ratings$model_seed_rank <- rank(
-  ratings$predicted_seed, ties.method = "average"
-)
-# Lower score means a stronger team. The 90/10 blend prioritizes current
-# Team Sheet quality while retaining a small contribution from historical
-# tournament seed outcomes.
-ratings$seeding_score <- 0.90 * ratings$seed_strength_rank +
-  0.10 * ratings$model_seed_rank
-
+# The historical seed model is the sole source of seeding order.
+# Lower predicted_seed values indicate stronger teams; overall slots 1-4
+# become the four 1-seeds, slots 5-8 the four 2-seeds, and so on.
 automatic <- ratings |>
   filter(is_auto) |>
-  arrange(desc(selection_probability), seeding_score, team)
+  arrange(predicted_seed, team)
 if (nrow(automatic) != 32L) {
   stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
 }
 at_large <- ratings |>
   filter(!is_auto) |>
-  arrange(desc(selection_probability), seeding_score, team) |>
+  arrange(desc(selection_probability), predicted_seed, team) |>
   slice_head(n = 44)
 if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
@@ -1082,7 +1063,7 @@ if (nrow(at_large) != 44L) {
 # - 12 weakest automatic qualifiers by the seeding-strength score.
 # The two groups are intentionally selected using different criteria.
 automatic <- automatic |>
-  arrange(desc(seeding_score), team) |>
+  arrange(desc(predicted_seed), team) |>
   mutate(
     opening_round = row_number() <= 12L,
     bid_type = "Automatic",
@@ -1093,7 +1074,7 @@ at_large <- at_large |>
     selection_rank = rank(selection_probability, ties.method = "first"),
     opening_round = selection_rank <= 12L
   ) |>
-  arrange(desc(seeding_score), team) |>
+  arrange(desc(predicted_seed), team) |>
   mutate(
     bid_type = "At-Large",
     bid_type_rank = row_number()
@@ -1118,7 +1099,7 @@ if (any(is.na(field$conf) | !nzchar(field$conf))) {
 make_play_in_pairs <- function(data, prefix) {
   participants <- data |>
     filter(opening_round) |>
-    arrange(desc(seeding_score), team) |>
+    arrange(desc(predicted_seed), team) |>
     as.data.frame()
 
   if (nrow(participants) != 12L) {
@@ -1194,7 +1175,7 @@ if (nrow(play_in_teams) != 24L ||
 # the 6 AQ play-in slots occupy the final 6 slots (two 15s and four 16s).
 direct_entries <- field |>
   filter(!opening_round) |>
-  arrange(seeding_score, team)
+  arrange(predicted_seed, team)
 
 if (nrow(direct_entries) != 52L) {
   stop("Expected 52 direct-entry teams before assigning bracket slots.")
@@ -1466,7 +1447,7 @@ if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
 # Rank predictors improve by moving one place toward rank 1; quadrant wins
 # improve by +1, losses by -1, and percentages by +1 percentage point.
 rank_predictors <- c(
-  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg"
+  "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK"
 )
 selection_coefs <- stats::coef(models$selection_model)
 seed_coefs <- stats::coef(models$seed_model)
