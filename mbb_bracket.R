@@ -75,14 +75,24 @@ if (!all(feature_columns %in% c(
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
 rank_model_features <- function(data, features) {
-  lower_is_better <- c("NET", "KPI", "SOR", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg",
-                       "Q1A_losses", "Q1_losses", "Q2_losses",
-                       "Q3_losses", "Q4_losses")
+  rank_features <- intersect(
+    features,
+    c("NET", "KPI", "SOR", "WAB", "Resume_Avg",
+      "BPI", "KP", "TRK", "Quality_Avg")
+  )
+
+  lower_is_better <- c(
+    "NET", "KPI", "SOR", "Resume_Avg",
+    "BPI", "KP", "TRK", "Quality_Avg"
+  )
+
   out <- data
   grouping <- split(seq_len(nrow(out)), out$tournament_year)
+
   for (idx in grouping) {
-    for (feature in features) {
+    for (feature in rank_features) {
       x <- suppressWarnings(as.numeric(out[[feature]][idx]))
+
       out[[feature]][idx] <- if (feature %in% lower_is_better) {
         rank(x, ties.method = "average", na.last = "keep")
       } else {
@@ -90,8 +100,10 @@ rank_model_features <- function(data, features) {
       }
     }
   }
+
   out
 }
+
 
 if (!identical(models$feature_columns, feature_columns) ||
     !identical(models$seed_feature_columns, seed_feature_columns)) {
