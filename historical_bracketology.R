@@ -1286,7 +1286,6 @@ pairwise_rank_results <- list()
 pairwise_rank_predictions <- list()
 
 for (held_year in years) {
-  train_s <- historical_scaled <- NULL
   train_raw <- historical |> filter(tournament_year != held_year)
   test_raw <- historical |> filter(tournament_year == held_year)
   scaler <- fit_scaler(train_raw, feature_columns)
@@ -1322,6 +1321,8 @@ for (held_year in years) {
       seed_mae = mean(abs(actual_seed - predicted_seed)),
       seed_rmse = sqrt(mean((actual_seed - predicted_seed)^2)),
       top_four_seed_recall = sum(top16 %in% actual_top16) / length(actual_top16),
+      actual_no1_rank_position = predicted_rank[which.min(actual_seed)],
+      top_seed_accuracy = as.integer(which.max(score) %in% which(actual_seed == 1L)),
       spearman_rank_correlation = suppressWarnings(
         cor(predicted_rank, actual_seed, method = "spearman")
       )
@@ -1347,6 +1348,8 @@ pairwise_rank_summary <- pairwise_rank_metrics_df |>
     mean_seed_mae = mean(seed_mae, na.rm = TRUE),
     mean_seed_rmse = mean(seed_rmse, na.rm = TRUE),
     mean_top_four_seed_recall = mean(top_four_seed_recall, na.rm = TRUE),
+    mean_actual_no1_rank_position = mean(actual_no1_rank_position, na.rm = TRUE),
+    no1_seed_accuracy = mean(top_seed_accuracy, na.rm = TRUE),
     mean_spearman_rank_correlation =
       mean(spearman_rank_correlation, na.rm = TRUE),
     .groups = "drop"
@@ -1465,6 +1468,8 @@ message("Ridge selection LOSO comparison:")
 print(ridge_selection_summary)
 message("Ridge seed LOSO comparison:")
 print(ridge_seed_summary)
+message("Pairwise ranking LOSO comparison:")
+print(pairwise_rank_summary)
 message("Production models: ridge logistic (lambda 0.1) + pairwise logistic ranking (lambda ", selected_pairwise_lambda, ").")
 message("Unregularized baseline models are retained in the RDS for diagnostics.")
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
