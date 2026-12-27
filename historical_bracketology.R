@@ -1420,6 +1420,33 @@ models <- list(
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
 
+# Export the fitted pairwise coefficients and training scaler in readable form.
+seed_coefficient_export <- tibble(
+  feature = final_seed_model$features,
+  coefficient_per_sd = final_seed_model$coefficients,
+  scaler_center = unname(final_scaler$centers[final_seed_model$features]),
+  scaler_scale = unname(final_scaler$scales[final_seed_model$features])
+) |>
+  mutate(
+    coefficient_direction = if_else(coefficient_per_sd > 0, "Higher feature value improves rank score",
+                             if_else(coefficient_per_sd < 0, "Higher feature value lowers rank score",
+                                     "No fitted effect")),
+    coefficient_abs = abs(coefficient_per_sd)
+  ) |>
+  arrange(desc(coefficient_abs))
+readr::write_csv(
+  seed_coefficient_export,
+  file.path(model_dir, "seed_pairwise_coefficients_new_sources.csv")
+)
+readr::write_csv(
+  tibble(
+    feature = final_scaler$features,
+    center = as.numeric(final_scaler$centers),
+    scale = as.numeric(final_scaler$scales)
+  ),
+  file.path(model_dir, "seed_pairwise_scaler_new_sources.csv")
+)
+
 meta <- list(
   trained_at_utc = format(Sys.time(), tz = "UTC", usetz = TRUE),
   historical_years = years,
