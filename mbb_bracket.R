@@ -1044,10 +1044,17 @@ if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
 at_large_cutoff_probability <- at_large$selection_probability[[44L]]
+# An AQ must clear both the at-large selection cutoff and the seed-strength
+# range of the 32 direct at-large teams. This prevents AQ-only teams with
+# weaker predicted seeds from jumping the at-large First Four participants.
+direct_at_large_seed_cutoff <- max(
+  at_large |> filter(!opening_round) |> pull(predicted_seed),
+  na.rm = TRUE
+)
 
 # Rank AQs by the seed model. The 12 weakest AQs enter the AQ First Four;
-# among the other 20, the selection model identifies AQs that also merit
-# at-large consideration.
+# among the other 20, only teams that independently project inside the
+# direct at-large seed range are treated as at-large caliber.
 automatic <- ratings |>
   filter(is_auto) |>
   arrange(predicted_seed, team) |>
@@ -1057,7 +1064,8 @@ automatic <- ratings |>
     bid_type = "Automatic",
     bid_type_rank = aq_strength_rank,
     at_large_caliber = !opening_round &
-      selection_probability >= at_large_cutoff_probability
+      selection_probability >= at_large_cutoff_probability &
+      predicted_seed <= direct_at_large_seed_cutoff
   )
 if (nrow(automatic) != 32L) {
   stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
