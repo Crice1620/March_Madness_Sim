@@ -1051,6 +1051,31 @@ ratings$ranking_score <- predict_pairwise_rank_model(
 ratings$predicted_rank <- rank(
   -ratings$ranking_score, ties.method = "first"
 )
+
+# Decompose each team's pairwise ranking score into feature-level contributions.
+# There is no intercept in the pairwise model: score = sum(z_feature * beta_feature).
+seed_beta <- stats::setNames(
+  as.numeric(models$seed_model$coefficients),
+  models$seed_model$features
+)
+seed_contribution_parts <- lapply(models$seed_model$features, function(feature) {
+  tibble(
+    team = ratings$team,
+    feature = feature,
+    raw_value = ratings[[feature]],
+    standardized_value = ratings_scaled[[feature]],
+    coefficient_per_sd = unname(seed_beta[[feature]]),
+    score_contribution = ratings_scaled[[feature]] * unname(seed_beta[[feature]])
+  )
+})
+seed_score_contributions <- bind_rows(seed_contribution_parts) |>
+  group_by(team) |>
+  mutate(
+    contribution_rank = rank(-abs(score_contribution), ties.method = "first"),
+    total_ranking_score = sum(score_contribution)
+  ) |>
+  ungroup() |>
+  arrange(team, contribution_rank)
 # A preliminary seed-line estimate across the full D-I ranking. Final national
 # seed slots are assigned from the 76-team field order below.
 ratings$predicted_seed <- pmin(
@@ -1509,6 +1534,11 @@ model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
 
 write_csv(field, file.path(output_dir, "bracketology_teams.csv"), na = "")
 write_csv(bubble, file.path(output_dir, "bracketology_bubble.csv"), na = "")
+write_csv(
+  seed_score_contributions,
+  file.path(output_dir, "bracketology_seed_score_contributions.csv"),
+  na = ""
+)
 jsonlite::write_json(
   list(
     season = season_label,
@@ -1542,7 +1572,7 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10)")
+message("Production models: ridge logistic (lambda 0.1) + pairwise logistic ranking (lambda ", models$seed_lambda, ").")
 message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
 message("Raw PEARatings Team Sheets: ", pear_source_file)
