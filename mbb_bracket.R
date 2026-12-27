@@ -1016,9 +1016,9 @@ ratings$selection_probability <- pmin(
     type = "response"
   )))
 )
-# The selection model now estimates at-large selection among non-AQs only.
-# An AQ's at-large probability is undefined for this purpose, so leave it NA.
-ratings$selection_probability[ratings$is_auto] <- NA_real_
+# Apply the non-AQ selection model to every team. For AQs, this is a
+# counterfactual estimate of whether the team would also merit an at-large bid.
+# The non-AQ field cutoff below determines which direct AQs are at-large caliber.
 
 ratings$predicted_seed <- pmin(
   16, pmax(1, as.numeric(stats::predict(
@@ -1027,59 +1027,41 @@ ratings$predicted_seed <- pmin(
   )))
 )
 
-automatic <- ratings |>
-  filter(is_auto) |>
-  arrange(desc(selection_probability), predicted_seed, team)
-if (nrow(automatic) != 32L) {
-  stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
-}
+# Select the 44 non-AQ at-large teams. The lowest selection probability
+# among these 44 is the model's at-large cutoff for every team, including AQs.
 at_large <- ratings |>
   filter(!is_auto) |>
   arrange(desc(selection_probability), predicted_seed, team) |>
-  slice_head(n = 44)
-if (nrow(at_large) != 44L) {
-  stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
-}
-
-# The historical seed model is the sole source of seeding order.
-# Lower predicted_seed values indicate stronger teams; overall slots 1-4
-# become the four 1-seeds, slots 5-8 the four 2-seeds, and so on.
-automatic <- ratings |>
-  filter(is_auto) |>
-  arrange(predicted_seed, team)
-if (nrow(automatic) != 32L) {
-  stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
-}
-at_large <- ratings |>
-  filter(!is_auto) |>
-  arrange(desc(selection_probability), predicted_seed, team) |>
-  slice_head(n = 44)
-if (nrow(at_large) != 44L) {
-  stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
-}
-
-# First Four participants:
-# - 12 lowest-ranked at-large selections by selection-model probability.
-# - 12 weakest automatic qualifiers by the seeding-strength score.
-# The two groups are intentionally selected using different criteria.
-automatic <- automatic |>
-  arrange(desc(predicted_seed), team) |>
+  slice_head(n = 44) |>
   mutate(
-    opening_round = row_number() <= 12L,
-    bid_type = "Automatic",
-    bid_type_rank = row_number()
-  )
-at_large <- at_large |>
-  mutate(
-    selection_rank = rank(selection_probability, ties.method = "first"),
-    opening_round = selection_rank <= 12L
-  ) |>
-  arrange(desc(predicted_seed), team) |>
-  mutate(
+    selection_rank = row_number(),
+    opening_round = selection_rank > 32L,
     bid_type = "At-Large",
-    bid_type_rank = row_number()
+    bid_type_rank = selection_rank,
+    at_large_caliber = FALSE
   )
+if (nrow(at_large) != 44L) {
+  stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
+}
+at_large_cutoff_probability <- at_large$selection_probability[[44L]]
 
+# Rank AQs by the seed model. The 12 weakest AQs enter the AQ First Four;
+# among the other 20, the selection model identifies AQs that also merit
+# at-large consideration.
+automatic <- ratings |>
+  filter(is_auto) |>
+  arrange(predicted_seed, team) |>
+  mutate(
+    aq_strength_rank = row_number(),
+    opening_round = aq_strength_rank > 20L,
+    bid_type = "Automatic",
+    bid_type_rank = aq_strength_rank,
+    at_large_caliber = !opening_round &
+      selection_probability >= at_large_cutoff_probability
+  )
+if (nrow(automatic) != 32L) {
+  stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
+}
 if (sum(automatic$opening_round) != 12L ||
     sum(at_large$opening_round) != 12L) {
   stop("First Four selection failed: expected the 12 weakest AQs and 12 lowest-probability at-large selections.")
@@ -1088,6 +1070,7 @@ if (sum(automatic$opening_round) != 12L ||
 field <- bind_rows(automatic, at_large) |>
   distinct(team_key, .keep_all = TRUE)
 if (nrow(field) != 76L) stop("Expected 76 unique teams; generated ", nrow(field), ".")
+
 if (any(is.na(field$conf) | !nzchar(field$conf))) {
   missing_conf <- field$team[is.na(field$conf) | !nzchar(field$conf)]
   stop("Missing ESPN conference membership for projected field teams: ",
@@ -1170,38 +1153,43 @@ if (nrow(play_in_teams) != 24L ||
   stop("First Four pairing failed: expected 12 games with exactly two teams each.")
 }
 
-# Direct entries are seeded together by team strength, allowing an elite AQ
-# to earn a high seed. The 6 AL play-in slots follow all 32 direct AL teams;
-# the 6 AQ play-in slots occupy the final 6 slots (two 15s and four 16s).
+# Build the pre-play-in group from all 32 direct at-large teams plus any
+# direct AQ that independently clears the at-large selection cutoff. Rank them
+# together by predicted_seed so an elite AQ can earn a top national seed.
 direct_entries <- field |>
-  filter(!opening_round) |>
-  arrange(predicted_seed, team)
-
+  filter(!opening_round)
 if (nrow(direct_entries) != 52L) {
   stop("Expected 52 direct-entry teams before assigning bracket slots.")
 }
 
-last_direct_at_large_position <- max(which(direct_entries$bid_type == "At-Large"))
-if (sum(direct_entries$bid_type == "At-Large") != 32L ||
-    last_direct_at_large_position < 32L ||
-    last_direct_at_large_position > 52L) {
-  stop("Could not identify the cutoff after the 32 direct at-large teams.")
+direct_at_large <- direct_entries |>
+  filter(bid_type == "At-Large")
+direct_automatic <- direct_entries |>
+  filter(bid_type == "Automatic")
+if (nrow(direct_at_large) != 32L || nrow(direct_automatic) != 20L) {
+  stop("Expected 32 direct at-large teams and 20 direct automatic qualifiers.")
 }
 
-top_direct_slots <- direct_entries |>
-  slice_head(n = last_direct_at_large_position) |>
+aq_at_large_caliber <- direct_automatic |>
+  filter(at_large_caliber) |>
+  arrange(predicted_seed, team)
+aq_only_direct <- direct_automatic |>
+  filter(!at_large_caliber) |>
+  arrange(predicted_seed, team)
+
+top_direct_slots <- bind_rows(direct_at_large, aq_at_large_caliber) |>
+  arrange(predicted_seed, team) |>
   transmute(
     slot_id = team_key,
-    bid_group = bid_type,
+    bid_group = if_else(bid_type == "At-Large", "At-Large", "AQ at-large-caliber"),
     is_play_in = FALSE,
     opening_round_game = NA_character_
   )
 
-remaining_direct_slots <- direct_entries |>
-  slice_tail(n = nrow(direct_entries) - last_direct_at_large_position) |>
+remaining_direct_slots <- aq_only_direct |>
   transmute(
     slot_id = team_key,
-    bid_group = bid_type,
+    bid_group = "AQ-only",
     is_play_in = FALSE,
     opening_round_game = NA_character_
   )
@@ -1236,12 +1224,13 @@ bracket_slots <- bind_rows(
     regional_seed = ceiling(overall_seed / 4L)
   )
 
-if (nrow(top_direct_slots) != last_direct_at_large_position ||
-    sum(top_direct_slots$bid_group == "At-Large") != 32L ||
+if (sum(top_direct_slots$bid_group == "At-Large") != 32L ||
+    nrow(top_direct_slots) != 32L + nrow(aq_at_large_caliber) ||
     nrow(at_large_play_in_slots) != 6L ||
+    nrow(remaining_direct_slots) != nrow(aq_only_direct) ||
     nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
     nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: expected 32 direct at-large teams before 6 AL play-in slots, 52 direct entries, and 6 AQ play-in slots.")
+  stop("Bid hierarchy failed: direct at-large teams and at-large-caliber AQs must precede the 6 AL play-in slots, followed by AQ-only teams and 6 AQ play-in slots.")
 }
 
 if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
@@ -1276,12 +1265,13 @@ bracket_slots <- bracket_slots |>
     )
   )
 
-if (nrow(top_direct_slots) != last_direct_at_large_position ||
-    sum(top_direct_slots$bid_group == "At-Large") != 32L ||
+if (sum(top_direct_slots$bid_group == "At-Large") != 32L ||
+    nrow(top_direct_slots) != 32L + nrow(aq_at_large_caliber) ||
     nrow(at_large_play_in_slots) != 6L ||
+    nrow(remaining_direct_slots) != nrow(aq_only_direct) ||
     nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
     nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: all 32 direct at-large teams must precede the 6 AL play-in slots; all 52 direct entries and 6 AQ play-in slots must be retained.")
+  stop("Bid hierarchy failed: direct at-large teams and at-large-caliber AQs must precede the 6 AL play-in slots, followed by AQ-only teams and 6 AQ play-in slots.")
 }
 
 if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
@@ -1384,14 +1374,18 @@ field <- field |>
     season = season_label
   ) |>
   transmute(
-    team, overall_seed, regional_seed, region, bid_type, opening_round,
+    team, overall_seed, regional_seed, region, bid_type, at_large_caliber, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
     bid_type_rank, selection_probability, predicted_seed,
     aq_status = ifelse(
       bid_type == "Automatic" & team_key %in% aq_overrides$team_key,
-      "Manual conference tournament champion",
+      ifelse(at_large_caliber,
+        "Manual conference tournament champion (at-large caliber)",
+        "Manual conference tournament champion (AQ-only)"),
       ifelse(bid_type == "Automatic",
-        "Projected conference leader (not yet confirmed)",
+        ifelse(at_large_caliber,
+          "Projected conference leader (at-large caliber)",
+          "Projected conference leader (AQ-only)"),
         "At-large projection")
     ),
     conf, conf_wins, conf_losses, NET, KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg,
