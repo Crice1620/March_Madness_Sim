@@ -1197,6 +1197,171 @@ write_csv(ridge_selection_summary,
 write_csv(ridge_seed_summary,
           file.path(model_dir, "seed_ridge_loso_summary_new_sources.csv"))
 
+
+# ---------------------------------------------------------------------------
+# 9A. Pairwise tournament ranking challenger
+# ---------------------------------------------------------------------------
+# Each comparison is formed only between teams from the SAME tournament season.
+# The better-seeded team is the positive example; the reverse comparison is
+# also included as the negative example. Same-seed pairs are excluded because
+# the bracket labels do not identify an ordering within a seed line.
+build_pairwise_training_data <- function(data, features) {
+  rows <- split(data, data$tournament_year)
+  x_parts <- list()
+  y_parts <- list()
+  for (season_data in rows) {
+    season_data <- season_data |>
+      filter(selected == 1L, !is.na(seed)) |>
+      arrange(seed, Team)
+    if (nrow(season_data) < 2L) next
+    pair_idx <- utils::combn(seq_len(nrow(season_data)), 2L)
+    different_seed <- season_data$seed[pair_idx[1, ]] !=
+      season_data$seed[pair_idx[2, ]]
+    pair_idx <- pair_idx[, different_seed, drop = FALSE]
+    if (!ncol(pair_idx)) next
+    better <- ifelse(
+      season_data$seed[pair_idx[1, ]] < season_data$seed[pair_idx[2, ]],
+      pair_idx[1, ], pair_idx[2, ]
+    )
+    worse <- ifelse(better == pair_idx[1, ], pair_idx[2, ], pair_idx[1, ])
+    season_x <- as.matrix(season_data[, features, drop = FALSE])
+    delta <- season_x[better, , drop = FALSE] -
+      season_x[worse, , drop = FALSE]
+    x_parts[[length(x_parts) + 1L]] <- rbind(delta, -delta)
+    y_parts[[length(y_parts) + 1L]] <- c(
+      rep(1, nrow(delta)), rep(0, nrow(delta))
+    )
+  }
+  if (!length(x_parts)) stop("No valid within-season seed comparisons were created.")
+  list(x = do.call(rbind, x_parts), y = unlist(y_parts))
+}
+
+fit_pairwise_rank_model <- function(data, features, lambda,
+                                    maxit = 150L, tol = 1e-8) {
+  pairs <- build_pairwise_training_data(data, features)
+  x <- pairs$x
+  y <- as.numeric(pairs$y)
+  penalty <- diag(lambda, ncol(x))
+  beta <- rep(0, ncol(x))
+  converged <- FALSE
+  for (iteration in seq_len(maxit)) {
+    probability <- pmin(pmax(plogis(as.numeric(x %*% beta)),
+                             1e-8), 1 - 1e-8)
+    weights <- pmax(probability * (1 - probability), 1e-8)
+    gradient <- as.numeric(crossprod(x, y - probability)) -
+      as.numeric(penalty %*% beta)
+    hessian <- crossprod(x, x * weights) + penalty
+    step <- tryCatch(
+      solve(hessian, gradient),
+      error = function(e) rep(NA_real_, length(beta))
+    )
+    if (any(!is.finite(step))) {
+      stop("Pairwise ranking model failed to solve for lambda ", lambda, ".")
+    }
+    beta <- beta + as.numeric(step)
+    if (max(abs(step)) < tol) {
+      converged <- TRUE
+      break
+    }
+  }
+  if (!converged) {
+    warning("Pairwise ranking model reached max iterations for lambda ", lambda, ".")
+  }
+  list(
+    coefficients = as.numeric(beta),
+    features = features,
+    lambda = lambda,
+    type = "pairwise_logistic_rank",
+    training_pairs = length(y) / 2L
+  )
+}
+
+predict_pairwise_rank_model <- function(model, data) {
+  x <- as.matrix(data[, model$features, drop = FALSE])
+  as.numeric(x %*% model$coefficients)
+}
+
+pairwise_lambdas <- c(0.01, 0.1, 1, 10, 100)
+pairwise_rank_results <- list()
+pairwise_rank_predictions <- list()
+
+for (held_year in years) {
+  train_s <- historical_scaled <- NULL
+  train_raw <- historical |> filter(tournament_year != held_year)
+  test_raw <- historical |> filter(tournament_year == held_year)
+  scaler <- fit_scaler(train_raw, feature_columns)
+  train_s <- apply_scaler(train_raw, scaler)
+  test_s <- apply_scaler(test_raw, scaler)
+  rank_train <- train_s |> filter(selected == 1L, !is.na(seed))
+  rank_test <- test_s |> filter(selected == 1L, !is.na(seed))
+  actual_seed <- as.numeric(rank_test$seed)
+
+  pair_idx <- utils::combn(seq_len(nrow(rank_test)), 2L)
+  valid_pairs <- actual_seed[pair_idx[1, ]] != actual_seed[pair_idx[2, ]]
+  pair_idx <- pair_idx[, valid_pairs, drop = FALSE]
+
+  for (lambda in pairwise_lambdas) {
+    rank_model <- fit_pairwise_rank_model(
+      rank_train, seed_feature_columns, lambda
+    )
+    score <- predict_pairwise_rank_model(rank_model, rank_test)
+    predicted_rank <- rank(-score, ties.method = "first")
+    predicted_seed <- pmin(16L, pmax(1L, ceiling(predicted_rank / 4L)))
+    better_is_first <- actual_seed[pair_idx[1, ]] <
+      actual_seed[pair_idx[2, ]]
+    predicted_first <- score[pair_idx[1, ]] > score[pair_idx[2, ]]
+    pair_accuracy <- mean(predicted_first == better_is_first)
+    top16 <- order(score, decreasing = TRUE)[seq_len(min(16L, length(score)))]
+    actual_top16 <- which(actual_seed <= 4L)
+
+    pairwise_rank_results[[length(pairwise_rank_results) + 1L]] <- tibble(
+      held_out_year = held_year,
+      lambda = lambda,
+      teams = nrow(rank_test),
+      pairwise_accuracy = pair_accuracy,
+      seed_mae = mean(abs(actual_seed - predicted_seed)),
+      seed_rmse = sqrt(mean((actual_seed - predicted_seed)^2)),
+      top_four_seed_recall = sum(top16 %in% actual_top16) / length(actual_top16),
+      spearman_rank_correlation = suppressWarnings(
+        cor(predicted_rank, actual_seed, method = "spearman")
+      )
+    )
+    if (lambda == pairwise_lambdas[[1]]) {
+      pairwise_rank_predictions[[as.character(held_year)]] <- tibble(
+        tournament_year = held_year,
+        Team = rank_test$Team,
+        actual_seed = actual_seed,
+        predicted_rank = predicted_rank,
+        predicted_seed = predicted_seed,
+        ranking_score = score
+      )
+    }
+  }
+}
+
+pairwise_rank_metrics_df <- bind_rows(pairwise_rank_results)
+pairwise_rank_summary <- pairwise_rank_metrics_df |>
+  group_by(lambda) |>
+  summarise(
+    mean_pairwise_accuracy = mean(pairwise_accuracy, na.rm = TRUE),
+    mean_seed_mae = mean(seed_mae, na.rm = TRUE),
+    mean_seed_rmse = mean(seed_rmse, na.rm = TRUE),
+    mean_top_four_seed_recall = mean(top_four_seed_recall, na.rm = TRUE),
+    mean_spearman_rank_correlation =
+      mean(spearman_rank_correlation, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  arrange(desc(mean_pairwise_accuracy), mean_seed_mae, lambda)
+selected_pairwise_lambda <- pairwise_rank_summary$lambda[[1]]
+
+write_csv(pairwise_rank_metrics_df,
+          file.path(model_dir, "seed_pairwise_loso_metrics_new_sources.csv"))
+write_csv(pairwise_rank_summary,
+          file.path(model_dir, "seed_pairwise_loso_summary_new_sources.csv"))
+write_csv(bind_rows(pairwise_rank_predictions),
+          file.path(model_dir, "seed_pairwise_loso_predictions_new_sources.csv"))
+
+
 # ---------------------------------------------------------------------------
 # 10. Fit final production models on all historical seasons
 # ---------------------------------------------------------------------------
@@ -1224,8 +1389,8 @@ baseline_seed_model <- lm(
 final_selection_model <- fit_ridge_logistic(
   final_selection_training, feature_columns, "at_large_selected", lambda = 0.1
 )
-final_seed_model <- fit_ridge_linear(
-  final_seed_training, seed_feature_columns, "seed", lambda = 10
+final_seed_model <- fit_pairwise_rank_model(
+  final_seed_training, seed_feature_columns, lambda = selected_pairwise_lambda
 )
 
 models <- list(
@@ -1234,9 +1399,9 @@ models <- list(
   baseline_selection_model = baseline_selection_model,
   baseline_seed_model = baseline_seed_model,
   selection_model_type = "ridge_logistic",
-  seed_model_type = "ridge_linear",
+  seed_model_type = "pairwise_logistic_rank",
   selection_lambda = 0.1,
-  seed_lambda = 10,
+  seed_lambda = selected_pairwise_lambda,
   feature_columns = feature_columns,
   seed_feature_columns = seed_feature_columns,
   scaler = final_scaler,
@@ -1244,6 +1409,8 @@ models <- list(
   selection_training_rows = nrow(final_selection_training),
   selection_excluded_aq_rows = sum(historical_scaled$bid_type == "Automatic"),
   seed_training_rows = nrow(final_seed_training),
+  seed_training_pairs = final_seed_model$training_pairs,
+  pairwise_rank_loso = pairwise_rank_summary,
   q1a_included = TRUE,
   source_version = "Historical PEARatings/Torvik team sheets (ratings, WAB, and quadrant records)"
 )
@@ -1262,8 +1429,9 @@ meta <- list(
     "lambda selected from leave-one-season-out comparisons"
   ),
   seed_model = paste(
-    "Ridge linear regression (lambda=10) on all selected teams (AQ and at-large);",
-    "lambda selected from leave-one-season-out comparisons"
+    "Pairwise logistic ranking model trained on within-season selected-team comparisons;",
+    "same-seed pairs excluded; both comparison directions included;",
+    "lambda selected by leave-one-season-out pairwise accuracy, then seed MAE"
   ),
   baseline_selection_model = "Unregularized logistic regression retained for diagnostics",
   baseline_seed_model = "Unregularized linear regression retained for diagnostics",
@@ -1277,7 +1445,8 @@ meta <- list(
   ridge_selection_metrics = ridge_selection_summary,
   ridge_seed_metrics = ridge_seed_summary,
   production_selection_model = "ridge_logistic_lambda_0.1",
-  production_seed_model = "ridge_linear_lambda_10"
+  production_seed_model = paste0("pairwise_logistic_rank_lambda_", selected_pairwise_lambda),
+  pairwise_rank_metrics = pairwise_rank_summary
 )
 jsonlite::write_json(
   meta, file.path(model_dir, "model_meta_new_sources.json"),
@@ -1296,9 +1465,9 @@ message("Ridge selection LOSO comparison:")
 print(ridge_selection_summary)
 message("Ridge seed LOSO comparison:")
 print(ridge_seed_summary)
-message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10).")
+message("Production models: ridge logistic (lambda 0.1) + pairwise logistic ranking (lambda ", selected_pairwise_lambda, ").")
 message("Unregularized baseline models are retained in the RDS for diagnostics.")
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
 message("Individual rating metrics, WAB, and quadrant records are model predictors; Resume_Avg and Quality_Avg are excluded.")
-message("At-large selection training excludes historical automatic qualifiers; seed training retains all selected teams.")
+message("At-large selection training excludes historical automatic qualifiers; pairwise seed ranking retains all selected teams and compares teams within the same season.")
 message("============================================================")
