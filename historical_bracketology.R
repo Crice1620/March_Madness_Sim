@@ -1206,28 +1206,46 @@ historical_scaled <- apply_scaler(historical, final_scaler)
 
 final_selection_training <- historical_scaled |>
   filter(!is.na(at_large_selected))
-final_selection_model <- glm(
+final_seed_training <- historical_scaled |>
+  filter(selected == 1L, !is.na(seed))
+
+# Preserve the unregularized fits for diagnostics, but deploy the ridge models
+# selected by leave-one-season-out validation.
+baseline_selection_model <- glm(
   stats::reformulate(feature_columns, response = "at_large_selected"),
   data = final_selection_training,
   family = binomial()
 )
-final_seed_model <- lm(
+baseline_seed_model <- lm(
   stats::reformulate(seed_feature_columns, response = "seed"),
-  data = historical_scaled |> filter(selected == 1L, !is.na(seed))
+  data = final_seed_training
+)
+
+final_selection_model <- fit_ridge_logistic(
+  final_selection_training, feature_columns, "at_large_selected", lambda = 0.1
+)
+final_seed_model <- fit_ridge_linear(
+  final_seed_training, seed_feature_columns, "seed", lambda = 10
 )
 
 models <- list(
   selection_model = final_selection_model,
   seed_model = final_seed_model,
+  baseline_selection_model = baseline_selection_model,
+  baseline_seed_model = baseline_seed_model,
+  selection_model_type = "ridge_logistic",
+  seed_model_type = "ridge_linear",
+  selection_lambda = 0.1,
+  seed_lambda = 10,
   feature_columns = feature_columns,
   seed_feature_columns = seed_feature_columns,
   scaler = final_scaler,
   historical_years = years,
   selection_training_rows = nrow(final_selection_training),
   selection_excluded_aq_rows = sum(historical_scaled$bid_type == "Automatic"),
-  seed_training_rows = sum(historical_scaled$selected == 1L),
+  seed_training_rows = nrow(final_seed_training),
   q1a_included = TRUE,
-  source_version = "Historical Torvik Team Sheets only (ratings, WAB, averages, and quadrant records)"
+  source_version = "Historical PEARatings/Torvik team sheets (ratings, WAB, and quadrant records)"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -1239,11 +1257,16 @@ meta <- list(
   seed_predictors = seed_feature_columns,
   q1a_included = TRUE,
   selection_model = paste(
-    "Logistic regression predicting actual at-large selection;",
+    "Ridge logistic regression (lambda=0.1) predicting actual at-large selection;",
     "historical AQ teams excluded from both positive and negative training labels;",
-    "leave-one-season-out validation"
+    "lambda selected from leave-one-season-out comparisons"
   ),
-  seed_model = "Linear regression on all selected teams (AQ and at-large); leave-one-season-out validation",
+  seed_model = paste(
+    "Ridge linear regression (lambda=10) on all selected teams (AQ and at-large);",
+    "lambda selected from leave-one-season-out comparisons"
+  ),
+  baseline_selection_model = "Unregularized logistic regression retained for diagnostics",
+  baseline_seed_model = "Unregularized linear regression retained for diagnostics",
   selection_source = "PEARatings Selection Sunday Team Sheets",
   game_data_source = "Not used; predictors are sourced from PEARatings Team Sheets",
   label_source = "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
@@ -1268,6 +1291,8 @@ message("Ridge selection LOSO comparison:")
 print(ridge_selection_summary)
 message("Ridge seed LOSO comparison:")
 print(ridge_seed_summary)
+message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10).")
+message("Unregularized baseline models are retained in the RDS for diagnostics.")
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
 message("PEARatings metrics, WAB, résumé/quality averages, and quadrant metrics included in both models.")
 message("At-large selection training excludes historical automatic qualifiers; seed training retains all selected teams.")
