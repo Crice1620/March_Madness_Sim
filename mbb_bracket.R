@@ -1065,18 +1065,15 @@ at_large <- ratings |>
 if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
-# A direct AQ at-large-caliber bid must clear the 32-team direct
-# at-large selection cutoff, not merely the 44-team field cutoff.
-direct_at_large_cutoff_probability <- at_large$selection_probability[[32L]]
-# Also require its predicted seed to fall within the direct at-large seed range.
-direct_at_large_seed_cutoff <- max(
-  at_large |> filter(!opening_round) |> pull(predicted_seed),
-  na.rm = TRUE
-)
+# An AQ is at-large-caliber if its selection probability clears the
+# 44th non-AQ at-large team's probability cutoff. The 44-team threshold
+# represents the full at-large pool in this 76-team tournament structure;
+# the 32-team direct-bid cutoff is used only to split direct bids from play-ins.
+at_large_cutoff_probability <- at_large$selection_probability[[44L]]
 
 # Rank AQs by the seed model. The 12 weakest AQs enter the AQ First Four;
-# among the other 20, only teams that independently project inside the
-# direct at-large seed range are treated as at-large caliber.
+# among the other 20, teams that independently clear the 44-team at-large
+# selection threshold are treated as at-large caliber.
 automatic <- ratings |>
   filter(is_auto) |>
   arrange(predicted_seed, team) |>
@@ -1086,8 +1083,7 @@ automatic <- ratings |>
     bid_type = "Automatic",
     bid_type_rank = aq_strength_rank,
     at_large_caliber = !opening_round &
-      selection_probability >= direct_at_large_cutoff_probability &
-      predicted_seed <= direct_at_large_seed_cutoff
+      selection_probability >= at_large_cutoff_probability
   )
 if (nrow(automatic) != 32L) {
   stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
