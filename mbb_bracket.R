@@ -1009,22 +1009,44 @@ apply_scaler <- function(data, scaler) {
 ratings <- rank_model_features(ratings, feature_columns)
 ratings_scaled <- apply_scaler(ratings, models$scaler)
 
+# The production models are stored as coefficient-only ridge fits so
+# daily prediction does not depend on an external modeling package.
+predict_ridge_logistic_model <- function(model, newdata) {
+  x <- cbind(1, as.matrix(newdata[, model$features, drop = FALSE]))
+  pmin(pmax(plogis(as.numeric(x %*% model$coefficients)), 1e-8), 1 - 1e-8)
+}
+predict_ridge_linear_model <- function(model, newdata) {
+  x <- cbind(1, as.matrix(newdata[, model$features, drop = FALSE]))
+  as.numeric(x %*% model$coefficients)
+}
+model_coefficients <- function(model) {
+  if (is.list(model) && !is.null(model$coefficients) && !is.null(model$features)) {
+    stats::setNames(as.numeric(model$coefficients),
+                    c("(Intercept)", model$features))
+  } else {
+    stats::coef(model)
+  }
+}
+if (!identical(models$selection_model_type, "ridge_logistic") ||
+    !identical(models$seed_model_type, "ridge_linear")) {
+  stop("Historical model artifact does not contain the expected ridge production models. Rerun historical_bracketology.R.")
+}
+
 ratings$selection_probability <- pmin(
-  0.999, pmax(0.001, as.numeric(stats::predict(
+  0.999, pmax(0.001, predict_ridge_logistic_model(
     models$selection_model,
-    newdata = ratings_scaled[, feature_columns, drop = FALSE],
-    type = "response"
-  )))
+    ratings_scaled[, feature_columns, drop = FALSE]
+  ))
 )
 # Apply the non-AQ selection model to every team. For AQs, this is a
 # counterfactual estimate of whether the team would also merit an at-large bid.
 # The non-AQ field cutoff below determines which direct AQs are at-large caliber.
 
 ratings$predicted_seed <- pmin(
-  16, pmax(1, as.numeric(stats::predict(
+  16, pmax(1, predict_ridge_linear_model(
     models$seed_model,
-    newdata = ratings_scaled[, seed_feature_columns, drop = FALSE]
-  )))
+    ratings_scaled[, seed_feature_columns, drop = FALSE]
+  ))
 )
 
 # Select the 44 non-AQ at-large teams. The lowest selection probability
@@ -1043,10 +1065,10 @@ at_large <- ratings |>
 if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
-at_large_cutoff_probability <- at_large$selection_probability[[44L]]
-# An AQ must clear both the at-large selection cutoff and the seed-strength
-# range of the 32 direct at-large teams. This prevents AQ-only teams with
-# weaker predicted seeds from jumping the at-large First Four participants.
+# A direct AQ at-large-caliber bid must clear the 32-team direct
+# at-large selection cutoff, not merely the 44-team field cutoff.
+direct_at_large_cutoff_probability <- at_large$selection_probability[[32L]]
+# Also require its predicted seed to fall within the direct at-large seed range.
 direct_at_large_seed_cutoff <- max(
   at_large |> filter(!opening_round) |> pull(predicted_seed),
   na.rm = TRUE
@@ -1064,7 +1086,7 @@ automatic <- ratings |>
     bid_type = "Automatic",
     bid_type_rank = aq_strength_rank,
     at_large_caliber = !opening_round &
-      selection_probability >= at_large_cutoff_probability &
+      selection_probability >= direct_at_large_cutoff_probability &
       predicted_seed <= direct_at_large_seed_cutoff
   )
 if (nrow(automatic) != 32L) {
@@ -1451,8 +1473,8 @@ if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
 rank_predictors <- c(
   "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK"
 )
-selection_coefs <- stats::coef(models$selection_model)
-seed_coefs <- stats::coef(models$seed_model)
+selection_coefs <- model_coefficients(models$selection_model)
+seed_coefs <- model_coefficients(models$seed_model)
 model_effect_features <- unique(c(feature_columns, seed_feature_columns))
 model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
   scale_value <- unname(models$scaler$scales[[feature]])
@@ -1498,6 +1520,10 @@ jsonlite::write_json(
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
     seed_feature_columns = seed_feature_columns,
+    selection_model_type = models$selection_model_type,
+    seed_model_type = models$seed_model_type,
+    selection_lambda = models$selection_lambda,
+    seed_lambda = models$seed_lambda,
     model_effects = model_effects,
     field_size = nrow(field),
     automatic_qualifiers = sum(field$bid_type == "Automatic"),
@@ -1511,6 +1537,7 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
+message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10)")
 message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
 message("Raw PEARatings Team Sheets: ", pear_source_file)
