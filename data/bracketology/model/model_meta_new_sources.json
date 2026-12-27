@@ -1,11 +1,11 @@
 {
-  "trained_at_utc": "2026-12-27 05:15:29 UTC",
+  "trained_at_utc": "2026-12-27 06:04:47 UTC",
   "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
   "predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
   "seed_predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
   "q1a_included": true,
   "selection_model": "Ridge logistic regression (lambda=0.1) predicting actual at-large selection; historical AQ teams excluded from both positive and negative training labels; lambda selected from leave-one-season-out comparisons",
-  "seed_model": "Ridge linear regression (lambda=10) on all selected teams (AQ and at-large); lambda selected from leave-one-season-out comparisons",
+  "seed_model": "Pairwise logistic ranking model trained on within-season selected-team comparisons; same-seed pairs excluded; both comparison directions included; lambda selected by leave-one-season-out pairwise accuracy, then seed MAE",
   "baseline_selection_model": "Unregularized logistic regression retained for diagnostics",
   "baseline_seed_model": "Unregularized linear regression retained for diagnostics",
   "selection_source": "PEARatings Selection Sunday Team Sheets",
@@ -246,5 +246,57 @@
     }
   ],
   "production_selection_model": "ridge_logistic_lambda_0.1",
-  "production_seed_model": "ridge_linear_lambda_10"
+  "production_seed_model": "pairwise_logistic_rank_lambda_0.01",
+  "pairwise_rank_metrics": [
+    {
+      "lambda": 0.01,
+      "mean_pairwise_accuracy": 0.9712,
+      "mean_seed_mae": 0.5903,
+      "mean_seed_rmse": 0.9236,
+      "mean_top_four_seed_recall": 0.9286,
+      "mean_actual_no1_rank_position": 2.4286,
+      "no1_seed_accuracy": 1,
+      "mean_spearman_rank_correlation": 0.9838
+    },
+    {
+      "lambda": 0.1,
+      "mean_pairwise_accuracy": 0.971,
+      "mean_seed_mae": 0.5903,
+      "mean_seed_rmse": 0.9255,
+      "mean_top_four_seed_recall": 0.9286,
+      "mean_actual_no1_rank_position": 2.5714,
+      "no1_seed_accuracy": 1,
+      "mean_spearman_rank_correlation": 0.9836
+    },
+    {
+      "lambda": 1,
+      "mean_pairwise_accuracy": 0.9705,
+      "mean_seed_mae": 0.6029,
+      "mean_seed_rmse": 0.9333,
+      "mean_top_four_seed_recall": 0.9286,
+      "mean_actual_no1_rank_position": 2.5714,
+      "no1_seed_accuracy": 1,
+      "mean_spearman_rank_correlation": 0.9834
+    },
+    {
+      "lambda": 10,
+      "mean_pairwise_accuracy": 0.9693,
+      "mean_seed_mae": 0.6029,
+      "mean_seed_rmse": 0.9524,
+      "mean_top_four_seed_recall": 0.9375,
+      "mean_actual_no1_rank_position": 3.1429,
+      "no1_seed_accuracy": 1,
+      "mean_spearman_rank_correlation": 0.9827
+    },
+    {
+      "lambda": 100,
+      "mean_pairwise_accuracy": 0.9653,
+      "mean_seed_mae": 0.6576,
+      "mean_seed_rmse": 1.0166,
+      "mean_top_four_seed_recall": 0.9107,
+      "mean_actual_no1_rank_position": 3.2857,
+      "no1_seed_accuracy": 1,
+      "mean_spearman_rank_correlation": 0.9795
+    }
+  ]
 }
