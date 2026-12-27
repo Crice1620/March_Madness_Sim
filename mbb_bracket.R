@@ -1189,13 +1189,19 @@ play_in_slot_audit <- field |>
     teams = n(),
     seeds = n_distinct(regional_seed),
     slots = n_distinct(overall_seed),
+    team_list = paste(team, collapse = " vs "),
+    seed_list = paste(sort(unique(regional_seed)), collapse = ", "),
+    slot_list = paste(sort(unique(overall_seed)), collapse = ", "),
     .groups = "drop"
   )
+
+print(play_in_slot_audit, n = Inf)
+
 if (nrow(play_in_slot_audit) != 12L ||
     any(play_in_slot_audit$teams != 2L) ||
     any(play_in_slot_audit$seeds != 1L) ||
     any(play_in_slot_audit$slots != 1L)) {
-  stop("First Four validation failed: each matchup must contain two teams competing for the same seed-line slot.")
+  stop("First Four validation failed. See matchup audit printed above.")
 }
 
 # Preserve the actual selected team keys before the display-only transmute below.
