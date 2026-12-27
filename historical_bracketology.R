@@ -1272,7 +1272,12 @@ meta <- list(
   label_source = "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
   aq_label_source = "Published automatic qualifiers table in each season's NCAA tournament article",
   selection_metrics = selection_metrics_df,
-  seed_metrics = seed_metrics_df
+  seed_metrics = seed_metrics_df,
+  ridge_lambdas = ridge_lambdas,
+  ridge_selection_metrics = ridge_selection_summary,
+  ridge_seed_metrics = ridge_seed_summary,
+  production_selection_model = "ridge_logistic_lambda_0.1",
+  production_seed_model = "ridge_linear_lambda_10"
 )
 jsonlite::write_json(
   meta, file.path(model_dir, "model_meta_new_sources.json"),
@@ -1294,6 +1299,6 @@ print(ridge_seed_summary)
 message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10).")
 message("Unregularized baseline models are retained in the RDS for diagnostics.")
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
-message("PEARatings metrics, WAB, résumé/quality averages, and quadrant metrics included in both models.")
+message("Individual rating metrics, WAB, and quadrant records are model predictors; Resume_Avg and Quality_Avg are excluded.")
 message("At-large selection training excludes historical automatic qualifiers; seed training retains all selected teams.")
 message("============================================================")
