@@ -1015,21 +1015,23 @@ predict_ridge_logistic_model <- function(model, newdata) {
   x <- cbind(1, as.matrix(newdata[, model$features, drop = FALSE]))
   pmin(pmax(plogis(as.numeric(x %*% model$coefficients)), 1e-8), 1 - 1e-8)
 }
-predict_ridge_linear_model <- function(model, newdata) {
-  x <- cbind(1, as.matrix(newdata[, model$features, drop = FALSE]))
+predict_pairwise_rank_model <- function(model, newdata) {
+  x <- as.matrix(newdata[, model$features, drop = FALSE])
   as.numeric(x %*% model$coefficients)
 }
 model_coefficients <- function(model) {
   if (is.list(model) && !is.null(model$coefficients) && !is.null(model$features)) {
-    stats::setNames(as.numeric(model$coefficients),
-                    c("(Intercept)", model$features))
+    coefficient_names <- if (identical(model$type, "pairwise_logistic_rank")) {
+      model$features
+    } else c("(Intercept)", model$features)
+    stats::setNames(as.numeric(model$coefficients), coefficient_names)
   } else {
     stats::coef(model)
   }
 }
 if (!identical(models$selection_model_type, "ridge_logistic") ||
-    !identical(models$seed_model_type, "ridge_linear")) {
-  stop("Historical model artifact does not contain the expected ridge production models. Rerun historical_bracketology.R.")
+    !identical(models$seed_model_type, "pairwise_logistic_rank")) {
+  stop("Historical model artifact does not contain the expected ridge selection and pairwise ranking models. Rerun historical_bracketology.R.")
 }
 
 ratings$selection_probability <- pmin(
@@ -1042,18 +1044,24 @@ ratings$selection_probability <- pmin(
 # counterfactual estimate of whether the team would also merit an at-large bid.
 # The non-AQ field cutoff below determines which direct AQs are at-large caliber.
 
+ratings$ranking_score <- predict_pairwise_rank_model(
+  models$seed_model,
+  ratings_scaled[, seed_feature_columns, drop = FALSE]
+)
+ratings$predicted_rank <- rank(
+  -ratings$ranking_score, ties.method = "first"
+)
+# A preliminary seed-line estimate across the full D-I ranking. Final national
+# seed slots are assigned from the 76-team field order below.
 ratings$predicted_seed <- pmin(
-  16, pmax(1, predict_ridge_linear_model(
-    models$seed_model,
-    ratings_scaled[, seed_feature_columns, drop = FALSE]
-  ))
+  16L, pmax(1L, as.integer(ceiling(ratings$predicted_rank / 4L)))
 )
 
 # Select the 44 non-AQ at-large teams. The lowest selection probability
 # among these 44 is the model's at-large cutoff for every team, including AQs.
 at_large <- ratings |>
   filter(!is_auto) |>
-  arrange(desc(selection_probability), predicted_seed, team) |>
+  arrange(desc(selection_probability), predicted_rank, team) |>
   slice_head(n = 44) |>
   mutate(
     selection_rank = row_number(),
@@ -1076,7 +1084,7 @@ at_large_cutoff_probability <- at_large$selection_probability[[44L]]
 # selection threshold are treated as at-large caliber.
 automatic <- ratings |>
   filter(is_auto) |>
-  arrange(predicted_seed, team) |>
+  arrange(predicted_rank, team) |>
   mutate(
     aq_strength_rank = row_number(),
     opening_round = aq_strength_rank > 20L,
@@ -1108,7 +1116,7 @@ if (any(is.na(field$conf) | !nzchar(field$conf))) {
 make_play_in_pairs <- function(data, prefix) {
   participants <- data |>
     filter(opening_round) |>
-    arrange(desc(predicted_seed), team) |>
+    arrange(desc(predicted_rank), team) |>
     as.data.frame()
 
   if (nrow(participants) != 12L) {
@@ -1402,7 +1410,7 @@ field <- field |>
   transmute(
     team, overall_seed, regional_seed, region, bid_type, at_large_caliber, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
-    bid_type_rank, selection_probability, predicted_seed,
+    bid_type_rank, selection_probability, predicted_rank, predicted_seed,
     aq_status = ifelse(
       bid_type == "Automatic" & team_key %in% aq_overrides$team_key,
       ifelse(at_large_caliber,
@@ -1449,7 +1457,7 @@ bubble <- ratings |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
-    team, status, selection_probability, predicted_seed, conf,
+    team, status, selection_probability, predicted_rank, predicted_seed, conf,
     NET, KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg, logo, team_logo,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
@@ -1494,7 +1502,7 @@ model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
     selection_beta_per_sd = selection_beta,
     selection_odds_ratio_per_improvement = if (is.finite(selection_beta)) exp(selection_beta * scaled_change) else NA_real_,
     seed_beta_per_sd = seed_beta,
-    seed_change_per_improvement = if (is.finite(seed_beta)) seed_beta * scaled_change else NA_real_
+    seed_change_per_improvement = NA_real_
   )
 }))
 
