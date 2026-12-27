@@ -1113,6 +1113,168 @@ if (any(is.na(field$conf) | !nzchar(field$conf))) {
        paste(missing_conf, collapse = "; "))
 }
 
+# Construct all First Four pairings and all 64 national seed slots locally on
+# every run. Nothing is inherited from the caller's RStudio global environment.
+make_play_in_pairs <- function(data, prefix) {
+  participants <- data |>
+    filter(opening_round) |>
+    arrange(desc(seeding_score), team) |>
+    as.data.frame()
+
+  if (nrow(participants) != 12L) {
+    stop(prefix, " First Four pairing expected 12 participants; found ",
+         nrow(participants), ".")
+  }
+
+  # Find a six-game perfect matching that eliminates same-conference games,
+  # then minimizes rank distance between opponents.
+  solve_pairs <- function(remaining) {
+    if (!length(remaining)) {
+      return(list(conflicts = 0L, rank_distance = 0L,
+                  pairs = matrix(integer(), ncol = 2L)))
+    }
+
+    first <- remaining[[1]]
+    candidates <- remaining[-1]
+    best <- NULL
+
+    for (opponent in candidates) {
+      tail_result <- solve_pairs(remaining[!remaining %in% c(first, opponent)])
+      same_conf <- identical(
+        as.character(participants$conf[[first]]),
+        as.character(participants$conf[[opponent]])
+      )
+      candidate <- list(
+        conflicts = tail_result$conflicts + as.integer(same_conf),
+        rank_distance = tail_result$rank_distance + abs(first - opponent),
+        pairs = rbind(c(first, opponent), tail_result$pairs)
+      )
+
+      if (is.null(best) ||
+          candidate$conflicts < best$conflicts ||
+          (candidate$conflicts == best$conflicts &&
+           candidate$rank_distance < best$rank_distance)) {
+        best <- candidate
+      }
+    }
+    best
+  }
+
+  pairing <- solve_pairs(seq_len(nrow(participants)))
+  if (pairing$conflicts > 0L) {
+    stop(
+      "Could not construct conference-safe ", prefix,
+      " First Four games. Remaining same-conference pairings: ",
+      pairing$conflicts, ". Refusing to publish an invalid bracket."
+    )
+  }
+
+  bind_rows(lapply(seq_len(nrow(pairing$pairs)), function(i) {
+    participants[pairing$pairs[i, ], , drop = FALSE] |>
+      mutate(
+        pair_number = i,
+        opening_round_game = paste0(prefix, "-", i)
+      )
+  }))
+}
+
+play_in_teams <- bind_rows(
+  make_play_in_pairs(automatic, "AQ"),
+  make_play_in_pairs(at_large, "AL")
+)
+
+if (nrow(play_in_teams) != 24L ||
+    dplyr::n_distinct(play_in_teams$opening_round_game) != 12L ||
+    any(play_in_teams |> count(opening_round_game) |> pull(n) != 2L)) {
+  stop("First Four pairing failed: expected 12 games with exactly two teams each.")
+}
+
+# Direct entries are seeded together by team strength, allowing an elite AQ
+# to earn a high seed. The 6 AL play-in slots follow all 32 direct AL teams;
+# the 6 AQ play-in slots occupy the final 6 slots (two 15s and four 16s).
+direct_entries <- field |>
+  filter(!opening_round) |>
+  arrange(seeding_score, team)
+
+if (nrow(direct_entries) != 52L) {
+  stop("Expected 52 direct-entry teams before assigning bracket slots.")
+}
+
+last_direct_at_large_position <- max(which(direct_entries$bid_type == "At-Large"))
+if (sum(direct_entries$bid_type == "At-Large") != 32L ||
+    last_direct_at_large_position < 32L ||
+    last_direct_at_large_position > 52L) {
+  stop("Could not identify the cutoff after the 32 direct at-large teams.")
+}
+
+top_direct_slots <- direct_entries |>
+  slice_head(n = last_direct_at_large_position) |>
+  transmute(
+    slot_id = team_key,
+    bid_group = bid_type,
+    is_play_in = FALSE,
+    opening_round_game = NA_character_
+  )
+
+remaining_direct_slots <- direct_entries |>
+  slice_tail(n = nrow(direct_entries) - last_direct_at_large_position) |>
+  transmute(
+    slot_id = team_key,
+    bid_group = bid_type,
+    is_play_in = FALSE,
+    opening_round_game = NA_character_
+  )
+
+play_in_slots <- play_in_teams |>
+  distinct(opening_round_game, pair_number) |>
+  mutate(
+    bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ"),
+    is_play_in = TRUE,
+    slot_id = opening_round_game
+  ) |>
+  select(slot_id, bid_group, is_play_in, opening_round_game, pair_number)
+
+at_large_play_in_slots <- play_in_slots |>
+  filter(bid_group == "AL") |>
+  arrange(desc(pair_number)) |>
+  select(-pair_number)
+
+aq_play_in_slots <- play_in_slots |>
+  filter(bid_group == "AQ") |>
+  arrange(desc(pair_number)) |>
+  select(-pair_number)
+
+bracket_slots <- bind_rows(
+  top_direct_slots,
+  at_large_play_in_slots,
+  remaining_direct_slots,
+  aq_play_in_slots
+) |>
+  mutate(
+    overall_seed = row_number(),
+    regional_seed = ceiling(overall_seed / 4L)
+  )
+
+if (nrow(top_direct_slots) != last_direct_at_large_position ||
+    sum(top_direct_slots$bid_group == "At-Large") != 32L ||
+    nrow(at_large_play_in_slots) != 6L ||
+    nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
+    nrow(aq_play_in_slots) != 6L) {
+  stop("Bid hierarchy failed: expected 32 direct at-large teams before 6 AL play-in slots, 52 direct entries, and 6 AQ play-in slots.")
+}
+
+if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
+    any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 5:6)] != 15L)) {
+  stop("AQ First Four seed-line assignment failed: AQ games 1-4 must be 16-seed games and AQ games 5-6 must be 15-seed games.")
+}
+
+if (nrow(bracket_slots) != 64L ||
+    dplyr::n_distinct(bracket_slots$slot_id) != 64L ||
+    sum(!bracket_slots$is_play_in) != 52L ||
+    sum(bracket_slots$is_play_in) != 12L) {
+  stop("Bracket slot construction failed: expected 52 direct entries and 12 play-in slots.")
+}
+
 # The bracket is displayed as a national seed-line board, not four regions.
 # Keep the 64 slot numbers and 16 seed lines; no regional preferences or
 # regional conference-matchup constraints are needed.
@@ -1300,6 +1462,41 @@ if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
 # 7. Outputs and metadata
 # ---------------------------------------------------------------------------
 
+# Export interpretable model weights and one-unit improvement effects.
+# Rank predictors improve by moving one place toward rank 1; quadrant wins
+# improve by +1, losses by -1, and percentages by +1 percentage point.
+rank_predictors <- c(
+  "NET", "KPI", "SOR", "WAB", "Resume_Avg", "BPI", "KP", "TRK", "Quality_Avg"
+)
+selection_coefs <- stats::coef(models$selection_model)
+seed_coefs <- stats::coef(models$seed_model)
+model_effect_features <- unique(c(feature_columns, seed_feature_columns))
+model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
+  scale_value <- unname(models$scaler$scales[[feature]])
+  if (!length(scale_value) || !is.finite(scale_value) || scale_value == 0) scale_value <- 1
+
+  is_rank <- feature %in% rank_predictors
+  is_loss <- grepl("_losses$", feature)
+  is_pct <- grepl("_pct$", feature)
+  raw_improvement <- if (is_rank || is_loss) -1 else if (is_pct) 0.01 else 1
+  unit_label <- if (is_rank) "1 rank place better" else
+    if (is_loss) "1 fewer loss" else
+    if (is_pct) "1 percentage point higher" else "1 additional win"
+
+  selection_beta <- if (feature %in% names(selection_coefs)) unname(selection_coefs[[feature]]) else NA_real_
+  seed_beta <- if (feature %in% names(seed_coefs)) unname(seed_coefs[[feature]]) else NA_real_
+  scaled_change <- raw_improvement / scale_value
+
+  tibble(
+    feature = feature,
+    improvement_unit = unit_label,
+    selection_beta_per_sd = selection_beta,
+    selection_odds_ratio_per_improvement = if (is.finite(selection_beta)) exp(selection_beta * scaled_change) else NA_real_,
+    seed_beta_per_sd = seed_beta,
+    seed_change_per_improvement = if (is.finite(seed_beta)) seed_beta * scaled_change else NA_real_
+  )
+}))
+
 write_csv(field, file.path(output_dir, "bracketology_teams.csv"), na = "")
 write_csv(bubble, file.path(output_dir, "bracketology_bubble.csv"), na = "")
 jsonlite::write_json(
@@ -1318,6 +1515,7 @@ jsonlite::write_json(
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
     seed_feature_columns = seed_feature_columns,
+    model_effects = model_effects,
     field_size = nrow(field),
     automatic_qualifiers = sum(field$bid_type == "Automatic"),
     at_large = sum(field$bid_type == "At-Large"),
