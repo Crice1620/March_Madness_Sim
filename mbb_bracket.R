@@ -1189,7 +1189,7 @@ if (nrow(play_in_teams) != 24L ||
 
 # Build the pre-play-in group from all 32 direct at-large teams plus any
 # direct AQ that independently clears the at-large selection cutoff. Rank them
-# together by predicted_seed so an elite AQ can earn a top national seed.
+# together by pairwise predicted rank so an elite AQ can earn a top national seed.
 direct_entries <- field |>
   filter(!opening_round)
 if (nrow(direct_entries) != 52L) {
@@ -1206,13 +1206,13 @@ if (nrow(direct_at_large) != 32L || nrow(direct_automatic) != 20L) {
 
 aq_at_large_caliber <- direct_automatic |>
   filter(at_large_caliber) |>
-  arrange(predicted_seed, team)
+  arrange(predicted_rank, team)
 aq_only_direct <- direct_automatic |>
   filter(!at_large_caliber) |>
-  arrange(predicted_seed, team)
+  arrange(predicted_rank, team)
 
 top_direct_slots <- bind_rows(direct_at_large, aq_at_large_caliber) |>
-  arrange(predicted_seed, team) |>
+  arrange(predicted_rank, team) |>
   transmute(
     slot_id = team_key,
     bid_group = if_else(bid_type == "At-Large", "At-Large", "AQ at-large-caliber"),
@@ -1345,6 +1345,7 @@ field <- field |>
     bind_rows(direct_placement, play_in_placement),
     by = "team_key"
   ) |>
+  mutate(predicted_seed = regional_seed) |>
   arrange(overall_seed, opening_round_game, team)
 
 # Each First Four game contains two teams competing for the same national
