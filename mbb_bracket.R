@@ -1384,7 +1384,6 @@ model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
     if (is_loss) "1 fewer loss" else
     if (is_pct) "1 percentage point higher" else "1 additional win"
 
-  selection_beta <- if (feature %in% names(selection_coefs)) unname(selection_coefs[[feature]]) else NA_real_
   seed_beta <- if (feature %in% names(seed_coefs)) unname(seed_coefs[[feature]]) else NA_real_
   scaled_change <- raw_improvement / scale_value
 
