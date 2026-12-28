@@ -1,0 +1,32 @@
+name: Bracketology seed model experiments
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate-seed-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out isolated experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: bracketology-seed-model-experiments
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: "4.4"
+      - name: Install packages
+        run: |
+          Rscript -e 'install.packages(c("readr", "dplyr"), repos="https://cloud.r-project.org")'
+      - name: Run isolated model experiments
+        run: Rscript scripts/test_bracketology_seed_models.R
+      - name: Upload experiment results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bracketology-seed-model-experiment-results
+          path: bracketology_seed_experiment_results/
+          if-no-files-found: error
