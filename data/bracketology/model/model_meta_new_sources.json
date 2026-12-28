@@ -1,13 +1,11 @@
 {
-  "trained_at_utc": "2026-12-28 16:42:51 UTC",
+  "trained_at_utc": "2026-12-28 18:03:54 UTC",
   "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
   "predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
   "seed_predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses", "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"],
   "q1a_included": true,
-  "selection_model": "Ridge logistic regression (lambda=0.1) predicting actual at-large selection; historical AQ teams excluded from both positive and negative training labels; lambda selected from leave-one-season-out comparisons",
+  "selection_model": "Not used; the pairwise seeding model is the sole production model for both selection and seeding.",
   "seed_model": "Pairwise logistic ranking model trained on within-season selected-team comparisons; same-seed pairs excluded; both comparison directions included; lambda selected by leave-one-season-out pairwise accuracy, then seed MAE",
-  "baseline_selection_model": "Unregularized logistic regression retained for diagnostics",
-  "baseline_seed_model": "Unregularized linear regression retained for diagnostics",
   "selection_source": "PEARatings Selection Sunday Team Sheets",
   "game_data_source": "Not used; predictors are sourced from PEARatings Team Sheets",
   "label_source": "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
@@ -245,8 +243,7 @@
       "mean_clamped_rmse": 1.4632
     }
   ],
-  "production_selection_model": "ridge_logistic_lambda_0.1",
-  "production_seed_model": "pairwise_logistic_rank_lambda_1",
+  "production_model": "pairwise_logistic_rank_lambda_1",
   "pairwise_rank_metrics": [
     {
       "lambda": 1,
