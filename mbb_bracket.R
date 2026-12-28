@@ -1338,26 +1338,47 @@ if (nrow(slot_audit) != 16L || any(slot_audit$slots != 4L) ||
   stop("Seed-line validation failed: expected four national slots on each of 16 seed lines.")
 }
 
-bubble <- ratings |>
+bubble_keys <- ratings |>
   filter(!team_key %in% selected_field_keys) |>
+  arrange(desc(ranking_score), team) |>
+  slice_head(n = 8) |>
+  pull(team_key)
+
+bubble <- ratings |>
+  filter(team_key %in% bubble_keys) |>
   select(-any_of(c("logo", "team_logo", "espn_logo"))) |>
   left_join(
     logo_lookup |> rename(espn_logo = logo),
     by = "team_key"
   ) |>
   mutate(logo = espn_logo, team_logo = espn_logo) |>
-  arrange(desc(ranking_score)) |>
-  slice_head(n = 8) |>
+  arrange(desc(ranking_score), team) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
-    team, status, selection_probability, predicted_rank, predicted_seed, conf,
+    team, status, ranking_score, predicted_rank, predicted_seed, conf,
     NET, KPI, SOR, WAB, Resume_Avg, BPI, KP, TRK, Quality_Avg, logo, team_logo,
     Q1_wins, Q1_losses, Q1_pct, Q2_wins, Q2_losses, Q2_pct,
     Q3_wins, Q3_losses, Q3_pct, Q4_wins, Q4_losses, Q4_pct
   )
 
-if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
-  stop("Bubble validation failed: expected eight teams with no overlap with the projected field.")
+# Publish every other D-I team in the same pairwise-score order used for
+# selection and seeding. The eight bubble teams stay in their existing
+# panels and are deliberately excluded from this lower-page continuation.
+remaining_teams <- ratings |>
+  filter(!team_key %in% c(selected_field_keys, bubble_keys)) |>
+  select(-any_of(c("logo", "team_logo", "espn_logo"))) |>
+  left_join(
+    logo_lookup |> rename(espn_logo = logo),
+    by = "team_key"
+  ) |>
+  mutate(logo = espn_logo, team_logo = espn_logo) |>
+  arrange(desc(ranking_score), team) |>
+  transmute(team, ranking_score, predicted_rank, conf, logo, team_logo)
+
+if (nrow(bubble) != 8L || any(bubble$team %in% field$team) ||
+    any(remaining_teams$team %in% c(field$team, bubble$team)) ||
+    nrow(field) + nrow(bubble) + nrow(remaining_teams) != nrow(ratings)) {
+  stop("Bubble/remaining-team validation failed: outputs must partition all D-I teams without overlap.")
 }
 
 # ---------------------------------------------------------------------------
@@ -1399,6 +1420,7 @@ model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
 
 write_csv(field, file.path(output_dir, "bracketology_teams.csv"), na = "")
 write_csv(bubble, file.path(output_dir, "bracketology_bubble.csv"), na = "")
+write_csv(remaining_teams, file.path(output_dir, "bracketology_remaining_teams.csv"), na = "")
 jsonlite::write_json(
   list(
     season = season_label,
