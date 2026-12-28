@@ -1,8 +1,8 @@
 {
-  "trained_at_utc": "2026-12-27 08:08:41 UTC",
+  "trained_at_utc": "2026-12-28 16:42:51 UTC",
   "historical_years": [2019, 2021, 2022, 2023, 2024, 2025, 2026],
   "predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
-  "seed_predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
+  "seed_predictors": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses", "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"],
   "q1a_included": true,
   "selection_model": "Ridge logistic regression (lambda=0.1) predicting actual at-large selection; historical AQ teams excluded from both positive and negative training labels; lambda selected from leave-one-season-out comparisons",
   "seed_model": "Pairwise logistic ranking model trained on within-season selected-team comparisons; same-seed pairs excluded; both comparison directions included; lambda selected by leave-one-season-out pairwise accuracy, then seed MAE",
@@ -116,72 +116,72 @@
     {
       "held_out_year": 2019,
       "teams": 68,
-      "mae": 1.1417,
-      "rmse": 1.3975,
-      "clamped_mae": 1.0442,
-      "clamped_rmse": 1.3413,
+      "mae": 1.1466,
+      "rmse": 1.3808,
+      "clamped_mae": 1.0213,
+      "clamped_rmse": 1.3031,
       "predictions_below_1": 4,
       "predictions_above_16": 3
     },
     {
       "held_out_year": 2021,
       "teams": 68,
-      "mae": 1.5735,
-      "rmse": 1.8679,
-      "clamped_mae": 1.5735,
-      "clamped_rmse": 1.8679,
+      "mae": 1.6162,
+      "rmse": 1.9342,
+      "clamped_mae": 1.6162,
+      "clamped_rmse": 1.9342,
       "predictions_below_1": 0,
       "predictions_above_16": 0
     },
     {
       "held_out_year": 2022,
       "teams": 68,
-      "mae": 1.2173,
-      "rmse": 1.4532,
-      "clamped_mae": 1.2034,
-      "clamped_rmse": 1.4507,
+      "mae": 1.2274,
+      "rmse": 1.4774,
+      "clamped_mae": 1.2127,
+      "clamped_rmse": 1.4746,
       "predictions_below_1": 1,
       "predictions_above_16": 1
     },
     {
       "held_out_year": 2023,
       "teams": 68,
-      "mae": 1.1055,
-      "rmse": 1.366,
-      "clamped_mae": 1.0139,
-      "clamped_rmse": 1.3222,
-      "predictions_below_1": 3,
+      "mae": 1.212,
+      "rmse": 1.4546,
+      "clamped_mae": 1.0885,
+      "clamped_rmse": 1.384,
+      "predictions_below_1": 2,
       "predictions_above_16": 4
     },
     {
       "held_out_year": 2024,
       "teams": 68,
-      "mae": 1.3064,
-      "rmse": 1.5758,
-      "clamped_mae": 1.1148,
-      "clamped_rmse": 1.452,
+      "mae": 1.3332,
+      "rmse": 1.5907,
+      "clamped_mae": 1.1173,
+      "clamped_rmse": 1.4341,
       "predictions_below_1": 3,
       "predictions_above_16": 5
     },
     {
       "held_out_year": 2025,
       "teams": 68,
-      "mae": 1.0847,
-      "rmse": 1.3212,
-      "clamped_mae": 0.9219,
-      "clamped_rmse": 1.1934,
-      "predictions_below_1": 3,
-      "predictions_above_16": 6
+      "mae": 1.0544,
+      "rmse": 1.2691,
+      "clamped_mae": 0.8512,
+      "clamped_rmse": 1.0775,
+      "predictions_below_1": 4,
+      "predictions_above_16": 7
     },
     {
       "held_out_year": 2026,
       "teams": 68,
-      "mae": 1.1484,
-      "rmse": 1.4464,
-      "clamped_mae": 0.8775,
-      "clamped_rmse": 1.1518,
+      "mae": 1.1735,
+      "rmse": 1.4979,
+      "clamped_mae": 0.8784,
+      "clamped_rmse": 1.1447,
       "predictions_below_1": 3,
-      "predictions_above_16": 11
+      "predictions_above_16": 10
     }
   ],
   "ridge_lambdas": [0.1, 1, 10, 100],
@@ -218,85 +218,85 @@
   "ridge_seed_metrics": [
     {
       "lambda": 0.1,
-      "mean_mae": 1.2235,
-      "mean_rmse": 1.487,
-      "mean_clamped_mae": 1.1055,
-      "mean_clamped_rmse": 1.3949
+      "mean_mae": 1.2498,
+      "mean_rmse": 1.5122,
+      "mean_clamped_mae": 1.1105,
+      "mean_clamped_rmse": 1.3909
     },
     {
       "lambda": 1,
-      "mean_mae": 1.2147,
-      "mean_rmse": 1.4756,
-      "mean_clamped_mae": 1.0987,
-      "mean_clamped_rmse": 1.3865
+      "mean_mae": 1.2397,
+      "mean_rmse": 1.5007,
+      "mean_clamped_mae": 1.1022,
+      "mean_clamped_rmse": 1.3822
     },
     {
       "lambda": 10,
-      "mean_mae": 1.2019,
-      "mean_rmse": 1.465,
-      "mean_clamped_mae": 1.093,
-      "mean_clamped_rmse": 1.3856
+      "mean_mae": 1.2266,
+      "mean_rmse": 1.4886,
+      "mean_clamped_mae": 1.098,
+      "mean_clamped_rmse": 1.3821
     },
     {
       "lambda": 100,
-      "mean_mae": 1.2499,
-      "mean_rmse": 1.525,
-      "mean_clamped_mae": 1.1686,
-      "mean_clamped_rmse": 1.4774
+      "mean_mae": 1.2578,
+      "mean_rmse": 1.5284,
+      "mean_clamped_mae": 1.1674,
+      "mean_clamped_rmse": 1.4632
     }
   ],
   "production_selection_model": "ridge_logistic_lambda_0.1",
-  "production_seed_model": "pairwise_logistic_rank_lambda_0.01",
+  "production_seed_model": "pairwise_logistic_rank_lambda_1",
   "pairwise_rank_metrics": [
     {
-      "lambda": 0.01,
-      "mean_pairwise_accuracy": 0.9712,
-      "mean_seed_mae": 0.5903,
-      "mean_seed_rmse": 0.9236,
+      "lambda": 1,
+      "mean_pairwise_accuracy": 0.97,
+      "mean_seed_mae": 0.5735,
+      "mean_seed_rmse": 0.9276,
       "mean_top_four_seed_recall": 0.9286,
-      "mean_actual_no1_rank_position": 2.4286,
+      "mean_actual_no1_rank_position": 2.8571,
       "no1_seed_accuracy": 1,
-      "mean_spearman_rank_correlation": 0.9838
+      "mean_spearman_rank_correlation": 0.9835
     },
     {
-      "lambda": 0.1,
-      "mean_pairwise_accuracy": 0.971,
-      "mean_seed_mae": 0.5903,
-      "mean_seed_rmse": 0.9255,
-      "mean_top_four_seed_recall": 0.9286,
-      "mean_actual_no1_rank_position": 2.5714,
+      "lambda": 0.01,
+      "mean_pairwise_accuracy": 0.9698,
+      "mean_seed_mae": 0.5651,
+      "mean_seed_rmse": 0.9139,
+      "mean_top_four_seed_recall": 0.9375,
+      "mean_actual_no1_rank_position": 2.7143,
       "no1_seed_accuracy": 1,
       "mean_spearman_rank_correlation": 0.9836
     },
     {
-      "lambda": 1,
-      "mean_pairwise_accuracy": 0.9705,
-      "mean_seed_mae": 0.6029,
-      "mean_seed_rmse": 0.9333,
-      "mean_top_four_seed_recall": 0.9286,
-      "mean_actual_no1_rank_position": 2.5714,
+      "lambda": 0.1,
+      "mean_pairwise_accuracy": 0.9697,
+      "mean_seed_mae": 0.5693,
+      "mean_seed_rmse": 0.9239,
+      "mean_top_four_seed_recall": 0.9375,
+      "mean_actual_no1_rank_position": 2.7143,
       "no1_seed_accuracy": 1,
-      "mean_spearman_rank_correlation": 0.9834
+      "mean_spearman_rank_correlation": 0.9835
     },
     {
       "lambda": 10,
-      "mean_pairwise_accuracy": 0.9693,
-      "mean_seed_mae": 0.6029,
-      "mean_seed_rmse": 0.9524,
-      "mean_top_four_seed_recall": 0.9375,
-      "mean_actual_no1_rank_position": 3.1429,
+      "mean_pairwise_accuracy": 0.9686,
+      "mean_seed_mae": 0.5945,
+      "mean_seed_rmse": 0.9376,
+      "mean_top_four_seed_recall": 0.9286,
+      "mean_actual_no1_rank_position": 3,
       "no1_seed_accuracy": 1,
-      "mean_spearman_rank_correlation": 0.9827
+      "mean_spearman_rank_correlation": 0.9826
     },
     {
       "lambda": 100,
-      "mean_pairwise_accuracy": 0.9653,
-      "mean_seed_mae": 0.6576,
-      "mean_seed_rmse": 1.0166,
-      "mean_top_four_seed_recall": 0.9107,
-      "mean_actual_no1_rank_position": 3.2857,
+      "mean_pairwise_accuracy": 0.9651,
+      "mean_seed_mae": 0.6744,
+      "mean_seed_rmse": 1.0369,
+      "mean_top_four_seed_recall": 0.9018,
+      "mean_actual_no1_rank_position": 3.7143,
       "no1_seed_accuracy": 1,
-      "mean_spearman_rank_correlation": 0.9795
+      "mean_spearman_rank_correlation": 0.9798
     }
   ]
 }
