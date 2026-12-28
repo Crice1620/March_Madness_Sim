@@ -1029,25 +1029,15 @@ model_coefficients <- function(model) {
     stats::coef(model)
   }
 }
-if (!identical(models$selection_model_type, "ridge_logistic") ||
-    !identical(models$seed_model_type, "pairwise_logistic_rank")) {
-  stop("Historical model artifact does not contain the expected ridge selection and pairwise ranking models. Rerun historical_bracketology.R.")
+if (!identical(models$seed_model_type, "pairwise_logistic_rank") ||
+    is.null(models$seed_model)) {
+  stop("Historical model artifact does not contain the pairwise-only production model. Rerun historical_bracketology.R.")
 }
-
-ratings$selection_probability <- pmin(
-  0.999, pmax(0.001, predict_ridge_logistic_model(
-    models$selection_model,
-    ratings_scaled[, feature_columns, drop = FALSE]
-  ))
-)
-# Apply the non-AQ selection model to every team. For AQs, this is a
-# counterfactual estimate of whether the team would also merit an at-large bid.
-# The non-AQ field cutoff below determines which direct AQs are at-large caliber.
-
 ratings$ranking_score <- predict_pairwise_rank_model(
   models$seed_model,
   ratings_scaled[, seed_feature_columns, drop = FALSE]
 )
+ratings$selection_probability <- NA_real_
 ratings$predicted_rank <- rank(
   -ratings$ranking_score, ties.method = "first"
 )
@@ -1057,11 +1047,11 @@ ratings$predicted_seed <- pmin(
   16L, pmax(1L, as.integer(ceiling(ratings$predicted_rank / 4L)))
 )
 
-# Select the 44 non-AQ at-large teams. The lowest selection probability
-# among these 44 is the model's at-large cutoff for every team, including AQs.
+# Select the 44 strongest non-AQ teams using the pairwise score.
+# The 12 weakest selected at-larges enter the First Four.
 at_large <- ratings |>
   filter(!is_auto) |>
-  arrange(desc(selection_probability), predicted_rank, team) |>
+  arrange(desc(ranking_score), team) |>
   slice_head(n = 44) |>
   mutate(
     selection_rank = row_number(),
@@ -1073,15 +1063,7 @@ at_large <- ratings |>
 if (nrow(at_large) != 44L) {
   stop("Could only identify ", nrow(at_large), " at-large teams; expected 44.")
 }
-# An AQ is at-large-caliber if its selection probability clears the
-# 44th non-AQ at-large team's probability cutoff. The 44-team threshold
-# represents the full at-large pool in this 76-team tournament structure;
-# the 32-team direct-bid cutoff is used only to split direct bids from play-ins.
-at_large_cutoff_probability <- at_large$selection_probability[[44L]]
 
-# Rank AQs by the seed model. The 12 weakest AQs enter the AQ First Four;
-# among the other 20, teams that independently clear the 44-team at-large
-# selection threshold are treated as at-large caliber.
 automatic <- ratings |>
   filter(is_auto) |>
   arrange(predicted_rank, team) |>
@@ -1090,15 +1072,14 @@ automatic <- ratings |>
     opening_round = aq_strength_rank > 20L,
     bid_type = "Automatic",
     bid_type_rank = aq_strength_rank,
-    at_large_caliber = !opening_round &
-      selection_probability >= at_large_cutoff_probability
+    at_large_caliber = FALSE
   )
 if (nrow(automatic) != 32L) {
   stop("Matched ", nrow(automatic), " automatic qualifiers; expected 32.")
 }
 if (sum(automatic$opening_round) != 12L ||
     sum(at_large$opening_round) != 12L) {
-  stop("First Four selection failed: expected the 12 weakest AQs and 12 lowest-probability at-large selections.")
+  stop("First Four selection failed: expected the 12 weakest AQs and 12 weakest selected at-larges.")
 }
 
 field <- bind_rows(automatic, at_large) |>
@@ -1187,103 +1168,32 @@ if (nrow(play_in_teams) != 24L ||
   stop("First Four pairing failed: expected 12 games with exactly two teams each.")
 }
 
-# Build the pre-play-in group from all 32 direct at-large teams plus any
-# direct AQ that independently clears the at-large selection cutoff. Rank them
-# together by pairwise predicted rank so an elite AQ can earn a top national seed.
-direct_entries <- field |>
-  filter(!opening_round)
-if (nrow(direct_entries) != 52L) {
-  stop("Expected 52 direct-entry teams before assigning bracket slots.")
-}
-
-direct_at_large <- direct_entries |>
-  filter(bid_type == "At-Large")
-direct_automatic <- direct_entries |>
-  filter(bid_type == "Automatic")
-if (nrow(direct_at_large) != 32L || nrow(direct_automatic) != 20L) {
-  stop("Expected 32 direct at-large teams and 20 direct automatic qualifiers.")
-}
-
-aq_at_large_caliber <- direct_automatic |>
-  filter(at_large_caliber) |>
-  arrange(predicted_rank, team)
-aq_only_direct <- direct_automatic |>
-  filter(!at_large_caliber) |>
-  arrange(predicted_rank, team)
-
-top_direct_slots <- bind_rows(direct_at_large, aq_at_large_caliber) |>
-  arrange(predicted_rank, team) |>
-  transmute(
-    slot_id = team_key,
-    bid_group = if_else(bid_type == "At-Large", "At-Large", "AQ at-large-caliber"),
-    is_play_in = FALSE,
-    opening_round_game = NA_character_
-  )
-
-remaining_direct_slots <- aq_only_direct |>
-  transmute(
-    slot_id = team_key,
-    bid_group = "AQ-only",
-    is_play_in = FALSE,
-    opening_round_game = NA_character_
-  )
+# Each First Four matchup occupies one bracket slot. Its score is the
+# stronger participant's pairwise score, never the average. Rank all 64
+# direct-team and play-in slots together using that same pairwise model.
+direct_entries <- field |> filter(!opening_round)
+if (nrow(direct_entries) != 52L) stop("Expected 52 direct-entry teams.")
 
 play_in_slots <- play_in_teams |>
-  distinct(opening_round_game, pair_number) |>
+  group_by(opening_round_game, pair_number) |>
+  summarise(slot_score = max(ranking_score), .groups = "drop") |>
   mutate(
-    bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ"),
+    slot_id = opening_round_game,
     is_play_in = TRUE,
-    slot_id = opening_round_game
-  ) |>
-  select(slot_id, bid_group, is_play_in, opening_round_game, pair_number)
-
-at_large_play_in_slots <- play_in_slots |>
-  filter(bid_group == "AL") |>
-  arrange(desc(pair_number)) |>
-  select(-pair_number)
-
-aq_play_in_slots <- play_in_slots |>
-  filter(bid_group == "AQ") |>
-  arrange(desc(pair_number)) |>
-  select(-pair_number)
-
+    bid_group = if_else(startsWith(opening_round_game, "AL-"), "AL", "AQ")
+  )
+direct_slots <- direct_entries |>
+  transmute(slot_id = team_key, slot_score = ranking_score,
+            is_play_in = FALSE, opening_round_game = NA_character_,
+            bid_group = bid_type)
 bracket_slots <- bind_rows(
-  top_direct_slots,
-  at_large_play_in_slots,
-  remaining_direct_slots,
-  aq_play_in_slots
+  direct_slots,
+  play_in_slots |> transmute(slot_id, slot_score, is_play_in,
+                             opening_round_game, bid_group)
 ) |>
+  arrange(desc(slot_score), slot_id) |>
   mutate(
     overall_seed = row_number(),
-    regional_seed = ceiling(overall_seed / 4L)
-  )
-
-if (sum(top_direct_slots$bid_group == "At-Large") != 32L ||
-    nrow(top_direct_slots) != 32L + nrow(aq_at_large_caliber) ||
-    nrow(at_large_play_in_slots) != 6L ||
-    nrow(remaining_direct_slots) != nrow(aq_only_direct) ||
-    nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
-    nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: direct at-large teams and at-large-caliber AQs must precede the 6 AL play-in slots, followed by AQ-only teams and 6 AQ play-in slots.")
-}
-
-if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
-    any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 5:6)] != 15L)) {
-  stop("AQ First Four seed-line assignment failed: AQ games 1-4 must be 16-seed games and AQ games 5-6 must be 15-seed games.")
-}
-
-if (nrow(bracket_slots) != 64L ||
-    dplyr::n_distinct(bracket_slots$slot_id) != 64L ||
-    sum(!bracket_slots$is_play_in) != 52L ||
-    sum(bracket_slots$is_play_in) != 12L) {
-  stop("Bracket slot construction failed: expected 52 direct entries and 12 play-in slots.")
-}
-
-# The bracket is displayed as a national seed-line board, not four regions.
-# Keep the 64 slot numbers and 16 seed lines; no regional preferences or
-# regional conference-matchup constraints are needed.
-bracket_slots <- bracket_slots |>
-  mutate(
     regional_seed = ceiling(overall_seed / 4L),
     region = NA_character_,
     opening_round_game_number = if_else(
@@ -1292,32 +1202,14 @@ bracket_slots <- bracket_slots |>
         if_else(startsWith(opening_round_game, "AL-"), 6L, 0L),
       NA_integer_
     ),
-    opening_round_slot = if_else(
-      is_play_in,
-      paste0("Play-In for ", regional_seed, "-seed"),
-      NA_character_
-    )
+    opening_round_slot = if_else(is_play_in,
+      paste0("Play-In for ", regional_seed, "-seed"), NA_character_)
   )
-
-if (sum(top_direct_slots$bid_group == "At-Large") != 32L ||
-    nrow(top_direct_slots) != 32L + nrow(aq_at_large_caliber) ||
-    nrow(at_large_play_in_slots) != 6L ||
-    nrow(remaining_direct_slots) != nrow(aq_only_direct) ||
-    nrow(top_direct_slots) + nrow(remaining_direct_slots) != 52L ||
-    nrow(aq_play_in_slots) != 6L) {
-  stop("Bid hierarchy failed: direct at-large teams and at-large-caliber AQs must precede the 6 AL play-in slots, followed by AQ-only teams and 6 AQ play-in slots.")
-}
-
-if (any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 1:4)] != 16L) ||
-    any(bracket_slots$regional_seed[bracket_slots$opening_round_game %in% paste0("AQ-", 5:6)] != 15L)) {
-  stop("AQ First Four seed-line assignment failed: AQ games 1-4 must be 16-seed games and AQ games 5-6 must be 15-seed games.")
-}
-
 if (nrow(bracket_slots) != 64L ||
     dplyr::n_distinct(bracket_slots$slot_id) != 64L ||
     sum(!bracket_slots$is_play_in) != 52L ||
     sum(bracket_slots$is_play_in) != 12L) {
-  stop("Bracket slot construction failed: expected 52 direct entries and 12 play-in slots.")
+  stop("Pairwise bracket construction failed: expected 52 direct teams and 12 First Four slots.")
 }
 
 direct_placement <- bracket_slots |>
@@ -1454,7 +1346,7 @@ bubble <- ratings |>
     by = "team_key"
   ) |>
   mutate(logo = espn_logo, team_logo = espn_logo) |>
-  arrange(desc(selection_probability)) |>
+  arrange(desc(ranking_score)) |>
   slice_head(n = 8) |>
   mutate(status = if_else(row_number() <= 4L, "First Four Out", "Next Four Out")) |>
   transmute(
@@ -1478,7 +1370,6 @@ if (nrow(bubble) != 8L || any(bubble$team %in% field$team)) {
 rank_predictors <- c(
   "NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK"
 )
-selection_coefs <- model_coefficients(models$selection_model)
 seed_coefs <- model_coefficients(models$seed_model)
 model_effect_features <- unique(c(feature_columns, seed_feature_columns))
 model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
@@ -1500,8 +1391,8 @@ model_effects <- bind_rows(lapply(model_effect_features, function(feature) {
   tibble(
     feature = feature,
     improvement_unit = unit_label,
-    selection_beta_per_sd = selection_beta,
-    selection_odds_ratio_per_improvement = if (is.finite(selection_beta)) exp(selection_beta * scaled_change) else NA_real_,
+    selection_beta_per_sd = NA_real_,
+    selection_odds_ratio_per_improvement = NA_real_,
     seed_beta_per_sd = seed_beta,
     seed_change_per_improvement = NA_real_
   )
@@ -1525,9 +1416,8 @@ jsonlite::write_json(
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
     seed_feature_columns = seed_feature_columns,
-    selection_model_type = models$selection_model_type,
+    selection_method = "Pairwise ranking score; same model used for selection and seeding.",
     seed_model_type = models$seed_model_type,
-    selection_lambda = models$selection_lambda,
     seed_lambda = models$seed_lambda,
     model_effects = model_effects,
     field_size = nrow(field),
@@ -1542,7 +1432,7 @@ jsonlite::write_json(
 
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
-message("Production models: ridge logistic (lambda 0.1) + ridge linear (lambda 10)")
+message("Production model: pairwise logistic ranking; same score controls at-large selection and seeding.")
 message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
         if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
 message("Raw PEARatings Team Sheets: ", pear_source_file)
