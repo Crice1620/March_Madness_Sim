@@ -86,8 +86,8 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       has_logo <- !is.na(r$logo) && nzchar(r$logo)
       is_aq <- identical(as.character(r$bid_type), "Automatic")
       is_playin <- isTRUE(r$opening_round)
-      rank_value <- if ("predicted_rank" %in% names(r) && is.finite(suppressWarnings(as.numeric(r$predicted_rank)))) {
-        paste0("MODEL #", as.integer(round(as.numeric(r$predicted_rank))))
+      rank_value <- if ("overall_seed" %in% names(r) && is.finite(suppressWarnings(as.numeric(r$overall_seed)))) {
+        paste0("SEED #", as.integer(round(as.numeric(r$overall_seed))))
       } else ""
       div(class = "bk-team",
         if (has_logo) tags$img(class = "bk-logo", src = r$logo),
