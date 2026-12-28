@@ -102,7 +102,8 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       t <- need_data()$teams
       validate(need(all(c("overall_seed", "regional_seed", "team") %in% names(t)),
                     "Seed-line fields are missing. Rerun the daily bracketology script."))
-      t <- t[order(t$overall_seed, !is.na(t$opening_round_game), t$opening_round_game, t$team, na.last = TRUE), ]
+      # Show direct entries first and First Four participants at the bottom of each seed line.
+      t <- t[order(t$overall_seed, t$opening_round, t$opening_round_game, t$team, na.last = TRUE), ]
       div(class = "bk-board",
         lapply(seq(1L, 16L, by = 4L), function(first_seed) {
           seed_group <- first_seed:min(first_seed + 3L, 16L)
