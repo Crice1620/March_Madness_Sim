@@ -13,18 +13,18 @@ bracketology_ui <- function(id, title = "Bracketology") {
       .bk-status{font-size:12px;color:#68717d;margin:2px 0 12px}
       .bk-board{display:grid;grid-template-columns:repeat(4,minmax(230px,1fr));gap:8px;align-items:start}
       .bk-column{min-width:0}
-      .bk-seedline{display:grid;grid-template-columns:38px minmax(0,1fr);border:1px solid #737b86;margin-bottom:2px;background:#fff;min-height:104px;height:auto}
-      .bk-seednum{display:flex;align-items:center;justify-content:center;background:#e9edf3;border-right:1px solid #737b86;font-size:25px;font-weight:800;color:#18212d}
+      .bk-seedline{display:grid;grid-template-columns:32px minmax(0,1fr);border:1px solid #737b86;margin-bottom:2px;background:#fff;min-height:0;height:auto}
+      .bk-seednum{display:flex;align-items:center;justify-content:center;background:#e9edf3;border-right:1px solid #737b86;font-size:21px;font-weight:800;color:#18212d}
       .bk-teams{min-width:0}
-      .bk-team{display:flex;align-items:center;gap:6px;min-height:29px;padding:3px 6px;border-bottom:1px solid #edf0f3;font-size:14px;font-weight:700;line-height:1.15}
+      .bk-team{display:flex;align-items:center;gap:5px;min-height:24px;padding:2px 5px;border-bottom:1px solid #edf0f3;font-size:12px;font-weight:700;line-height:1.1}
       .bk-team:nth-child(even){background:#f4f6f9}
       .bk-team:last-child{border-bottom:0}
-      .bk-logo{width:26px;height:26px;object-fit:contain;flex:0 0 26px}
+      .bk-logo{width:22px;height:22px;object-fit:contain;flex:0 0 22px}
       .bk-teamname{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .bk-trophy{font-size:14px;flex:0 0 auto}
+      .bk-trophy{font-size:13px;flex:0 0 auto}
       .bk-playin{font-size:9px;color:#737b86;font-weight:800;white-space:nowrap}
-      .bk-rank{font-size:11px;color:#737b86;font-weight:750;min-width:40px;text-align:right}
-      .bk-bottom{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+      .bk-rank{font-size:10px;color:#737b86;font-weight:750;min-width:43px;text-align:right}
+      .bk-bottom{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
       .bk-panel{border:1px solid #9aa1aa;background:#fff;padding:7px 9px;min-width:0}
       .bk-panel h4{font-size:13px;font-weight:800;text-align:center;margin:0 0 5px}
       .bk-bubble-row{display:flex;align-items:center;gap:5px;padding:3px 0;border-bottom:1px solid #edf0f3;font-size:12px}
@@ -103,7 +103,9 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       validate(need(all(c("overall_seed", "regional_seed", "team") %in% names(t)),
                     "Seed-line fields are missing. Rerun the daily bracketology script."))
       # Show direct entries first and First Four participants at the bottom of each seed line.
-      t <- t[order(t$overall_seed, t$opening_round, t$opening_round_game, t$team, na.last = TRUE), ]
+      # Sort within each displayed seed line: direct teams first, play-in teams last.
+      t <- t[order(t$regional_seed, !is.na(t$opening_round_game),
+                   t$overall_seed, t$team, na.last = TRUE), ]
       div(class = "bk-board",
         lapply(seq(1L, 16L, by = 4L), function(first_seed) {
           seed_group <- first_seed:min(first_seed + 3L, 16L)
@@ -145,8 +147,8 @@ bracketology_server <- function(id, base_url = BRACKET_BASE) {
       ffo <- b[b$status == "First Four Out", , drop = FALSE]
       nfo <- b[b$status == "Next Four Out", , drop = FALSE]
       div(class = "bk-bottom",
-        bubble_panel("FIRST FOUR OUT", ffo),
-        bubble_panel("NEXT FOUR OUT", nfo)
+        div(style = "grid-column:1", bubble_panel("FIRST FOUR OUT", ffo)),
+        div(style = "grid-column:2", bubble_panel("NEXT FOUR OUT", nfo))
       )
     })
   })
