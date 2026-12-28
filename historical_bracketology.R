@@ -1400,25 +1400,18 @@ final_seed_model <- fit_pairwise_rank_model(
 )
 
 models <- list(
-  selection_model = final_selection_model,
   seed_model = final_seed_model,
-  baseline_selection_model = baseline_selection_model,
-  baseline_seed_model = baseline_seed_model,
-  selection_model_type = "ridge_logistic",
   seed_model_type = "pairwise_logistic_rank",
-  selection_lambda = 0.1,
   seed_lambda = selected_pairwise_lambda,
   feature_columns = feature_columns,
   seed_feature_columns = seed_feature_columns,
   scaler = final_scaler,
   historical_years = years,
-  selection_training_rows = nrow(final_selection_training),
-  selection_excluded_aq_rows = sum(historical_scaled$bid_type == "Automatic"),
   seed_training_rows = nrow(final_seed_training),
   seed_training_pairs = final_seed_model$training_pairs,
   pairwise_rank_loso = pairwise_rank_summary,
   q1a_included = TRUE,
-  source_version = "Historical PEARatings/Torvik team sheets (ratings, WAB, and quadrant records)"
+  source_version = "Pairwise-only selection and seeding; PEARatings/Torvik metrics"
 )
 
 saveRDS(models, file.path(model_dir, "bracketology_models_new_sources.rds"))
@@ -1477,8 +1470,7 @@ meta <- list(
   ridge_lambdas = ridge_lambdas,
   ridge_selection_metrics = ridge_selection_summary,
   ridge_seed_metrics = ridge_seed_summary,
-  production_selection_model = "ridge_logistic_lambda_0.1",
-  production_seed_model = paste0("pairwise_logistic_rank_lambda_", selected_pairwise_lambda),
+  production_model = paste0("pairwise_logistic_rank_lambda_", selected_pairwise_lambda),
   pairwise_rank_metrics = pairwise_rank_summary
 )
 jsonlite::write_json(
@@ -1500,9 +1492,9 @@ message("Ridge seed LOSO comparison:")
 print(ridge_seed_summary)
 message("Pairwise ranking LOSO comparison:")
 print(pairwise_rank_summary)
-message("Production models: ridge logistic (lambda 0.1) + pairwise logistic ranking (lambda ", selected_pairwise_lambda, ").")
-message("Unregularized baseline models are retained in the RDS for diagnostics.")
+message("Production model: pairwise logistic ranking (lambda ", selected_pairwise_lambda, ") controls both at-large selection and seeding.")
+message("No separate at-large selection model is deployed.")
 message("Models saved: ", file.path(model_dir, "bracketology_models_new_sources.rds"))
 message("Individual rating metrics, WAB, and quadrant records are model predictors; Resume_Avg and Quality_Avg are excluded.")
-message("At-large selection training excludes historical automatic qualifiers; pairwise seed ranking retains all selected teams and compares teams within the same season.")
+message("The pairwise model scores all teams for both selection and seeding.")
 message("============================================================")
