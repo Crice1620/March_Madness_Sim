@@ -1,28 +1,28 @@
 {
   "season": "2026-27",
   "season_year": 2027,
-  "updated_at": "2026-12-27 03:11:00 EST",
-  "snapshot_date": "2026-12-27",
-  "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-27.csv",
-  "raw_pearatings_file": "data/bracketology/daily/2027/raw/pearatings_team_sheets_source_2026-12-27.html",
-  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-27.json",
+  "updated_at": "2026-12-28 11:43:28 EST",
+  "snapshot_date": "2026-12-28",
+  "snapshot_file": "data/bracketology/daily/2027/resume_2026-12-28.csv",
+  "raw_pearatings_file": "data/bracketology/daily/2027/raw/pearatings_team_sheets_source_2026-12-28.html",
+  "raw_espn_standings_file": "data/bracketology/daily/2027/raw/espn_standings_2026-12-28.json",
   "source": "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
   "automatic_qualifier_status": "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
   "automatic_qualifier_method": "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
-  "model_trained_at": "2026-12-27 08:08:41 UTC",
+  "model_trained_at": "2026-12-28 16:42:51 UTC",
   "feature_columns": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
-  "seed_feature_columns": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1A_pct", "Q1_wins", "Q1_losses", "Q1_pct", "Q2_wins", "Q2_losses", "Q2_pct", "Q3_wins", "Q3_losses", "Q3_pct", "Q4_wins", "Q4_losses", "Q4_pct"],
+  "seed_feature_columns": ["NET", "KPI", "SOR", "WAB", "BPI", "KP", "Q1A_wins", "Q1A_losses", "Q1_wins", "Q1_losses", "Q2_wins", "Q2_losses", "Q3_wins", "Q3_losses", "Q4_wins", "Q4_losses"],
   "selection_model_type": "ridge_logistic",
   "seed_model_type": "pairwise_logistic_rank",
   "selection_lambda": 0.1,
-  "seed_lambda": 0.01,
+  "seed_lambda": 1,
   "model_effects": [
     {
       "feature": "NET",
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -1.5703,
       "selection_odds_ratio_per_improvement": 1.0153,
-      "seed_beta_per_sd": -2.1196,
+      "seed_beta_per_sd": -1.7224,
       "seed_change_per_improvement": null
     },
     {
@@ -30,7 +30,7 @@
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -3.8119,
       "selection_odds_ratio_per_improvement": 1.0374,
-      "seed_beta_per_sd": -5.3552,
+      "seed_beta_per_sd": -4.5001,
       "seed_change_per_improvement": null
     },
     {
@@ -38,7 +38,7 @@
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -6.8435,
       "selection_odds_ratio_per_improvement": 1.0682,
-      "seed_beta_per_sd": -9.4183,
+      "seed_beta_per_sd": -7.681,
       "seed_change_per_improvement": null
     },
     {
@@ -46,7 +46,7 @@
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -0.0381,
       "selection_odds_ratio_per_improvement": 1.0007,
-      "seed_beta_per_sd": 0.4367,
+      "seed_beta_per_sd": 0.5812,
       "seed_change_per_improvement": null
     },
     {
@@ -54,7 +54,7 @@
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -1.6607,
       "selection_odds_ratio_per_improvement": 1.0161,
-      "seed_beta_per_sd": -4.485,
+      "seed_beta_per_sd": -4.1164,
       "seed_change_per_improvement": null
     },
     {
@@ -62,7 +62,7 @@
       "improvement_unit": "1 rank place better",
       "selection_beta_per_sd": -2.0678,
       "selection_odds_ratio_per_improvement": 1.0201,
-      "seed_beta_per_sd": -4.8296,
+      "seed_beta_per_sd": -4.5903,
       "seed_change_per_improvement": null
     },
     {
@@ -70,7 +70,7 @@
       "improvement_unit": "1 additional win",
       "selection_beta_per_sd": 0.2481,
       "selection_odds_ratio_per_improvement": 1.2149,
-      "seed_beta_per_sd": 0.3395,
+      "seed_beta_per_sd": 0.5116,
       "seed_change_per_improvement": null
     },
     {
@@ -78,7 +78,7 @@
       "improvement_unit": "1 fewer loss",
       "selection_beta_per_sd": 0.2967,
       "selection_odds_ratio_per_improvement": 0.8784,
-      "seed_beta_per_sd": 0.3135,
+      "seed_beta_per_sd": 0.1368,
       "seed_change_per_improvement": null
     },
     {
@@ -86,7 +86,7 @@
       "improvement_unit": "1 percentage point higher",
       "selection_beta_per_sd": 0.0146,
       "selection_odds_ratio_per_improvement": 1.0008,
-      "seed_beta_per_sd": 0.2953,
+      "seed_beta_per_sd": null,
       "seed_change_per_improvement": null
     },
     {
@@ -94,7 +94,7 @@
       "improvement_unit": "1 additional win",
       "selection_beta_per_sd": 2.6419,
       "selection_odds_ratio_per_improvement": 3.0716,
-      "seed_beta_per_sd": 0.3133,
+      "seed_beta_per_sd": 0.8138,
       "seed_change_per_improvement": null
     },
     {
@@ -102,7 +102,7 @@
       "improvement_unit": "1 fewer loss",
       "selection_beta_per_sd": -2.0983,
       "selection_odds_ratio_per_improvement": 1.9415,
-      "seed_beta_per_sd": -0.4361,
+      "seed_beta_per_sd": -0.8229,
       "seed_change_per_improvement": null
     },
     {
@@ -110,7 +110,7 @@
       "improvement_unit": "1 percentage point higher",
       "selection_beta_per_sd": -0.149,
       "selection_odds_ratio_per_improvement": 0.9931,
-      "seed_beta_per_sd": 0.7692,
+      "seed_beta_per_sd": null,
       "seed_change_per_improvement": null
     },
     {
@@ -118,7 +118,7 @@
       "improvement_unit": "1 additional win",
       "selection_beta_per_sd": 1.7355,
       "selection_odds_ratio_per_improvement": 2.1764,
-      "seed_beta_per_sd": 0.2562,
+      "seed_beta_per_sd": 0.4553,
       "seed_change_per_improvement": null
     },
     {
@@ -126,7 +126,7 @@
       "improvement_unit": "1 fewer loss",
       "selection_beta_per_sd": -2.2378,
       "selection_odds_ratio_per_improvement": 3.1313,
-      "seed_beta_per_sd": -0.0476,
+      "seed_beta_per_sd": -0.3846,
       "seed_change_per_improvement": null
     },
     {
@@ -134,7 +134,7 @@
       "improvement_unit": "1 percentage point higher",
       "selection_beta_per_sd": -1.8781,
       "selection_odds_ratio_per_improvement": 0.9426,
-      "seed_beta_per_sd": 0.529,
+      "seed_beta_per_sd": null,
       "seed_change_per_improvement": null
     },
     {
@@ -142,7 +142,7 @@
       "improvement_unit": "1 additional win",
       "selection_beta_per_sd": 0.4119,
       "selection_odds_ratio_per_improvement": 1.161,
-      "seed_beta_per_sd": -0.3057,
+      "seed_beta_per_sd": -0.1381,
       "seed_change_per_improvement": null
     },
     {
@@ -150,7 +150,7 @@
       "improvement_unit": "1 fewer loss",
       "selection_beta_per_sd": -1.8408,
       "selection_odds_ratio_per_improvement": 1.898,
-      "seed_beta_per_sd": -0.067,
+      "seed_beta_per_sd": -0.2149,
       "seed_change_per_improvement": null
     },
     {
@@ -158,7 +158,7 @@
       "improvement_unit": "1 percentage point higher",
       "selection_beta_per_sd": 0.4874,
       "selection_odds_ratio_per_improvement": 1.0154,
-      "seed_beta_per_sd": 0.1769,
+      "seed_beta_per_sd": null,
       "seed_change_per_improvement": null
     },
     {
@@ -166,7 +166,7 @@
       "improvement_unit": "1 additional win",
       "selection_beta_per_sd": -0.0319,
       "selection_odds_ratio_per_improvement": 0.9921,
-      "seed_beta_per_sd": -0.1845,
+      "seed_beta_per_sd": -0.0704,
       "seed_change_per_improvement": null
     },
     {
@@ -174,7 +174,7 @@
       "improvement_unit": "1 fewer loss",
       "selection_beta_per_sd": -1.9884,
       "selection_odds_ratio_per_improvement": 1.6008,
-      "seed_beta_per_sd": -1.3251,
+      "seed_beta_per_sd": -1.8857,
       "seed_change_per_improvement": null
     },
     {
@@ -182,7 +182,7 @@
       "improvement_unit": "1 percentage point higher",
       "selection_beta_per_sd": 0.1245,
       "selection_odds_ratio_per_improvement": 1.0052,
-      "seed_beta_per_sd": 0.2393,
+      "seed_beta_per_sd": null,
       "seed_change_per_improvement": null
     }
   ],
