@@ -862,7 +862,10 @@ feature_columns <- c(
   "Q3_wins", "Q3_losses", "Q3_pct",
   "Q4_wins", "Q4_losses", "Q4_pct"
 )
-seed_feature_columns <- feature_columns
+seed_feature_columns <- setdiff(
+  feature_columns,
+  c("Q1A_pct", "Q1_pct", "Q2_pct", "Q3_pct", "Q4_pct")
+)
 
 # Convert raw metrics to within-season D-I ranks. Rank 1 is always best.
 # Ties receive their average rank; missing values remain missing.
