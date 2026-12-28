@@ -1411,7 +1411,7 @@ field <- field |>
   transmute(
     team, overall_seed, regional_seed, region, bid_type, at_large_caliber, opening_round,
     opening_round_game, opening_round_game_number, opening_round_slot,
-    bid_type_rank, selection_probability, predicted_rank, predicted_seed,
+    bid_type_rank, selection_probability, ranking_score, predicted_rank, predicted_seed,
     aq_status = ifelse(
       bid_type == "Automatic" & team_key %in% aq_overrides$team_key,
       ifelse(at_large_caliber,
