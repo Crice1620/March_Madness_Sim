@@ -1375,26 +1375,9 @@ write_csv(bind_rows(pairwise_rank_predictions),
 final_scaler <- fit_scaler(historical, feature_columns)
 historical_scaled <- apply_scaler(historical, final_scaler)
 
-final_selection_training <- historical_scaled |>
-  filter(!is.na(at_large_selected))
 final_seed_training <- historical_scaled |>
   filter(selected == 1L, !is.na(seed))
 
-# Preserve the unregularized fits for diagnostics, but deploy the ridge models
-# selected by leave-one-season-out validation.
-baseline_selection_model <- glm(
-  stats::reformulate(feature_columns, response = "at_large_selected"),
-  data = final_selection_training,
-  family = binomial()
-)
-baseline_seed_model <- lm(
-  stats::reformulate(seed_feature_columns, response = "seed"),
-  data = final_seed_training
-)
-
-final_selection_model <- fit_ridge_logistic(
-  final_selection_training, feature_columns, "at_large_selected", lambda = 0.1
-)
 final_seed_model <- fit_pairwise_rank_model(
   final_seed_training, seed_feature_columns, lambda = selected_pairwise_lambda
 )
@@ -1449,18 +1432,12 @@ meta <- list(
   predictors = feature_columns,
   seed_predictors = seed_feature_columns,
   q1a_included = TRUE,
-  selection_model = paste(
-    "Ridge logistic regression (lambda=0.1) predicting actual at-large selection;",
-    "historical AQ teams excluded from both positive and negative training labels;",
-    "lambda selected from leave-one-season-out comparisons"
-  ),
+  selection_model = "Not used; the pairwise seeding model is the sole production model for both selection and seeding.",
   seed_model = paste(
     "Pairwise logistic ranking model trained on within-season selected-team comparisons;",
     "same-seed pairs excluded; both comparison directions included;",
     "lambda selected by leave-one-season-out pairwise accuracy, then seed MAE"
   ),
-  baseline_selection_model = "Unregularized logistic regression retained for diagnostics",
-  baseline_seed_model = "Unregularized linear regression retained for diagnostics",
   selection_source = "PEARatings Selection Sunday Team Sheets",
   game_data_source = "Not used; predictors are sourced from PEARatings Team Sheets",
   label_source = "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
