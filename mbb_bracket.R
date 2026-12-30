@@ -411,20 +411,28 @@ quad_values <- lapply(seq_along(quad_sections), function(section_index) {
     stop("Torvik columns_now.json section ", section_index,
          " is not a team-keyed list.")
   }
+
+  # Torvik omits teams with a 0-0 record from a quadrant section.
+  # An absent team therefore has zero wins/losses for that section.
   matched <- match(net$Team, section_names)
-  if (anyNA(matched)) {
-    missing_teams <- net$Team[is.na(matched)]
-    stop(
-      "Torvik quadrant section ", section_index, " is missing ",
-      length(missing_teams), " Team Sheets teams. Examples: ",
-      paste(head(missing_teams, 20), collapse = "; "),
-      ". Refusing to fill missing quadrant records with zero."
-    )
-  }
-  values <- suppressWarnings(as.numeric(unlist(section[matched], use.names = FALSE)))
-  if (length(values) != nrow(net) || anyNA(values)) {
+  values <- vapply(seq_along(net$Team), function(i) {
+    if (is.na(matched[[i]])) {
+      return(0)
+    }
+    value <- suppressWarnings(as.numeric(
+      unlist(section[matched[[i]]], use.names = FALSE)
+    ))
+    if (length(value) != 1L || is.na(value) || !is.finite(value)) {
+      stop("Torvik quadrant section ", section_index,
+           " has an invalid value for ", net$Team[[i]], ".")
+    }
+    value
+  }, numeric(1))
+
+  if (length(values) != nrow(net) || anyNA(values) ||
+      any(!is.finite(values)) || any(values < 0)) {
     stop("Torvik quadrant section ", section_index,
-         " contains missing or non-numeric values.")
+         " contains invalid win/loss values.")
   }
   values
 })
