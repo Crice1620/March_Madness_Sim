@@ -1,5 +1,5 @@
 source("mbb_model_lib.R")
-# Daily NCAA bracketology using the same PEARatings Team Sheets features as historical training.
+# Daily NCAA bracketology using the same Bart Torvik Team Sheets features as historical training.
 # ESPN is used only for conference membership, standings, and team-logo lookup.
 
 options(stringsAsFactors = FALSE)
@@ -221,7 +221,7 @@ team_key <- function(x) {
     "liu brooklyn" = "liu",
     "long island" = "liu",
     "liu brooklyn campus" = "liu",
-    # PEARatings abbreviations / legacy names versus Wikipedia's formal
+    # Bart Torvik abbreviations / legacy names versus Wikipedia's formal
     # current or historical program names.
     "usc" = "southern california",
     "southern miss" = "southern mississippi",
@@ -324,96 +324,140 @@ download_cached <- function(url, path, label, min_bytes = 100L) {
   invisible(path)
 }
 
-# PEARatings is the daily committee-facing Team Sheets source.
-# Preserve the untouched page and use the exact published column alignment.
-pear_url <- "https://pearatings.com/mbb/d1/team-sheets"
-pear_raw_dir <- file.path(daily_year_dir, "raw")
-dir.create(pear_raw_dir, recursive = TRUE, showWarnings = FALSE)
-pear_source_file <- file.path(
-  pear_raw_dir, paste0("pearatings_team_sheets_source_", date_tag, ".html")
+# Bart Torvik JSON is the daily ratings and quadrant source.
+# Keep the raw JSON snapshots so parser fixes and reruns do not refetch the same date.
+torvik_raw_dir <- file.path(daily_year_dir, "raw")
+dir.create(torvik_raw_dir, recursive = TRUE, showWarnings = FALSE)
+
+torvik_teamsheets_url <- "https://barttorvik.com/teamsheets.json"
+torvik_columns_url <- "https://barttorvik.com/columns_now.json"
+torvik_teamsheets_file <- file.path(
+  torvik_raw_dir, paste0("torvik_teamsheets_source_", date_tag, ".json")
 )
-pearatings_snapshot_date <- today_et
-force_pear_refresh <- tolower(Sys.getenv("PEARATINGS_FORCE_REFRESH", unset = "0")) %in%
+torvik_columns_file <- file.path(
+  torvik_raw_dir, paste0("torvik_columns_now_source_", date_tag, ".json")
+)
+torvik_snapshot_date <- today_et
+force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0")) %in%
   c("1", "true", "yes")
-pear_fetch_failed <- FALSE
 
-if (force_pear_refresh || !file.exists(pear_source_file)) {
-  message("Downloading PEARatings Team Sheets",
-          if (force_pear_refresh) " (forced refresh)..." else "...")
-  pear_fetch <- tryCatch({
-    response <- httr2::request(pear_url) |>
-      httr2::req_user_agent(
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-      ) |>
-      httr2::req_headers(
-        Accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language" = "en-US,en;q=0.9",
-        "Cache-Control" = "no-cache"
-      ) |>
-      httr2::req_timeout(120) |>
-      httr2::req_retry(max_tries = 3) |>
-      httr2::req_perform()
-    httr2::resp_check_status(response)
-    bytes <- httr2::resp_body_raw(response)
-    if (length(bytes) < 10000L) {
-      stop("PEARatings HTML response was unexpectedly small (", length(bytes), " bytes).")
-    }
-    temp_file <- paste0(pear_source_file, ".tmp")
-    writeBin(bytes, temp_file)
-    if (file.exists(pear_source_file)) unlink(pear_source_file)
-    if (!file.rename(temp_file, pear_source_file)) {
-      if (file.exists(temp_file)) unlink(temp_file)
-      stop("Could not save PEARatings source HTML.")
-    }
-    TRUE
-  }, error = function(e) {
-    message("PEARatings retrieval failed: ", conditionMessage(e))
-    FALSE
-  })
-  pear_fetch_failed <- !isTRUE(pear_fetch)
-} else {
-  message("Using today's cached PEARatings source HTML: ", pear_source_file)
-}
-
-if (pear_fetch_failed || !file.exists(pear_source_file)) {
-  prior_sources <- list.files(
-    pear_raw_dir,
-    pattern = "^pearatings_team_sheets_source_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.html$",
-    full.names = TRUE
-  )
-  prior_sources <- prior_sources[prior_sources != pear_source_file]
-  prior_sources <- prior_sources[order(basename(prior_sources), decreasing = TRUE)]
-  selected_source <- NULL
-  selected_date <- NULL
-  for (candidate in prior_sources) {
-    candidate_date <- as.Date(sub(
-      "^pearatings_team_sheets_source_([0-9]{4}-[0-9]{2}-[0-9]{2})\\.html$",
-      "\\1", basename(candidate)
-    ))
-    candidate_data <- tryCatch(
-      read_pearatings_teamsheets(candidate, season_year, candidate_date),
-      error = function(e) NULL
-    )
-    if (!is.null(candidate_data)) {
-      selected_source <- candidate
-      selected_date <- candidate_date
-      break
-    }
-  }
-  if (is.null(selected_source)) {
-    stop("PEARatings retrieval failed and no prior validated PEARatings snapshot exists.")
-  }
-  pear_source_file <- selected_source
-  pearatings_snapshot_date <- selected_date
-  message("Using last validated PEARatings snapshot from ",
-          format(pearatings_snapshot_date, "%Y-%m-%d"))
-}
-
-net <- read_pearatings_teamsheets(
-  pear_source_file, season_year, pearatings_snapshot_date
+download_cached(
+  torvik_teamsheets_url, torvik_teamsheets_file,
+  "Bart Torvik Team Sheets JSON", 1000L
 )
-message("Parsed and validated ", nrow(net), " PEARatings teams from ",
-        format(pearatings_snapshot_date, "%Y-%m-%d"))
+download_cached(
+  torvik_columns_url, torvik_columns_file,
+  "Bart Torvik quadrant JSON", 1000L
+)
+
+teamsheets_json <- jsonlite::fromJSON(
+  torvik_teamsheets_file, simplifyVector = FALSE
+)
+columns_now_json <- jsonlite::fromJSON(
+  torvik_columns_file, simplifyVector = FALSE
+)
+
+# teamsheets.json has a single outer wrapper containing the individual team
+# records. Each record is: team, NET, KPI, SOR, Resume_AVG, BPI, KP, TRK,
+# Quality_AVG, WAB. The source WAB is a positive ordinal rank, so negate it
+# to match the historical model's convention.
+if (!is.list(teamsheets_json) || length(teamsheets_json) < 1L ||
+    !is.list(teamsheets_json[[1]]) || length(teamsheets_json[[1]]) < 300L) {
+  stop("Bart Torvik teamsheets.json has an unexpected outer structure.")
+}
+team_records <- teamsheets_json[[1]]
+rating_rows <- lapply(seq_along(team_records), function(i) {
+  values <- unlist(team_records[[i]], use.names = FALSE)
+  if (length(values) != 10L) {
+    stop("Torvik Team Sheets record ", i, " has ", length(values),
+         " fields; expected 10.")
+  }
+  tibble::tibble(
+    Team = as.character(values[[1]]),
+    NET = suppressWarnings(as.numeric(values[[2]])),
+    KPI = suppressWarnings(as.numeric(values[[3]])),
+    SOR = suppressWarnings(as.numeric(values[[4]])),
+    Resume_Avg = suppressWarnings(as.numeric(values[[5]])),
+    BPI = suppressWarnings(as.numeric(values[[6]])),
+    KP = suppressWarnings(as.numeric(values[[7]])),
+    TRK = suppressWarnings(as.numeric(values[[8]])),
+    Quality_Avg = suppressWarnings(as.numeric(values[[9]])),
+    WAB = -suppressWarnings(as.numeric(values[[10]]))
+  )
+})
+net <- dplyr::bind_rows(rating_rows)
+
+if (nrow(net) < 300L || nrow(net) > 400L ||
+    anyNA(net$Team) || any(!nzchar(net$Team)) ||
+    anyDuplicated(net$Team) || anyDuplicated(net$NET) ||
+    anyNA(net[, c("NET", "KPI", "SOR", "WAB", "BPI", "KP", "TRK")])) {
+  stop(
+    "Bart Torvik Team Sheets validation failed: rows=", nrow(net),
+    ", duplicate teams=", anyDuplicated(net$Team),
+    ", duplicate NET ranks=", anyDuplicated(net$NET), "."
+  )
+}
+
+# columns_now.json sections 1-8 are team-keyed numeric lists in this order:
+# Q1 wins, Q1 losses, Q2 wins, Q2 losses, Q3 wins, Q3 losses, Q4 wins, Q4 losses.
+if (!is.list(columns_now_json) || length(columns_now_json) < 8L) {
+  stop("Bart Torvik columns_now.json has fewer than eight expected sections.")
+}
+quad_sections <- columns_now_json[seq_len(8L)]
+quad_names <- names(net$Team)
+quad_values <- lapply(seq_along(quad_sections), function(section_index) {
+  section <- quad_sections[[section_index]]
+  section_names <- names(section)
+  if (is.null(section_names) || !length(section_names)) {
+    stop("Torvik columns_now.json section ", section_index,
+         " is not a team-keyed list.")
+  }
+  matched <- match(net$Team, section_names)
+  if (anyNA(matched)) {
+    missing_teams <- net$Team[is.na(matched)]
+    stop(
+      "Torvik quadrant section ", section_index, " is missing ",
+      length(missing_teams), " Team Sheets teams. Examples: ",
+      paste(head(missing_teams, 20), collapse = "; "),
+      ". Refusing to fill missing quadrant records with zero."
+    )
+  }
+  values <- suppressWarnings(as.numeric(unlist(section[matched], use.names = FALSE)))
+  if (length(values) != nrow(net) || anyNA(values)) {
+    stop("Torvik quadrant section ", section_index,
+         " contains missing or non-numeric values.")
+  }
+  values
+})
+
+net$Q1_wins <- quad_values[[1]]
+net$Q1_losses <- quad_values[[2]]
+net$Q2_wins <- quad_values[[3]]
+net$Q2_losses <- quad_values[[4]]
+net$Q3_wins <- quad_values[[5]]
+net$Q3_losses <- quad_values[[6]]
+net$Q4_wins <- quad_values[[7]]
+net$Q4_losses <- quad_values[[8]]
+for (q in 1:4) {
+  wins <- net[[paste0("Q", q, "_wins")]]
+  losses <- net[[paste0("Q", q, "_losses")]]
+  net[[paste0("Q", q, "_pct")]] <- ifelse(
+    wins + losses > 0, wins / (wins + losses), 0
+  )
+}
+net$Q1Q2_wins <- net$Q1_wins + net$Q2_wins
+net$Q1Q2_losses <- net$Q1_losses + net$Q2_losses
+net$Q1A_wins <- NA_real_
+net$Q1A_losses <- NA_real_
+net$Q1A_pct <- NA_real_
+net$tournament_year <- as.integer(season_year)
+net$snapshot_date <- as.Date(torvik_snapshot_date)
+net$Rk <- net$NET
+net$source <- "Bart Torvik JSON"
+
+message("Parsed and validated ", nrow(net),
+        " Bart Torvik teams and their Q1-Q4 records from ",
+        format(torvik_snapshot_date, "%Y-%m-%d"))
 
 team_directory_file <- file.path(
   daily_year_dir, paste0("hoopr_team_directory_", season_year, ".rds")
@@ -440,11 +484,8 @@ resolve_team_keys <- function(team_names, canonical_keys) {
 }
 net$team_key <- resolve_espn_team_keys(net$Team, team_directory)
 
-# Some NCAA school labels are shorter than the ESPN directory's canonical
-# display_name (which commonly includes the mascot). For unresolved labels,
-# allow a unique school-name prefix match against canonical display names.
-# Keep the longest matching prefix so "Alabama A&M" does not collapse to
-# "Alabama"; reject any prefix that points to multiple ESPN schools.
+# Torvik school labels may omit the mascot used in ESPN's canonical display name.
+# Allow only unique prefix matches and retain the longest verified match.
 unresolved <- which(is.na(net$team_key) | !nzchar(net$team_key))
 if (length(unresolved)) {
   directory_names <- as.character(team_directory$display_name)
@@ -470,28 +511,23 @@ if (length(unresolved)) {
 }
 
 unmatched_net <- which(is.na(net$team_key) | !nzchar(net$team_key))
-duplicate_net <- unique(net$team_key[!is.na(net$team_key) &
-                                       duplicated(net$team_key) |
-                                       !is.na(net$team_key) &
-                                       duplicated(net$team_key, fromLast = TRUE)])
+duplicate_net <- unique(net$team_key[
+  !is.na(net$team_key) &
+    (duplicated(net$team_key) | duplicated(net$team_key, fromLast = TRUE))
+])
 if (length(unmatched_net) || length(duplicate_net)) {
-  unmatched_names <- net$Team[unmatched_net]
-  duplicate_names <- net$Team[!is.na(net$team_key) &
-                                net$team_key %in% duplicate_net]
   stop(
-    "Could not uniquely match NCAA NET teams to hoopR ESPN team names. ",
-    "Unmatched NCAA names (", length(unmatched_names), "): ",
-    paste(head(unmatched_names, 30), collapse = "; "),
-    ". Duplicate ESPN matches (", length(duplicate_names), "): ",
-    paste(head(duplicate_names, 30), collapse = "; "),
-    ". ESPN directory columns: ",
-    paste(names(team_directory), collapse = ", "),
-    ". The raw NCAA and ESPN directory snapshots are cached."
+    "Could not uniquely match Bart Torvik teams to hoopR ESPN team names. ",
+    "Unmatched (", length(unmatched_net), "): ",
+    paste(head(net$Team[unmatched_net], 30), collapse = "; "),
+    ". Duplicate matches: ",
+    paste(head(net$Team[net$team_key %in% duplicate_net], 30), collapse = "; ")
   )
 }
-# PEARatings provides Q1-Q4 but not the model's Q1A feature.
-# Derive Q1A from the current season's game results using the same NET/location
-# cutoffs used by the historical model. Cache raw team-box data for reruns.
+
+# Q1A is not taken from the currently validated columns_now sections.
+# Preserve the existing hoopR game-based Q1A calculation and join it by
+# the canonical ESPN team key. The Torvik WAB rank above is not overwritten.
 team_box_file <- file.path(
   daily_year_dir, paste0("hoopr_team_box_", season_year, ".rds")
 )
@@ -507,20 +543,21 @@ if (file.exists(team_box_file)) {
   saveRDS(current_team_box, team_box_file)
 }
 current_game_metrics <- bracketology_team_metrics(
-  current_team_box, team_directory, net, pearatings_snapshot_date
+  current_team_box, team_directory, net, torvik_snapshot_date
 )
 q1a_metrics <- current_game_metrics |>
   dplyr::select(team_key, Q1A_wins, Q1A_losses, Q1A_pct)
-# The PEARatings-to-ESPN crosswalk was already validated above. Reuse
-# those canonical team keys directly rather than trying to rematch short names.
-net$hoopr_key <- net$team_key
-if (anyNA(net$hoopr_key) || anyDuplicated(net$hoopr_key)) {
-  stop("Could not uniquely map PEARatings teams to hoopR Q1A metrics.")
+if (anyNA(net$team_key) || anyDuplicated(net$team_key)) {
+  stop("Could not uniquely map Bart Torvik teams to hoopR Q1A metrics.")
 }
 net <- net |>
-  dplyr::select(-Q1A_wins, -Q1A_losses, -Q1A_pct) |>
-  dplyr::left_join(q1a_metrics, by = c("hoopr_key" = "team_key")) |>
-  dplyr::select(-hoopr_key)
+  dplyr::left_join(q1a_metrics, by = "team_key", suffix = c("", ".hoopr")) |>
+  dplyr::mutate(
+    Q1A_wins = Q1A_wins.hoopr,
+    Q1A_losses = Q1A_losses.hoopr,
+    Q1A_pct = Q1A_pct.hoopr
+  ) |>
+  dplyr::select(-dplyr::any_of(c("Q1A_wins.hoopr", "Q1A_losses.hoopr", "Q1A_pct.hoopr")))
 if (nrow(net) < 300L || anyNA(net$Q1A_wins) ||
     anyNA(net$Q1A_losses) || anyNA(net$Q1A_pct)) {
   stop("Q1A metrics are incomplete after joining hoopR game data.")
@@ -528,25 +565,27 @@ if (nrow(net) < 300L || anyNA(net$Q1A_wins) ||
 
 sheets <- net |>
   mutate(
-    team_key = net$team_key,
     tournament_year = season_year,
-    snapshot_date = as.character(pearatings_snapshot_date),
+    snapshot_date = as.character(torvik_snapshot_date),
     Team = as.character(Team)
   )
 resume <- sheets
 missing_features <- setdiff(feature_columns, names(resume))
-if (length(missing_features)) stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
-if (anyDuplicated(resume$team_key)) stop("Duplicate team keys in standardized daily resume.")
-pearatings_date_tag <- format(pearatings_snapshot_date, "%Y-%m-%d")
-snapshot_file <- file.path(daily_year_dir, paste0("resume_", pearatings_date_tag, ".csv"))
+if (length(missing_features)) {
+  stop("Daily resume missing model features: ", paste(missing_features, collapse = ", "))
+}
+if (anyDuplicated(resume$team_key)) {
+  stop("Duplicate team keys in standardized daily resume.")
+}
+torvik_date_tag <- format(torvik_snapshot_date, "%Y-%m-%d")
+snapshot_file <- file.path(daily_year_dir, paste0("resume_", torvik_date_tag, ".csv"))
 readr::write_csv(resume, snapshot_file, na = "")
-pearatings_snapshot_file <- file.path(
-  daily_year_dir,
-  paste0("pearatings_team_sheets_", format(pearatings_snapshot_date, "%Y-%m-%d"), ".csv")
+torvik_snapshot_file <- file.path(
+  daily_year_dir, paste0("torvik_team_sheets_", torvik_date_tag, ".csv")
 )
-readr::write_csv(resume, pearatings_snapshot_file, na = "")
+readr::write_csv(resume, torvik_snapshot_file, na = "")
 message("Saved standardized daily resume: ", snapshot_file)
-message("Saved PEARatings historical-ready snapshot: ", pearatings_snapshot_file)
+message("Saved Bart Torvik historical-ready snapshot: ", torvik_snapshot_file)
 
 # ---------------------------------------------------------------------------
 # 5. Get conference membership / standings for provisional automatic bids
@@ -559,7 +598,7 @@ message("Saved PEARatings historical-ready snapshot: ", pearatings_snapshot_file
 # change throughout the season; this also lets parser fixes reuse that day's
 # exact ESPN response without making another request.
 standings_raw_file <- file.path(
-  pear_raw_dir, paste0("espn_standings_", date_tag, ".json")
+  torvik_raw_dir, paste0("espn_standings_", date_tag, ".json")
 )
 standings_url <- paste0(
   "https://site.web.api.espn.com/apis/v2/sports/basketball/",
@@ -848,17 +887,17 @@ if (nrow(standings) < 300L) {
 }
 
 # Export the exact team labels accepted by current_aq_overrides.csv.
-# Use override_team_name (not the PEARatings display label) in the AQ file.
+# Use override_team_name (not the Bart Torvik display label) in the AQ file.
 team_name_lookup <- standings |>
   select(conf, team, team_key) |>
   left_join(
-    sheets |> select(team_key, pearatings_team_name = Team),
+    sheets |> select(team_key, torvik_team_name = Team),
     by = "team_key"
   ) |>
   transmute(
     conference = conf,
     override_team_name = team,
-    pearatings_team_name,
+    torvik_team_name,
     team_key
   ) |>
   arrange(conference, override_team_name)
@@ -1309,7 +1348,7 @@ logo_lookup <- team_directory |>
          !is.na(team_id), nzchar(team_id)) |>
   distinct(team_key, .keep_all = TRUE)
 
-# Remove any source-provided logo columns before joining so PEARatings
+# Remove any source-provided logo columns before joining so Bart Torvik
 # fields cannot create logo.x/logo.y collisions with the ESPN logo lookup.
 field <- field |>
   select(-any_of(c("logo", "team_logo", "espn_logo"))) |>
@@ -1449,13 +1488,13 @@ jsonlite::write_json(
     season = season_label,
     season_year = season_year,
     updated_at = format(Sys.time(), tz = "America/New_York", usetz = TRUE),
-    snapshot_date = as.character(pearatings_snapshot_date),
+    snapshot_date = as.character(torvik_snapshot_date),
     snapshot_file = snapshot_file,
-    raw_pearatings_file = pear_source_file,
+    raw_torvik_teamsheets_file = torvik_teamsheets_file,
         raw_espn_standings_file = standings_raw_file,
-    source = "Daily PEARatings Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
+    source = "Daily Bart Torvik Team Sheets; ESPN standings and team directory used only for conference membership, provisional AQ leaders, and logos",
     automatic_qualifier_status = "Projected from current conference standings until conference tournament champions are known; use current_aq_overrides.csv to replace a conference leader when its champion is determined.",
-    automatic_qualifier_method = "Best available conference record, then PEARatings NET/WAB; this is a projection, not a confirmed AQ.",
+    automatic_qualifier_method = "Best available conference record, then Bart Torvik NET/WAB; this is a projection, not a confirmed AQ.",
     model_trained_at = if (!is.null(model_meta$trained_at_utc))
       model_meta$trained_at_utc else NA_character_,
     feature_columns = feature_columns,
@@ -1477,9 +1516,9 @@ jsonlite::write_json(
 message("============================================================")
 message("DAILY BRACKETOLOGY COMPLETE")
 message("Production model: pairwise logistic ranking; same score controls at-large selection and seeding.")
-message("Season: ", season_label, " | PEARatings snapshot: ", pearatings_date_tag,
-        if (pearatings_snapshot_date < today_et) " (previous saved snapshot)" else "")
-message("Raw PEARatings Team Sheets: ", pear_source_file)
+message("Season: ", season_label, " | Bart Torvik snapshot: ", torvik_date_tag,
+        if (torvik_snapshot_date < today_et) " (previous saved snapshot)" else "")
+message("Raw Bart Torvik Team Sheets: ", torvik_teamsheets_file)
 message("Standardized resume: ", snapshot_file)
 message("Field: ", nrow(field), " | AQ: 32 | At-large: 44")
 message("First Four: 12 AQ teams + 12 at-large teams")
