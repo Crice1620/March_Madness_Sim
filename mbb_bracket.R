@@ -281,8 +281,8 @@ team_key <- function(x) {
   x
 }
 
-download_cached <- function(url, path, label, min_bytes = 100L) {
-  if (file.exists(path) && file.info(path)$size >= min_bytes) {
+download_cached <- function(url, path, label, min_bytes = 100L, force_refresh = FALSE) {
+  if (!isTRUE(force_refresh) && file.exists(path) && file.info(path)$size >= min_bytes) {
     message("Using cached ", label, ": ", path)
     return(invisible(path))
   }
@@ -343,11 +343,11 @@ force_torvik_refresh <- tolower(Sys.getenv("TORVIK_FORCE_REFRESH", unset = "0"))
 
 download_cached(
   torvik_teamsheets_url, torvik_teamsheets_file,
-  "Bart Torvik Team Sheets JSON", 1000L
+  "Bart Torvik Team Sheets JSON", 1000L, force_torvik_refresh
 )
 download_cached(
   torvik_columns_url, torvik_columns_file,
-  "Bart Torvik quadrant JSON", 1000L
+  "Bart Torvik quadrant JSON", 1000L, force_torvik_refresh
 )
 
 teamsheets_json <- jsonlite::fromJSON(
@@ -404,7 +404,6 @@ if (!is.list(columns_now_json) || length(columns_now_json) < 8L) {
   stop("Bart Torvik columns_now.json has fewer than eight expected sections.")
 }
 quad_sections <- columns_now_json[seq_len(8L)]
-quad_names <- names(net$Team)
 quad_values <- lapply(seq_along(quad_sections), function(section_index) {
   section <- quad_sections[[section_index]]
   section_names <- names(section)
