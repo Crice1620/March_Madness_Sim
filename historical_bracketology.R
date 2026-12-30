@@ -552,6 +552,25 @@ get_pearatings_snapshot <- function(year, selection_date) {
     message("Historical snapshot copy: ", raw_archive)
   }
 
+  if (!file.exists(pear_file)) {
+    stop(
+      "Selection Sunday PEARatings snapshot is missing for ", year,
+      ": ", pear_file, ". The latest daily snapshot must first be saved under the Selection Sunday date."
+    )
+  }
+
+  # Preserve a second immutable copy in historical/raw even when the daily
+  # workflow already created the canonical Selection Sunday filename.
+  raw_archive <- file.path(
+    raw_dir,
+    paste0("pearatings_selection_sunday_", year, "_", as.Date(selection_date), ".csv")
+  )
+  if (!file.exists(raw_archive) &&
+      !file.copy(pear_file, raw_archive, overwrite = FALSE)) {
+    stop("Could not preserve the Selection Sunday snapshot in historical raw data: ",
+         raw_archive)
+  }
+
   if (file.exists(pear_file)) {
     message("Reading saved PEARatings Selection Sunday snapshot: ", pear_file)
     pear <- readr::read_csv(pear_file, show_col_types = FALSE, progress = FALSE)
