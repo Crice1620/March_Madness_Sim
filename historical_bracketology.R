@@ -418,94 +418,84 @@ get_ncaa_labels <- function(year) {
     )
 }
 
-# Retrieve the actual automatic-qualifier list from each tournament's
-# qualification section. AQs are deliberately excluded from at-large model
-# training rather than incorrectly treated as at-large selections or misses.
+# Automatic qualifiers are sourced from the manually maintained daily
+# conference-champion overrides for the newly completed season. Older seasons
+# reuse the AQ lists already archived in historical/processed; no AQ scraping.
 get_ncaa_automatic_qualifiers <- function(year) {
-  raw_file <- file.path(
-    raw_dir, paste0("ncaa_automatic_qualifiers_", year, ".html")
-  )
-  url <- paste0(
-    "https://en.wikipedia.org/wiki/",
-    as.integer(year),
-    "_NCAA_Division_I_men%27s_basketball_tournament"
-  )
-  download_cached(url, raw_file, min_bytes = 10000L)
+  year <- as.integer(year)
 
-  doc <- rvest::read_html(raw_file)
-  headings <- rvest::html_elements(doc, "h3")
-  heading_text <- stringr::str_to_lower(
-    stringr::str_squish(rvest::html_text2(headings))
-  )
-  # MediaWiki may include its inline "[edit]" link in the heading text.
-  heading_text <- stringr::str_remove(heading_text, "\\s*\\[edit\\]$")
-  heading_idx <- which(heading_text == "automatic qualifiers")
-
-  if (length(heading_idx) != 1L) {
-    stop(
-      "Could not identify exactly one 'Automatic qualifiers' section for ",
-      year, ". Cached page: ", raw_file
+  if (year >= 2027L) {
+    aq_file <- file.path(
+      root_dir, "daily", as.character(year), "current_aq_overrides.csv"
     )
+    if (!file.exists(aq_file)) {
+      stop("Manual AQ file is missing for ", year, ": ", aq_file)
+    }
+
+    aq_input <- readr::read_csv(
+      aq_file,
+      col_types = readr::cols(.default = readr::col_character()),
+      show_col_types = FALSE,
+      na = c("", "NA")
+    )
+    if (!all(c("conf", "team") %in% names(aq_input))) {
+      stop("The current-season AQ file must contain conf and team columns: ", aq_file)
+    }
+
+    aq_teams <- aq_input |>
+      mutate(
+        conf = stringr::str_squish(conf),
+        team = stringr::str_squish(team)
+      ) |>
+      filter(!is.na(conf), nzchar(conf), !is.na(team), nzchar(team))
+
+    if (anyDuplicated(aq_teams$conf) || anyDuplicated(team_key(aq_teams$team))) {
+      stop("The current-season AQ file contains duplicate conferences or teams: ", aq_file)
+    }
+    if (nrow(aq_teams) != 32L) {
+      stop(
+        "Expected 32 manually entered conference champions for ", year,
+        " but found ", nrow(aq_teams), ". Complete current_aq_overrides.csv ",
+        "before running the historical update."
+      )
+    }
+
+    return(tibble(
+      tournament_year = year,
+      automatic_qualifier = aq_teams$team,
+      team_key = team_key(aq_teams$team)
+    ))
   }
 
-  # Wikipedia's MediaWiki layout can wrap the section heading in
-  # heading containers, so the AQ table is not always a direct sibling of
-  # the h3 node. Select the first table in document order after this heading.
-  aq_table_node <- xml2::xml_find_first(
-    headings[[heading_idx[[1]]]],
-    "following::table[1]"
+  aq_file <- file.path(
+    processed_dir, paste0("aq_champions_", year, ".csv")
   )
-  if (inherits(aq_table_node, "xml_missing")) {
+  if (!file.exists(aq_file)) {
     stop(
-      "The automatic-qualifier table was not found for ", year,
-      ". Cached page: ", raw_file
+      "Archived AQ list is missing for historical season ", year,
+      ": ", aq_file, ". The script will not scrape or guess AQs."
     )
   }
-
-  # rvest >= 1.0 fills table cells automatically; the explicit fill
-  # argument is deprecated. Historical tables can also contain explanatory
-  # placeholder rows such as "Season not played" (the Ivy League in 2021).
-  aq_table <- rvest::html_table(aq_table_node)
-  normalized_columns <- gsub(
-    "[^a-z0-9]+", "", tolower(trimws(names(aq_table)))
-  )
-  team_col <- which(normalized_columns == "team")
-
-  if (length(team_col) != 1L) {
-    stop(
-      "Could not identify the Team column in the automatic-qualifier table for ",
-      year, ". Cached page: ", raw_file
-    )
+  archived <- readr::read_csv(aq_file, show_col_types = FALSE)
+  if (!"aq_team" %in% names(archived)) {
+    stop("Archived AQ file has no aq_team column: ", aq_file)
   }
 
-  aq_teams <- stringr::str_squish(as.character(aq_table[[team_col]]))
-  aq_teams <- aq_teams[!is.na(aq_teams) & nzchar(aq_teams)]
-  # The 2021 table includes an explanatory "Season not played" row for
-  # the Ivy League. It is not an automatic qualifier or a Division I team.
-  aq_teams <- aq_teams[
-    !stringr::str_to_lower(aq_teams) %in% c("season not played")
-  ]
-  aq_keys <- team_key(aq_teams)
-
-  expected_aqs <- if (as.integer(year) %in% c(2021L, 2025L, 2026L)) 31L else 32L
   result <- tibble(
-    tournament_year = as.integer(year),
-    automatic_qualifier = aq_teams,
-    team_key = aq_keys
+    tournament_year = year,
+    automatic_qualifier = stringr::str_squish(as.character(archived$aq_team)),
+    team_key = team_key(archived$aq_team)
   ) |>
     filter(!is.na(team_key), nzchar(team_key)) |>
     distinct(team_key, .keep_all = TRUE)
 
+  expected_aqs <- if (year %in% c(2021L, 2025L, 2026L)) 31L else 32L
   if (nrow(result) != expected_aqs) {
     stop(
-      "Automatic-qualifier table returned ", nrow(result), " unique teams for ",
-      year, "; expected ", expected_aqs, ". Parsed names: ",
-      paste(sort(result$automatic_qualifier), collapse = " | "),
-      ". Cached page: ", raw_file,
-      ". Fix the source parser; do not train with incomplete bid labels."
+      "Archived AQ file for ", year, " contains ", nrow(result),
+      " unique teams; expected ", expected_aqs, ". File: ", aq_file
     )
   }
-
   result
 }
 
@@ -519,6 +509,49 @@ get_pearatings_snapshot <- function(year, selection_date) {
     root_dir, "daily", as.character(year),
     paste0("pearatings_team_sheets_", as.character(selection_date), ".csv")
   )
+  # For the newly completed season, archive the latest saved daily
+  # snapshot as the Selection Sunday historical snapshot. The run is expected
+  # to happen on Selection Sunday, after the daily snapshot has been saved.
+  if (!file.exists(pear_file) && as.integer(year) >= 2027L) {
+    daily_dir <- file.path(root_dir, "daily", as.character(year))
+    candidates <- list.files(
+      daily_dir,
+      pattern = "^pearatings_team_sheets_[0-9]{4}-[0-9]{2}-[0-9]{2}\\.csv$",
+      full.names = TRUE
+    )
+    if (!length(candidates)) {
+      stop("No saved daily PEARatings snapshots exist for season ", year,
+           " in ", daily_dir)
+    }
+    candidate_dates <- as.Date(
+      sub("^pearatings_team_sheets_([0-9-]+)\\.csv$", "\\1",
+          basename(candidates))
+    )
+    latest_idx <- which.max(candidate_dates)
+    latest_file <- candidates[[latest_idx]]
+    latest_date <- candidate_dates[[latest_idx]]
+    if (is.na(latest_date) || latest_date != as.Date(selection_date)) {
+      stop(
+        "The latest saved PEARatings snapshot for ", year, " is dated ",
+        latest_date, " but Selection Sunday is ", selection_date,
+        ". Run the daily snapshot first on Selection Sunday, then rerun historical training."
+      )
+    }
+    if (!file.copy(latest_file, pear_file, overwrite = TRUE)) {
+      stop("Could not archive the latest daily snapshot to ", pear_file)
+    }
+    raw_archive <- file.path(
+      raw_dir,
+      paste0("pearatings_selection_sunday_", year, "_", latest_date, ".csv")
+    )
+    if (!file.copy(latest_file, raw_archive, overwrite = TRUE)) {
+      stop("Could not preserve the original daily snapshot in historical raw data: ",
+           raw_archive)
+    }
+    message("Archived latest daily PEARatings snapshot: ", latest_file)
+    message("Historical snapshot copy: ", raw_archive)
+  }
+
   if (file.exists(pear_file)) {
     message("Reading saved PEARatings Selection Sunday snapshot: ", pear_file)
     pear <- readr::read_csv(pear_file, show_col_types = FALSE, progress = FALSE)
@@ -700,8 +733,9 @@ for (i in seq_len(nrow(selection_dates))) {
       )
     )
   expected_aqs <- if (as.integer(yr) %in% c(2021L, 2025L, 2026L)) 31L else 32L
+  expected_at_large <- expected_tournament_teams - expected_aqs
   if (sum(labels$bid_type == "Automatic") != expected_aqs ||
-      sum(labels$bid_type == "At-Large") != 68L - expected_aqs) {
+      sum(labels$bid_type == "At-Large") != expected_at_large) {
     stop("Historical bid-type labels failed validation for ", yr, ".")
   }
 
@@ -783,8 +817,9 @@ for (i in seq_len(nrow(selection_dates))) {
   if (any(!is.na(merged$seed[merged$selected == 0L]))) {
     stop("A non-selected team unexpectedly has a seed in ", yr, ".")
   }
+  expected_at_large <- expected_tournament_teams - expected_aqs
   if (sum(merged$bid_type == "Automatic") != expected_aqs ||
-      sum(merged$bid_type == "At-Large") != 68L - expected_aqs ||
+      sum(merged$bid_type == "At-Large") != expected_at_large ||
       any(!is.na(merged$at_large_selected[merged$bid_type == "Automatic"]))) {
     stop("Historical at-large/AQ label validation failed for ", yr, ".")
   }
@@ -1440,8 +1475,8 @@ meta <- list(
   ),
   selection_source = "PEARatings Selection Sunday Team Sheets",
   game_data_source = "Not used; predictors are sourced from PEARatings Team Sheets",
-  label_source = "NCAA historical bracket API for field/seeds; tournament Wikipedia qualification tables for AQ versus at-large type",
-  aq_label_source = "Published automatic qualifiers table in each season's NCAA tournament article",
+  label_source = "NCAA bracket API for tournament field/seeds; archived manual conference-champion AQ lists for bid type",
+  aq_label_source = "Manual current_aq_overrides.csv for the newly completed season; previously archived aq_champions_YEAR.csv files for prior seasons",
   selection_metrics = selection_metrics_df,
   seed_metrics = seed_metrics_df,
   ridge_lambdas = ridge_lambdas,
