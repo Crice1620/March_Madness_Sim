@@ -114,7 +114,7 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     }
     invisible(NULL)
   }
-  add_directory_alias(c("Seattle Redhawks", "Seattle U Redhawks"), "Redhawks", "seattle")
+  add_directory_alias(c("Seattle", "Seattle Redhawks", "Seattle U Redhawks"), "Redhawks", "seattle")
 
   # These two schools remain unresolved in the historical runs because the
   # mascot field in some ESPN directory seasons is abbreviated/inconsistent.
