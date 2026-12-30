@@ -847,6 +847,29 @@ if (nrow(standings) < 300L) {
   )
 }
 
+# Export the exact team labels accepted by current_aq_overrides.csv.
+# Use override_team_name (not the PEARatings display label) in the AQ file.
+team_name_lookup <- standings |>
+  select(conf, team, team_key) |>
+  left_join(
+    sheets |> select(team_key, pearatings_team_name = Team),
+    by = "team_key"
+  ) |>
+  transmute(
+    conference = conf,
+    override_team_name = team,
+    pearatings_team_name,
+    team_key
+  ) |>
+  arrange(conference, override_team_name)
+
+team_name_lookup_file <- file.path(daily_year_dir, "team_name_lookup.csv")
+readr::write_csv(team_name_lookup, team_name_lookup_file, na = "")
+message(
+  "Saved exact AQ override team-name lookup (copy override_team_name into ",
+  "current_aq_overrides.csv): ", team_name_lookup_file
+)
+
 # Conference leader = best conference record. Before conference games begin,
 # use the best NET ranking within that conference as the provisional leader.
 # This is an estimate of AQs until conference tournaments are completed.
