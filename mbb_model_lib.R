@@ -139,8 +139,8 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
     invisible(NULL)
   }
 
-  add_directory_alias(c("Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
-  add_directory_alias(c("Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
+  add_directory_alias(c("Louisiana", "Louisiana Ragin Cajuns", "Louisiana-Lafayette Ragin Cajuns", "Louisiana Lafayette"), "Ragin Cajuns")
+  add_directory_alias(c("Louisiana Monroe", "Louisiana-Monroe", "Louisiana-Monroe Warhawks", "Louisiana Monroe Warhawks", "UL Monroe", "ULM"), "Warhawks", "monroe")
 
   # Resolve school-name collisions/abbreviations through the ESPN directory.
   # Build explicit full-name aliases from the canonical display names. Do not
@@ -251,8 +251,6 @@ resolve_espn_team_keys <- function(team_names, team_directory) {
   # The ESPN directory may identify ULM as "UL Monroe" rather than
   # "Louisiana Monroe", and mascot fields are not consistently populated.
   # Match the distinctive school text alone, requiring one canonical target.
-  force_alias_by_row_text("Louisiana", c("ragin cajun"))
-  force_alias_by_row_text("Louisiana Monroe", c("monroe"))
 
   # NCAA NET uses compact school abbreviations that differ from ESPN's
   # directory labels. Resolve these against the full directory text, requiring
